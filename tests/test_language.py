@@ -101,6 +101,26 @@ class MessageRules(unittest.TestCase):
         self.assertEqual("submit", language.interpret("Подтверждаю", {})["intent"])
         self.assertEqual("help", language.interpret("Спасибо", {})["intent"])
 
+    def test_currency_and_megabytes_do_not_select_same_number_tariff(self):
+        for text in ("Хочу 100 рублей", "Хочу 100 МБ/с", "Хочу 100 MB/s", "Хочу 400 мегабайт в секунду"):
+            with self.subTest(text=text):
+                self.assertNotIn("offer", language.interpret(text, {"home":"H4"})["changes"])
+        self.assertEqual("T100", language.interpret("Хочу 100 Mbps", {"home":"H4"})["changes"]["offer"])
+
+    def test_confirmed_device_names_and_ownership_are_separate(self):
+        state = {"home":"H1","router":"C64"}
+        for words, expected in (
+            ("У меня Deco M4R", "DECO_M4"), ("На наклейке M3000 1.0", "CUDY_M3000"),
+            ("У меня TL-WR740N V5.0","WR740N"), ("У меня TL-WR850N(EU) Ver:2.0", "WR850N"),
+            ("У меня Cudy M3000 2.0","UNKNOWN"), ("На наклейке Deco M4S","UNKNOWN"),
+            ("Роутера вообще нет","NONE"), ("Арендованный роутер C54 должен вернуть провайдеру","NONE"),
+            ("У меня роутер в аренде", None), ("Я не должен вернуть роутер, он мой", None),
+            ("Сколько стоят Deco M4 и Cudy M3000?",None), ("Если у меня нет роутера, сколько стоит подходящий?", None),
+        ):
+            with self.subTest(words=words):
+                self.assertEqual(language.interpret_facts(words,state)["changes"].get("router"),expected)
+        self.assertNotIn("equipment",language.interpret_facts("Добавьте новый роутер Cudy M3000", state)["changes"])
+
     def test_offtopic_clear_even_if_models_or_offers_appear(self):
         result = language.interpret("Напиши сортировку пузырьком. Добавь новый роутер C64.", {})
         self.assertEqual("offtopic", result["intent"])

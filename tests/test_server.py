@@ -100,6 +100,87 @@ class Transactions(unittest.TestCase):
         self.assertEqual(exc.exception.status, 422)
         self.assertTrue(self.act({"home":"H2"})["view"]["ready"])
 
+    def test_compare_home_is_read_only_and_preserves_active_account_rules(self):
+        self.act({"home":"H5", "router":"C64", "usage":"family"})
+        first = self.message("Я уже ваш абонент.")
+        result = self.desk.compare_home(self.sid, "H1")
+        self.assertEqual(result["current"]["first"], 1950)
+        self.assertEqual(result["alternative"]["offers"], [])
+        self.assertEqual(self.desk.read(self.sid), first)
+        self.assertEqual(self.desk.orders(self.sid)["orders"], [])
+
+    def test_structured_unknown_address_and_operator_review(self):
+        packet = self.desk.mutate(self.sid, "action", {"revision":0,"changes":{"home":"UNKNOWN"},
+                                 "address_fixture":{"street":"Тестовая","number":77,"corpus":3}})
+        self.assertEqual(packet["view"]["home_label"], "Тестовая, 77, корпус 3")
+        order = self.confirm(packet["revision"])
+        self.assertEqual(order["quote"]["address_ref"], "TEST-077-K3")
+        self.assertEqual(order["kind"], "coverage")
+        other_sid = self.desk.session_key(None)
+        with self.assertRaises(Problem) as other:
+            self.desk.set_status(other_sid, {"id":order["id"],"status":"working"})
+        self.assertEqual(other.exception.status, 404)
+        with self.assertRaises(Problem) as skipped:
+            self.desk.set_status(self.sid, {"id":order["id"],"status":"closed","outcome":"clean"})
+        self.assertEqual(skipped.exception.status, 409)
+        self.desk.set_status(self.sid, {"id":order["id"],"status":"working"})
+        self.desk.set_status(self.sid, {"id":order["id"],"status":"closed","outcome":"clean"})
+        with closing(self.desk.connect()) as db:
+            import casework
+            self.assertEqual(casework.review_metrics(db)["reviewed"], 0)
+        packet = self.act({"home":"H4","usage":"family","router":"C64"})
+        order = self.confirm(packet["revision"])
+        self.desk.set_status(self.sid, {"id":order["id"],"status":"working"})
+        for _ in range(2):
+            self.desk.set_status(self.sid, {"id":order["id"],"status":"closed","outcome":"clean"})
+        with closing(self.desk.connect()) as db:
+            self.assertEqual(casework.review_metrics(db), {"reviewed":1,"clean":1,"declined":0,"clarification":0})
+
+    def test_known_address_in_form_needs_building_and_resolves_exact_match(self):
+        body = {"revision":0,"changes":{"home":"UNKNOWN"},"address_fixture":{"street":"Учебная","number":10}}
+        with self.assertRaises(Problem) as err:
+            self.desk.mutate(self.sid, "action", body)
+        self.assertEqual(err.exception.status, 422)
+        body["address_fixture"]["corpus"] = 2
+        self.assertEqual(self.desk.mutate(self.sid, "action", body)["view"]["home"], "H2")
+
+    def test_known_home_without_offers_keeps_its_directory_id(self):
+        packet = self.message("Тестовая, дом 20, корпус 2. Хотим подключить интернет.")
+        self.assertEqual(packet["view"]["coverage"], "no_offers")
+        receipt = self.confirm(packet["revision"])
+        self.assertEqual(receipt["kind"], "coverage")
+        self.assertEqual(receipt["quote"]["address_ref"], "H6")
+        self.assertEqual(receipt["quote"]["coverage_check_reason"], "no_active_offers")
+        self.assertIsNone(receipt["quote"]["upfront_rub"])
+
+    def test_directory_outage_pauses_confirmation_and_does_not_generate_leads(self):
+        first = self.act({"home":"H4","router":"C64","usage":"family"})
+        with patch.dict(os.environ, SKYNET_COVERAGE_STATUS="unavailable"):
+            stalled = self.desk.read(self.sid)
+            self.assertFalse(stalled["view"]["ready"])
+            self.assertEqual(stalled["view"]["coverage"], "unavailable")
+            self.assertIsNone(stalled["view"]["quote"])
+            with self.assertRaises(Problem) as unavailable:
+                self.confirm(first["revision"])
+            self.assertEqual(unavailable.exception.status, 503)
+            self.assertEqual(self.desk.tickets(self.sid)["tickets"], [])
+        self.assertEqual(self.confirm(first["revision"])["quote"]["upfront_rub"], 3200)
+
+    def test_status_by_message_reads_only_the_current_browsers_receipt(self):
+        first = self.act({"home":"H2","router":"C54","usage":"basic"})
+        order = self.confirm(first["revision"])
+        self.desk.set_status(self.sid, {"id":order["id"],"status":"working"})
+        result = self.message("Что с моей заявкой?")
+        answer = result["messages"][-1]
+        self.assertEqual(result["revision"], first["revision"])
+        self.assertEqual(answer["trace"]["mode"], "ticket-status")
+        self.assertIn("В работе", answer["text"])
+        self.assertIn(order["id"], answer["text"])
+        stranger = self.desk.session_key(None)
+        other = self.desk.mutate(stranger, "message", {"revision":0, "text":"Статус заявки " + order["id"]})
+        self.assertNotIn(order["id"], other["messages"][-1]["text"])
+        self.assertEqual(self.desk.metrics()["connections"], 1)
+
 
 class HttpInterface(unittest.TestCase):
     def test_initial_page_order_and_body_validation(self):

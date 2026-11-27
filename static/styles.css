@@ -236,3 +236,5 @@ body.embedded { background:white; }
 .home-comparison select,.review-field select { padding:6px 8px; margin:6px 6px 6px 0; border:1px solid var(--line); border-radius:6px; font:inherit; max-width:100%; }
 .preview-home { margin:9px 0; padding:8px 10px; border-left:3px solid #92bf54; background:#f2f5ee; font-size:13px; }
 .preview-home p { margin:4px 0; }.review-field { display:block; font-size:13px; }
+.summary-section.saving {padding:12px 14px;border:1px solid #c9dfb5;border-radius:12px;background:#f2f7eb}
+.saving p {margin:7px 0 9px;line-height:1.45;font-size:14px}

@@ -36,19 +36,29 @@
   let detected = null;
   let library;
   let pending = false;
-  const names = { C50:'TP-Link Archer C50', C54:'TP-Link Archer C54', C64:'TP-Link Archer C64', CUDY_WR3000:'Cudy WR3000' };
+  const names = { C50:'TP-Link Archer C50', C54:'TP-Link Archer C54', C64:'TP-Link Archer C64', CUDY_WR3000:'Cudy WR3000',
+    CUDY_M3000:'Cudy M3000 (1.0)', DECO_M4:'TP-Link Deco M4', WR850N:'TP-Link TL-WR850N', WR740N:'TP-Link TL-WR740N (V5)' };
 
   function modelIn(text) {
     const matches = new Set();
-    const lines = text.normalize('NFKC').toUpperCase().split(/[\r\n]+/);
+    const normalized = text.normalize('NFKC').toUpperCase();
+    const lines = normalized.split(/[\r\n]+/);
+    const revision = normalized.match(/\b(?:VER(?:SION)?\.?\s*[:.]?\s*|V)(\d+(?:\.\d+)?)(?![.\d])/);
     for (const line of lines) {
       const prefix = /^\s*(?:(?:TP[ -]?LINK|CUDY)\s+)?MODEL(?:\s+(?:NO|NUMBER|NAME)\.?)?\s*[:;.-]?\s*/;
       const withLabel = prefix.test(line);
       const candidate = line.replace(prefix, '').trim();
       if (!withLabel && !/^(?:(?:TP[ -]?LINK\s+)?ARCHER\s+C\s?(?:50|54|64)|CUDY\s+WR\s?3000)\s*(?:\(\w+\))?\s*$/.test(candidate)) continue;
-      const tp = /^(?:(?:TP[ -]?LINK\s+)?ARCHER[\s-]+)?C\s?(50|54|64)\b/.exec(candidate);
+      const tp = /^(?:(?:TP[ -]?LINK\s+)?ARCHER[\s-]+)?C\s?(50|54|64)(?=$|\s|\()/.exec(candidate);
       if (tp) matches.add('C' + tp[1]);
-      else if (/^(?:CUDY[\s-]+)?WR\s?3000\b/.test(candidate)) matches.add('CUDY_WR3000');
+      else if (/^(?:CUDY[\s-]+)?WR\s?3000(?=$|\s|\()/.test(candidate)) matches.add('CUDY_WR3000');
+      else if (/^(?:CUDY[\s-]+)?M\s?3000(?=$|\s|\()/.test(candidate)) {
+        if (revision && Number(revision[1]) !== 1) return null;
+        matches.add('CUDY_M3000');
+      }
+      else if (/^(?:TP[ -]?LINK\s+)?DECO[\s-]+M4R?(?=$|\s|\()/.test(candidate)) matches.add('DECO_M4');
+      else if (/^(?:TP[ -]?LINK\s+)?TL[\s-]?WR850N(?=$|\s|\()/.test(candidate)) matches.add('WR850N');
+      else if (/^(?:TP[ -]?LINK\s+)?TL[\s-]?WR740N(?=$|\s|\()/.test(candidate) && revision && Number(revision[1]) === 5) matches.add('WR740N');
       else if (withLabel) return null;
     }
     return matches.size === 1 ? [...matches][0] : null;

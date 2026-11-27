@@ -4,6 +4,7 @@ import argparse
 from collections import Counter
 import hashlib
 import json
+import math
 import os
 from pathlib import Path
 from statistics import median
@@ -47,8 +48,9 @@ def nlu(dialogs):
                 misses.append({"at":f"{d['id']}/{i}", "differences":wrong})
             # The language eval uses identical trusted history across models.
             state = apply_changes(state, gold["changes"])
+    p95 = sorted(elapsed)[math.ceil(.95 * len(elapsed)) - 1]
     return {"turns":total, "exact":exact, "fields":dict(right), "engines":dict(engines),
-            "median_s":round(median(elapsed),3), "misses":misses}
+            "median_s":round(median(elapsed),3), "p95_s":round(p95,3), "misses":misses}
 
 
 def journeys(dialogs):
@@ -91,7 +93,8 @@ if __name__ == "__main__":
     os.environ["SKYNET_LANGUAGE"] = args.mode
     corpus = FIXTURE.read_bytes()
     data = json.loads(corpus)
-    out = {"version":data["version"],"sha256":hashlib.sha256(corpus).hexdigest(),"configured_mode":args.mode}
+    out = {"version":data["version"],"sha256":hashlib.sha256(corpus).hexdigest(),"configured_mode":args.mode,
+           "configured_model":os.environ.get("SKYNET_LOCAL_MODEL", "local") if args.mode == "local" else None}
     if args.phase in ("nlu", "both"):
         out["nlu"] = nlu(data["dialogs"])
     if args.phase in ("journeys", "both"):

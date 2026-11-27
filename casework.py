@@ -85,6 +85,28 @@ def now():
     return datetime.now(timezone.utc).isoformat(timespec="seconds")
 
 
+def status_query(text):
+    text = text.casefold().replace("ё", "е")
+    ticket = r"(?:заявк|обращени|заказ)\w*"
+    return bool(re.search(
+        rf"\b(?:статус|номер)\s+(?:(?:мо\w*|наше\w*|эт\w*)\s+)?{ticket}|"
+        rf"\b(?:где|как там|что с|приняли ли|получили ли)\s+(?:(?:мо\w*|наше\w*)\s+)?{ticket}|"
+        rf"^\s*мои\s+(?:заявки|обращения)\s*[?!.]*$", text))
+
+
+def status_answer(db, sid, text):
+    tickets = list_tickets(db, sid)
+    requested = re.search(r"\b(?:SK|OP)-[A-F0-9]{8}\b", text, re.I)
+    if requested:
+        tickets = [item for item in tickets if item["id"] == requested.group().upper()]
+    if not tickets:
+        return ("В этом браузере нет обращения с таким номером." if requested else
+                "В этом браузере пока нет отправленных обращений. Расчёт можно посмотреть во вкладке «Мой подбор».")
+    latest = tickets[0]
+    kind = {"connection":"подключение", "coverage":"проверка покрытия", "consultation":"консультация"}[latest["kind"]]
+    return f"Обращение {latest['id']} · {kind}. Сейчас статус «{latest['status_label']}»."
+
+
 def list_tickets(db, sid):
     statuses = {r["ref"]: r["status"] for r in db.execute("SELECT ref,status FROM ticket_status WHERE sid=?", (sid,))}
     outcomes = {r["ref"]: r["outcome"] for r in db.execute("SELECT ref,outcome FROM consultation_results WHERE sid=?", (sid,))}

@@ -4,13 +4,18 @@ import re
 import unicodedata
 
 from domain import CATALOG, HOMES, OFFERS, ROUTERS
+from device_text import DEVICE_PATTERN, supported_revision, unmatched_device
+import transfer
 
 
 BONUS = {
     "title": "SkyNet · условия бонуса за переход",
     "url": "https://skynet.ru/internet/dopolnitelnye-servisy/bonus-za-perehod/",
 }
-SOURCES = {**CATALOG["sources"], "bonus": BONUS}
+SOURCES = {**CATALOG["sources"], "bonus": BONUS,
+           "equipment_policy": {"title":"SkyNet · подключение со своим оборудованием", "url":"https://skynet.ru/internet/podklyuchit-vaj-faj/"},
+           "equipment_list": {"title":"SkyNet · оборудование для интернета", "url":"https://skynet.ru/internet/oborudovanie/"},
+           "units": {"title":"NIST · биты, байты и единицы объёма", "url":"https://physics.nist.gov/cuu/Units/binary.html"}}
 # Public one-time pass prices in the three paired SkyNet tariff cards.
 PASS_PRICES = {
     "T100": {90:2400, 180:4500, 365:8400}, "T250": {90:2400, 180:4500, 365:8400},
@@ -170,27 +175,45 @@ def _discount(question):
 def _equipment_price(question):
     item = CATALOG["replacement"]
     name = ROUTERS[item["router"]]["label"]
-    explicitly_named = re.search(r"\b(?:cudy[ -]+)?wr[ -]?3000\b(?![ -]?(?:s|e|p|h)\b)", question)
-    other_model = re.search(r"\b(?:archer|tp[ -]?link|[сc]\s*(?:50|54|64)|asus|xiaomi|keenetic|tenda|mikrotik|роутер\s+марки)\b", question)
-    if other_model and not explicitly_named:
+    if re.search(r"\b(?:аренд\w*|установ\w*|перестав\w*|перен[ео]\w*|выезд\w*|мастер\w*|"
+                 r"настро\w*|ремонт\w*|почин\w*|повес\w*|монтаж\w*)\b", question):
+        return _result("equipment_service", "В справочнике указана цена покупки самого устройства. "
+                       "Стоимость запрошенной услуги он не подтверждает. Её уточнит оператор.", "equipment_price")
+    matches = list(DEVICE_PATTERN.finditer(question))
+    if matches and all(m.lastgroup in ROUTERS and supported_revision(m, question) for m in matches):
+        lines, sources = [], []
+        for code in dict.fromkeys(m.lastgroup for m in matches):
+            hardware = ROUTERS[code]
+            if code == item["router"]:
+                lines.append(f"Покупка {name} у SkyNet стоит {_rub(item['price_rub'])} разово.")
+                sources.append("equipment_price")
+            elif hardware.get("price_rub") is not None and code + "_sale" in SOURCES:
+                n = hardware["pack_size"]
+                pack = "один модуль" if n == 1 else f"комплект из {n} модулей"
+                lines.append(f"У SkyNet {hardware['label']} стоит {_rub(hardware['price_rub'])} за {pack}.")
+                sources.append(code + "_sale")
+            else:
+                lines.append(f"Цену покупки {hardware['label']} нужно уточнить у SkyNet. В демозаявке доступна покупка другого устройства — {name} за {_rub(item['price_rub'])}.")
+                sources.extend((code, "equipment_price"))
+        return _result("equipment_price", " ".join(lines), *sources)
+    other_model = matches or re.search(r"\b(?:archer|tp[ -]?link|cudy|deco|деко|asus|xiaomi|keenetic|tenda|mikrotik|роутер\s+марки)\b", question)
+    if other_model:
         return _result("equipment_price", f"Цену запрошенной модели нужно уточнить у SkyNet. В нашем каталоге подтверждена цена другого устройства — {name}: {_rub(item['price_rub'])} при покупке.", "equipment_price")
-    if not explicitly_named:
-        return _result("equipment_price", f"В этом каталоге проверена цена одной модели — {name}, {_rub(item['price_rub'])} разово при покупке. Если вы имеете в виду другой роутер, его стоимость нужно уточнить отдельно.", "equipment_price")
-    return _result("equipment_price", f"Покупка {name} у SkyNet стоит {_rub(item['price_rub'])} разово. Чтобы включить устройство в заявку, нужно отдельно выбрать покупку.", "equipment_price")
+    return _result("equipment_price", f"Для показанной заявки можно выбрать {name} за {_rub(item['price_rub'])} разово. Если интересует другое устройство, напишите его точную модель.", "equipment_price")
 
 
 def _router(question, state):
-    ids = []
-    for num in ("50", "54", "64"):
-        if re.search(rf"\b[сc]\s*{num}\b", question):
-            ids.append("C" + num)
-    if re.search(r"\bwr[ -]?3000\b", question):
-        ids.append("CUDY_WR3000")
+    matches = list(DEVICE_PATTERN.finditer(question))
+    if (any(m.lastgroup not in ROUTERS or not supported_revision(m, question) for m in matches)
+            or unmatched_device(question, matches)):
+        return _result("unverified_device", "Для указанной модели или ревизии в справочнике нет подтверждённых характеристик. "
+                       "Посмотрите полное обозначение Model и версию Ver на наклейке. Оператор сможет уточнить характеристики этого устройства.", "equipment_list")
+    ids = list(dict.fromkeys(m.lastgroup for m in matches))
     mentions_unknown = re.search(r"\b(?:xiaomi|сяоми|keenetic|кинетик|asus|tenda|mikrotik)\b", question)
     if mentions_unknown:
         return None
     ac_class = re.search(r"[аa][сc]\s*1200", question)
-    if not ids and not ac_class and state.get("router") in ROUTERS and state.get("router") != "UNKNOWN":
+    if not ids and not ac_class and ROUTERS.get(state.get("router"), {}).get("wan_mbps"):
         ids = [state["router"]]
     sources = ids or ["C54", "C64"]
     facts = []
@@ -200,6 +223,8 @@ def _router(question, state):
         spec = ROUTERS[code]
         wan = spec["wan_mbps"]
         facts.append(f"У {spec['label']} входной порт WAN до {wan:,} Мбит/с.".replace(",", " "))
+        if spec.get("lan_mbps") and spec["lan_mbps"] < wan:
+            facts.append(f"Для компьютера на проводе выходной LAN-порт ограничивает соединение до {spec['lan_mbps']:,} Мбит/с.".replace(",", " "))
         if wan == 100:
             facts.append("Даже на тарифе до гигабита входящий интернет через этот порт ограничен 100 Мбит/с.")
     if re.search(r"wi[ -]?fi|вай[ -]?фай|беспровод|воздух|стен|роутер|гигабит|скорост", question):
@@ -224,6 +249,15 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
     for prefix, speed in named_tariffs:
         if ("T" if prefix.startswith(("т", "t")) else "H") + speed not in OFFERS:
             return None
+    quote = view.get("quote") or {}
+    if named_tariffs and len(named_tariffs) == 1:
+        prefix, speed = named_tariffs[0]
+        queried = ("T" if prefix.startswith(("т", "t")) else "H") + speed
+        quote = {**quote, "offer_id": queried, "speed_mbps": OFFERS[queried]["speed_mbps"]}
+    calculation = transfer.answer(text[:1000], quote) if len(named_tariffs) < 2 else None
+    if calculation:
+        explanation, sources = calculation
+        return _result("transfer", explanation, *sources)
     # Short factual phrases such as «цена после акции» also work without a question mark.
     media = _matches("media", q)
     if media and re.search(r"\b(?:смотр|подключил)\w*", q) and not re.search(r"\?|входит|навсегда|включен|дней|срок|на сколько", q):
@@ -238,12 +272,30 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
         return _eligibility(view)
     if _matches("payment", q):
         return _offer_terms("payment", _offer_ids(q, view), view, _pass_days(q))
-    hardware = re.search(r"роутер|порт|\bwan\b|[аa][сc]\s*1200|кабел|wi[ -]?fi|вай[ -]?фай|\b[сc]\s*(?:50|54|64)\b|\bwr[ -]?3000\b", q)
-    price_query = re.search(r"сколько (?:будет )?стои|какая цен|по какой цене|почем|стоимость|за сколько", q)
-    if hardware and price_query and re.search(r"роутер|\bwr[ -]?3000\b|\b[сc]\s*(?:50|54|64)\b", q):
+    if re.search(r"роутер|маршрутизатор|оборудован", q):
+        if re.search(r"аренд\w*|в прокат|напрокат", q):
+            if re.search(r"(?:стоимост\w*|цен[ауы]|почем|сколько).{0,28}аренд|аренд[ауы].{0,24}(?:сколько|стоит)|"
+                         r"у вас|взять|сдаете|можно ли.{0,30}аренд", q):
+                return _result("equipment_rental", "В открытом каталоге для квартиры указаны цены покупки Wi-Fi-роутеров. "
+                               "Условия и стоимость аренды выбранной модели нужно уточнить у SkyNet.", "equipment_list")
+            if not re.search(r"порт|потян|скорост|гигабит|мбит|предел|огранич", q):
+                return _result("equipment_rental", "Если устройство арендовано у другого провайдера, уточните по договору, "
+                               "останется ли оно у вас после перехода. Если останется, укажите точную модель с наклейки. "
+                               "Если устройство придётся вернуть, можно подключить собственное или выбрать покупку отдельно.", "equipment_policy")
+        if re.search(r"без (?:своего )?роутера|без покупки|со своим|обязательн\w*.{0,20}покупа|нет (?:своего )?роутера|роутера.{0,10}нет", q):
+            return _result("equipment_options", "SkyNet подключает с подходящим собственным роутером. "
+                           "Если устройства нет, SkyNet бесплатно поможет его подобрать. Покупка оборудования оплачивается отдельно по вашему выбору.", "equipment_policy", "equipment_list")
+    device = DEVICE_PATTERN.search(q)
+    hardware = device or re.search(r"роутер|порт|\bwan\b|[аa][сc]\s*1200|кабел|wi[ -]?fi|вай[ -]?фай|\bcudy\b|\bdeco\b", q)
+    price_query = re.search(r"сколько (?:будет )?стои|какая цен|по какой цене|\bцен[ауы]\b|почем|стоимость|за сколько", q)
+    if hardware and price_query and (device or re.search(r"роутер|\bcudy\b|\bdeco\b", q)):
         return _equipment_price(q)
     if (named_tariffs or _pass_days(q)) and (price_query or re.search(r"сколько|абонемент|30 дней|90 дней", q)):
         return _offer_terms("payment", _offer_ids(q, view), view, _pass_days(q))
+    if re.search(r"\b(?:mesh|меш|мэш)\b", q) and re.search(r"что (?:такое|значит|даст)|чем отлич\w*|как работа\w*|зачем|для чего", q):
+        return _result("mesh", "Mesh объединяет несколько узлов в одну домашнюю Wi-Fi-сеть. Это помогает расширить покрытие "
+                       "в комнатах со слабым сигналом. Скорость по тарифу от этого не увеличивается. "
+                       "Для своего комплекта Deco M4 из трёх узлов SkyNet рекомендует соединить узлы кабелем.", "equipment_list")
     limit_question = re.search(r"потян|тянет|хватит|скорост|мбит|потолок|какой порт|какие порт|гигабит|гарантир|отлич|разниц|медлен|меньше|режет|огранич|сколько (?:выдает|получу)|что знач|что это|это модель", q)
     if hardware and limit_question:
         return _router(q, state)

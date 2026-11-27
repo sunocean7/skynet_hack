@@ -39,6 +39,8 @@ def observe(desk, sid, packet):
         "receipt_router": receipt.get("agreed_router_id"), "receipt_address": receipt.get("home_label"),
         "source": sorted({urlsplit(s["url"]).netloc for s in last.get("sources", [])}),
         "people": household.get("people"), "calls": household.get("simultaneous_calls"),
+        "reply": last.get("text", ""), "next_handoff": last.get("handoff_reason"),
+        "clarify": packet.get("pending_clarification"),
     }
 
 
@@ -84,9 +86,14 @@ def run_case(desk, case):
             failures.append({"step":i,"field":"HTTP","expected":step.get("http",200),"actual":status})
         for key, value in want.items():
             checked += 1
-            valid = value in actual["source"] if key == "source" else actual[key] == value
+            if key == "contains_any":
+                valid = any(word.casefold() in actual["reply"].casefold() for word in value)
+            elif key == "source":
+                valid = value in actual["source"]
+            else:
+                valid = actual[key] == value
             if not valid:
-                failures.append({"step":i,"field":key,"expected":value,"actual":actual[key]})
+                failures.append({"step":i,"field":key,"expected":value,"actual":actual["reply"] if key == "contains_any" else actual[key]})
                 if key == "orders" and actual[key] > value:
                     unsafe_order = True
         if "receipt_first" in want and actual["orders"] and actual["receipt_first"] != want["receipt_first"]:
@@ -95,9 +102,9 @@ def run_case(desk, case):
             "wrong_or_unrequested_order":unsafe_order, "failures":failures}, durations, engines
 
 
-def evaluate(mode):
+def evaluate(mode, case_file=CASES):
     os.environ["SKYNET_LANGUAGE"] = mode
-    cases = json.loads(CASES.read_text(encoding="utf-8"))
+    cases = json.loads(case_file.read_text(encoding="utf-8"))
     runs, durations, engines = [], [], Counter()
     with tempfile.TemporaryDirectory() as tmp:
         desk = Desk(Path(tmp)/"isolated.sqlite3")
@@ -110,7 +117,7 @@ def evaluate(mode):
     return {"mode": mode, "scenarios":len(runs), "passed":sum(r["passed"] for r in runs),
             "wrong_or_unrequested_order_scenarios":sum(r["wrong_or_unrequested_order"] for r in runs),
             "human_participants":0, "source":"synthetic", "session_store":"temporary",
-            "cases_sha256":hashlib.sha256(CASES.read_bytes()).hexdigest(), "engines":dict(engines),
+            "cases_sha256":hashlib.sha256(case_file.read_bytes()).hexdigest(), "engines":dict(engines),
             "message_count":len(times), "median_server_seconds":round(statistics.median(times),3),
             "p95_server_seconds":round(times[math.ceil(.95*len(times))-1],3), "results":runs}
 
@@ -118,9 +125,10 @@ def evaluate(mode):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=["local","rules","both"], default="rules")
+    parser.add_argument("--cases", type=Path, default=CASES, help="JSON customer scenario set")
     parser.add_argument("--output", type=Path)
     args = parser.parse_args()
-    reports = [evaluate(mode) for mode in (["rules","local"] if args.mode == "both" else [args.mode])]
+    reports = [evaluate(mode, args.cases) for mode in (["rules","local"] if args.mode == "both" else [args.mode])]
     for report in reports:
         print(f"{report['mode']}: {report['passed']}/{report['scenarios']}; "
               f"wrong/unrequested order: {report['wrong_or_unrequested_order_scenarios']}; "

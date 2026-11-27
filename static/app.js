@@ -4,7 +4,7 @@ const byId = (id) => document.getElementById(id);
 const choices = {
   home: {
     H1: "Учебная, 10, корпус 1", H2: "Учебная, 10, корпус 2",
-    H3: "Учебная, 14", H4: "Учебная, 20", H5: "Учебная, 22", UNKNOWN: "Учебная, 99 · проверить",
+    H3: "Учебная, 14", H4: "Учебная, 20", H5: "Учебная, 22", H6: "Тестовая, 20, корпус 2", UNKNOWN: "Учебная, 99 · проверить",
   },
   usage: {
     basic: "Сайты и видео", work: "Работа и видеозвонки",
@@ -12,7 +12,8 @@ const choices = {
   },
   router: {
     C50: "TP-Link Archer C50", C54: "TP-Link Archer C54", C64: "TP-Link Archer C64",
-    CUDY_WR3000: "Cudy WR3000", UNKNOWN: "Модель неизвестна",
+    CUDY_WR3000: "Cudy WR3000", DECO_M4:"TP-Link Deco M4", CUDY_M3000:"Cudy M3000 (1.0)",
+    WR850N:"TP-Link TL-WR850N", WR740N:"TP-Link TL-WR740N (V5)", NONE:"Своего роутера нет", UNKNOWN: "Модель неизвестна",
   },
 };
 const amount = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
@@ -131,6 +132,12 @@ function drawMessages(messages) {
     if (!visitor && msg.trace?.mode === "local-rag") {
       bubble.append(node("small", "source-method", "Ответ собран локальной моделью по найденным материалам"));
     }
+    if (!visitor && msg.trace?.mode === "ticket-status") {
+      const status = node("a", "case-link", "Мои обращения →");
+      status.href = "/status";
+      if (embedded) status.target = "_top";
+      bubble.append(status);
+    }
     if (!visitor && Object.hasOwn(handoffReasons, msg.handoff_reason)) {
       const review = actionButton("Посмотреть сводку", "chip", () => {
         if (embedded) window.dispatchEvent(new Event("sky:show-summary"));
@@ -243,6 +250,14 @@ function offerSection(view) {
     container.append(option);
     if (offer.id === view.offer && offer.reason) container.append(node("p", "offer-reason", offer.reason));
   }
+  const remaining = (view.available_offer_ids || []).filter(id => !view.offers.some(item => item.id === id));
+  if (remaining.length) {
+    container.append(node("p", "helper", "Также можно выбрать по вашему адресу"));
+    for (const id of remaining) {
+      const option = choice(tariffNames[id], "Показать условия и сумму на старте", false, () => change("offer", id));
+      container.append(option);
+    }
+  }
   return container;
 }
 
@@ -271,6 +286,18 @@ function gearSection(view) {
       option.append(gauge);
     }
     container.append(option);
+  }
+  if (view.router === "NONE") {
+    container.append(node("p", "helper", "Для Wi-Fi нужен роутер. Выберите оборудование, если хотите добавить его в заявку. Подбор модели можно обсудить с оператором."));
+  } else if (view.router === "UNKNOWN") {
+    container.append(node("p", "helper", "Предел скорости ещё неизвестен. Если оформить так, в заявке будет пометка о проверке оборудования специалистом."));
+  } else {
+    const gear = alternatives.find(item => item.equipment === view.equipment);
+    if (gear?.wifi) {
+      const summary = "Вход от провайдера — до " + amount.format(gear.wan_mbps) + " Мбит/с. Проводной выход к компьютеру — до " +
+        amount.format(gear.lan_mbps) + " Мбит/с. " + gear.wifi + ". Скорость в комнате зависит от телефона, стен и помех. Точный результат даст замер на месте.";
+      container.append(disclosure("Что с портами и Wi-Fi", summary, "port-types"));
+    }
   }
   if (view.comparison_note && alternatives.some((item) => isAmount(item.download_minutes))) {
     container.append(disclosure("Как рассчитано время", view.comparison_note, "timing"));
@@ -376,6 +403,28 @@ function planComparison(result) {
   return fold("Сравнить два тарифа на моём роутере", inner, "plan-comparison");
 }
 
+function sameSpeedSaving(view) {
+  const comparison = view.plan_comparison;
+  if (!comparison?.equal_limit || view.equipment !== "keep") return null;
+  const current = comparison.rows.find(row => row.offer_id === view.offer);
+  const other = comparison.rows.find(row => row.offer_id !== view.offer);
+  if (!current || !other || other.first_payment_rub >= current.first_payment_rub ||
+      other.recurring_rub > current.recurring_rub) return null;
+  const box = section("Можно меньше заплатить при подключении");
+  box.classList.add("saving");
+  box.append(node("p", "", "На «" + other.name + "» стартовый платёж меньше на " +
+    money(current.first_payment_rub - other.first_payment_rub) + ". С вашим " +
+    comparison.router_label + " предел по кабелю тот же — " + other.limit_mbps + " Мбит/с."));
+  if (current.promo_days && other.promo_days && current.promo_days !== other.promo_days) {
+    box.append(node("p", "helper", "В стартовую сумму входят " + other.promo_days +
+      " дней на «" + other.name + "» и " + current.promo_days + " дней на выбранном тарифе."));
+  }
+  const choose = actionButton("Выбрать «" + other.name + "»", "chip", () => change("offer", other.offer_id));
+  choose.dataset.write = "";
+  box.append(choose);
+  return box;
+}
+
 function compareHomes(view) {
   const body = node("div", "home-comparison");
   const select = node("select");
@@ -417,7 +466,7 @@ function contactSection(view) {
   const select = node("select");
   select.setAttribute("aria-label", "Тема обращения");
   for (const [id, text] of Object.entries(handoffReasons)) select.add(new Option(text, id));
-  select.value = view.coverage === "unknown" ? "coverage" : view.eligibility_note ? "account" : "tariff";
+  select.value = ["unknown","no_offers","unavailable"].includes(view.coverage) ? "coverage" : view.eligibility_note ? "account" : "tariff";
   label.append(select);
   const details = [view.home_label, view.household || view.usage_label, view.router_label, view.quote?.offer_label];
   const matched = details.filter(Boolean).join(" · ");
@@ -450,7 +499,7 @@ function drawSummary(view) {
   if (view.quote?.household) container.append(node("p", "status-line", view.quote.household));
   const coverageText = {
     connected: "Дом есть в учебном покрытии", business: "В учебном доме доступно только подключение для бизнеса",
-    unknown: "Покрытие дома пока неизвестно",
+    unknown: "Покрытие дома пока неизвестно", no_offers: "В корпусе нет доступных тарифов", unavailable: "Справочник временно недоступен",
   }[view.coverage];
   if (coverageText && !view.ready) container.append(node("p", "status-line", coverageText));
   if (view.eligibility_note) {
@@ -465,12 +514,14 @@ function drawSummary(view) {
     intro.append(node("p", "helper", "Выберите учебный дом. От корпуса зависят доступные тарифы и условия подключения."));
     container.append(intro);
   }
-  if (view.coverage === "business" || view.coverage === "unknown") {
+  if (["business","unknown","unavailable","no_offers"].includes(view.coverage)) {
     const info = section(view.coverage === "business" ? "Подключение для бизнеса" : "Проверка возможности подключения");
     info.append(node("p", "helper", view.coverage_reason));
     container.append(info);
   }
   if (view.quote?.kind === "connection") container.append(quoteSection(view.quote));
+  const saving = sameSpeedSaving(view);
+  if (saving) container.append(saving);
   const changes = session.change_summary || [];
   if (Array.isArray(changes) && changes.length) {
     const changed = node("div", "changes");
@@ -544,6 +595,7 @@ function operatorCard(order) {
     (quote.promo_days ? "В пересчёте за " : "За ") + quote.period_days + " дней", money(quote.recurring_rub));
   row(list, "Роутер клиента", quote.router_label);
   row(list, "Оборудование", quote.equipment_label);
+  if (quote.equipment_requires_review) row(list, "Проверка модели", "Нужно уточнение у клиента");
   if (isAmount(quote.limit_mbps)) row(list, "Предел по кабелю", amount.format(quote.limit_mbps) + " Мбит/с");
   if (isAmount(quote.upfront_rub)) row(list, "При подключении", money(quote.upfront_rub));
   card.append(list);

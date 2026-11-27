@@ -62,7 +62,9 @@ def _selected_offer(state, allow_promos=True):
 def _upgrade_useful(state, offer_id):
     if not offer_id:
         return False
-    wan = ROUTERS.get(state["router"], {}).get("wan_mbps")
+    if state["router"] == "NONE":
+        return True
+    wan = _port_limit(ROUTERS.get(state["router"], {}))
     return wan is not None and wan < OFFERS[offer_id]["speed_mbps"]
 
 
@@ -109,6 +111,13 @@ def _reason(offer_id, usage):
     return "До 100 Мбит/с для сайтов, видео и звонков. Сумма за первый период указана в расчёте."
 
 
+def _port_limit(router):
+    wan = router.get("wan_mbps")
+    if wan is None:
+        return None
+    return min(wan, router.get("lan_mbps", wan))
+
+
 def _wired_performance(speed, wan):
     if wan is None:
         return None, None
@@ -123,7 +132,7 @@ def _plan_comparison(state, offers):
     router = ROUTERS.get(state["router"], {})
     rows = []
     for plan in sorted(offers, key=lambda o: o["speed_mbps"]):
-        limit, minutes = _wired_performance(plan["speed_mbps"], router.get("wan_mbps"))
+        limit, minutes = _wired_performance(plan["speed_mbps"], _port_limit(router))
         rows.append({"offer_id": plan["id"], "name": plan["name"], "speed_mbps": plan["speed_mbps"],
                      "limit_mbps": limit, "download_minutes": minutes, "recurring_rub": plan["recurring_rub"],
                      "first_payment_rub": _start_price(plan), "promo_days": plan["promo_days"]})
@@ -147,16 +156,16 @@ def _comparison(state, offer):
     replacement_id = REPLACEMENT["router"]
     replacement = ROUTERS[replacement_id]
     scenarios = (
-        ("keep", "Оставить свой", state["router"], own, 0),
+        ("keep", "Пока без оборудования" if state["router"] == "NONE" else "Оставить свой", state["router"], own, 0),
         ("add", "Купить " + replacement["label"], replacement_id, replacement, REPLACEMENT["price_rub"]),
     )
     rows = []
     for equipment, label, router_id, router, price in scenarios:
         wan = router.get("wan_mbps")
-        limit, minutes = _wired_performance(offer["speed_mbps"], wan)
+        limit, minutes = _wired_performance(offer["speed_mbps"], _port_limit(router))
         rows.append({
             "equipment": equipment, "label": label, "router_id": router_id,
-            "router_label": router.get("label"), "wan_mbps": wan, "limit_mbps": limit,
+            "router_label": router.get("label"), "wan_mbps": wan, "lan_mbps": router.get("lan_mbps"), "wifi": router.get("wifi"), "limit_mbps": limit,
             "plan_mbps": offer["speed_mbps"], "download_minutes": minutes, "equipment_rub": price,
             "selectable": equipment == "keep" or _upgrade_useful(state, offer["id"]),
         })
@@ -194,8 +203,11 @@ def view(state: dict, *, allow_promos=True) -> dict:
     coverage = home.get("coverage", "pending")
     quote = None
     ready = False
-    if coverage == "unknown":
+    if coverage in ("unknown", "no_offers"):
         quote = _base_quote(state, home, None)
+        quote["coverage_check_reason"] = "address_missing" if coverage == "unknown" else "no_active_offers"
+        if coverage == "no_offers":
+            quote["address_ref"] = state["home"]
         ready = True
     elif offer:
         quote = _base_quote(state, home, offer)
@@ -211,9 +223,12 @@ def view(state: dict, *, allow_promos=True) -> dict:
             "equipment_rub": selected_gear["equipment_rub"], "agreed_router_id": selected_gear["router_id"],
             "agreed_router_label": selected_gear["router_label"], "wan_mbps": selected_gear["wan_mbps"],
             "limit_mbps": selected_gear["limit_mbps"], "download_minutes": selected_gear["download_minutes"],
+            "lan_mbps": selected_gear["lan_mbps"], "wifi": selected_gear["wifi"], "speed_test_mbps": None,
+            "equipment_requires_review": state["router"] == "UNKNOWN",
             "upfront_rub": _start_price(offer) + selected_gear["equipment_rub"], "terms": terms,
         })
-        ready = state["usage"] is not None and state["router"] is not None
+        ready = (state["usage"] is not None and state["router"] is not None
+                 and (state["router"] != "NONE" or state["equipment"] == "add"))
 
     source_ids = [item["id"] for item in offers]
     if state["router"] in CATALOG["sources"]:
@@ -230,7 +245,8 @@ def view(state: dict, *, allow_promos=True) -> dict:
         **state, "offer": selected, "coverage": coverage, "home_label": home.get("label"),
         "coverage_reason": home.get("reason"), "coverage_note": CATALOG["coverage_note"],
         "router_label": router.get("label"), "router_wan_mbps": router.get("wan_mbps"),
-        "usage_label": USAGES.get(state["usage"]), "offers": offers, "comparison": comparison,
+        "usage_label": USAGES.get(state["usage"]), "offers": offers,
+        "available_offer_ids": _available(state["home"], allow_promos), "comparison": comparison,
         "comparison_note": CATALOG["estimate_note"], "plan_comparison": _plan_comparison(state, offers),
         "quote": quote, "ready": ready,
         "order_kind": quote["kind"] if quote else None, "evidence": evidence,

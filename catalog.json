@@ -8,6 +8,7 @@
     "H3": {"label": "Учебная, 14", "coverage": "business", "offers": [], "reason": "В учебном справочнике дом подключён только для юрлиц. Для офиса можно обратиться в отдел для бизнеса."},
     "H4": {"label": "Учебная, 20", "coverage": "connected", "offers": ["T100", "T400", "T800"], "reason": "Учебный дом с тремя обычными вариантами подключения. Ноябрьских акций в этом доме нет."},
     "H5": {"label": "Учебная, 22", "coverage": "connected", "offers": ["T250", "H400", "T500", "T1000"], "reason": "В учебном доме доступны обычные тарифы и ноябрьская акция на 400 Мбит/с при первом подключении."},
+    "H6": {"label": "Тестовая, 20, корпус 2", "coverage": "no_offers", "offers": [], "reason": "Дом найден в учебной базе, но в этом корпусе пока нет доступных тарифов. Техническая служба может проверить возможность подключения."},
     "UNKNOWN": {"label": "Адрес вне учебного справочника", "coverage": "unknown", "offers": [], "reason": "Адреса нет в учебном справочнике. Можно оформить проверку технической возможности."}
   },
   "offers": {
@@ -33,10 +34,15 @@
   "standard_terms": "Расчёт для нового подключения и оплаты каждые 30 дней. При новом подключении на 90 дней и более разовая плата за подключение составляет 0 ₽.",
   "higher_connection_terms": "Расчёт для нового подключения и оплаты каждые 30 дней. При сроке 30 или 90 дней подключение стоит 1 500 ₽. При сроке 180 или 365 дней подключение бесплатно.",
   "routers": {
-    "C50": {"label": "TP-Link Archer C50", "wan_mbps": 100},
-    "C54": {"label": "TP-Link Archer C54", "wan_mbps": 100},
-    "C64": {"label": "TP-Link Archer C64", "wan_mbps": 1000},
-    "CUDY_WR3000": {"label": "Cudy WR3000", "wan_mbps": 1000},
+    "C50": {"label": "TP-Link Archer C50", "wan_mbps": 100, "lan_mbps":100, "wifi":"Wi-Fi 5"},
+    "C54": {"label": "TP-Link Archer C54", "wan_mbps": 100, "lan_mbps":100, "wifi":"Wi-Fi 5"},
+    "C64": {"label": "TP-Link Archer C64", "wan_mbps": 1000, "lan_mbps":1000, "wifi":"Wi-Fi 5"},
+    "CUDY_WR3000": {"label": "Cudy WR3000", "wan_mbps": 1000, "lan_mbps":1000, "wifi":"Wi-Fi 6", "price_rub":3500, "pack_size":1},
+    "DECO_M4": {"label":"TP-Link Deco M4", "wan_mbps":1000, "lan_mbps":1000, "wifi":"Wi-Fi 5", "price_rub":16000, "pack_size":3},
+    "CUDY_M3000": {"label":"Cudy M3000 (1.0)", "wan_mbps":2500, "lan_mbps":1000, "wifi":"Wi-Fi 6", "price_rub":4500, "pack_size":1},
+    "WR850N": {"label":"TP-Link TL-WR850N", "wan_mbps":100, "lan_mbps":100, "wifi":"Wi-Fi 4"},
+    "WR740N": {"label":"TP-Link TL-WR740N (V5)", "wan_mbps":100, "lan_mbps":100, "wifi":"Wi-Fi 4"},
+    "NONE": {"label":"Своего роутера нет", "wan_mbps":null},
     "UNKNOWN": {"label": "Точная модель неизвестна", "wan_mbps": null}
   },
   "replacement": {"router": "CUDY_WR3000", "price_rub": 3500},
@@ -60,6 +66,12 @@
     "C54": {"title": "TP-Link · Archer C54, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c54/"},
     "C64": {"title": "TP-Link · Archer C64, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c64/"},
     "CUDY_WR3000": {"title": "Cudy · WR3000 1.0, характеристики портов", "url": "https://www.cudy.com/products/wr3000-1-0"},
+    "DECO_M4": {"title":"TP-Link · Deco M4, характеристики узла", "url":"https://www.tp-link.com/en/home-networking/deco/deco-m4/"},
+    "DECO_M4_sale": {"title":"SkyNet · комплект Deco M4 из трёх устройств", "url":"https://skynet.ru/internet/oborudovanie/mesh-tp-link-deco-m4-3/"},
+    "CUDY_M3000": {"title":"Cudy · M3000 1.0, порты WAN и LAN", "url":"https://www.cudy.com/products/m3000-1-0"},
+    "CUDY_M3000_sale": {"title":"SkyNet · один узел Cudy M3000", "url":"https://skynet.ru/internet/oborudovanie/CUDY-M3000-%281-Pack%29-Mesh-sistema-Wi-Fi-6-AX3000/"},
+    "WR850N": {"title":"TP-Link · TL-WR850N, характеристики портов", "url":"https://service-provider.tp-link.com/wifi-router/tl-wr850n/"},
+    "WR740N": {"title":"TP-Link · TL-WR740N V5, спецификация", "url":"https://static.tp-link.com/resources/document/TL-WR740N_V5_Datasheet.pdf"},
     "equipment_price": {"title": "SkyNet · стоимость роутера Cudy WR3000", "url": "https://skynet.ru/internet/oborudovanie/Cudy-WR3000/"}
   }
 }

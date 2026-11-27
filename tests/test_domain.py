@@ -33,6 +33,16 @@ class ConsultantTests(unittest.TestCase):
                     self.assertIn(code, [offer["id"] for offer in view["offers"]])
                     self.assertTrue(view["ready"])
 
+    def test_explicit_catalog_choice_can_be_outside_two_suggested_plans(self):
+        state = dialog(home="H5", usage="family", router="C64")
+        view = domain.view(state)
+        self.assertNotIn("T1000", [item["id"] for item in view["offers"]])
+        self.assertIn("T1000", view["available_offer_ids"])
+        chosen = domain.view(domain.apply_changes(state, {"offer":"T1000"}))
+        self.assertEqual(chosen["offer"], "T1000")
+        self.assertEqual(chosen["quote"]["upfront_rub"], 2250)
+        self.assertNotIn("H400", domain.view(state, allow_promos=False)["available_offer_ids"])
+
     def test_two_plans_on_the_same_router_price_and_download_time(self):
         sample = dialog(home="H1", usage="downloads", router="C54")
         result = domain.view(sample)["plan_comparison"]

@@ -9,6 +9,9 @@
     return element;
   };
   const button = (label, cls = '') => make('button', label, {type: 'button', class: cls});
+  const skipToAssistant=button('Открыть чат со Скаем','sky-skip-chat');
+  skipToAssistant.setAttribute('data-open-sky','');
+  document.body.prepend(skipToAssistant);
   const page = document.body.dataset.sitePath || '/';
   const offerPages = {
     '/internet/tarify/hochu-skynet-100/': 'H100',
@@ -20,7 +23,7 @@
   };
   const homes = {
     H1:'Учебная, 10, корпус 1', H2:'Учебная, 10, корпус 2',
-    H3:'Учебная, 14', H4:'Учебная, 20', H5:'Учебная, 22', UNKNOWN:'Учебная, 99'
+    H3:'Учебная, 14', H4:'Учебная, 20', H5:'Учебная, 22', H6:'Тестовая, 20, корпус 2', UNKNOWN:'Учебная, 99'
   };
   const offer = offerPages[page];
   const pairedOffers = {T100:'T250',T400:'T500',T800:'T1000'};
@@ -186,7 +189,7 @@
   const actions = make('div','',{class:'sky-form-actions'});
   const talk = button('Подобрать со Скаем','sky-secondary');talk.dataset.openSky='';
   const submit = button('Подтвердить и отправить заявку','sky-primary');
-  const queue = make('a','Открыть очередь оператора →',{href:'/operator',class:'sky-queue-link',target:'_blank',rel:'noopener'});
+  const queue = make('a','Посмотреть статус заявки →',{href:'/status',class:'sky-queue-link'});
   actions.append(talk,submit,queue);
   const checker = make('div','',{class:'sky-address-check'});
   const pretty = make('label','Адрес подключения', {for:'sky-home'});
@@ -239,6 +242,10 @@
       fields.replaceChildren();
       field('Тип обращения',draft.kind === 'coverage'?'Проверка возможности подключения':(f.tariff?'Подключение домашнего интернета':''));
       field('Адрес',f.address);field('Тариф',f.tariff);field('Оборудование',f.equipment);
+      if (draft.kind!=='coverage') {
+        field('Роутер клиента',f.router);
+        if (Number.isFinite(f.speed_mbps)) field('Предел скорости по кабелю',f.speed_mbps+' Мбит/с');
+      }
       if (typeof f.first_payment_rub==='number') field('Первый платёж',f.first_payment_rub.toLocaleString('ru-RU')+' ₽');
       if (draft.ready || seenOrder) {
         field('Имя для связи',f.customer_name);field('Телефон для связи',f.phone);field('Учебный контакт',f.contact_ref);
@@ -273,15 +280,15 @@
       session=await call('/api/action',{revision:before.revision,changes:{home:'UNKNOWN'},
         address_fixture:{street:street.value,number:Number(number.value),corpus:corpus.value?Number(corpus.value):null}});
     } else session=await call('/api/action',{revision:before.revision,changes:{home}});
-    if (document.body.dataset.skyOffer && session.view?.offers?.some(item=>item.id===document.body.dataset.skyOffer)) {
+    const available=session.view.available_offer_ids || session.view.offers.map(item=>item.id);
+    if (document.body.dataset.skyOffer && available.includes(document.body.dataset.skyOffer)) {
       session=await call('/api/action',{revision:session.revision,changes:{offer:document.body.dataset.skyOffer}});
     }
-    const choices=session.view.offers || [];
     let summary=session.view.coverage_reason || 'Адрес проверен.';
-    if (document.body.dataset.skyOffer && !choices.some(item=>item.id===document.body.dataset.skyOffer)) {
+    if (document.body.dataset.skyOffer && !available.includes(document.body.dataset.skyOffer)) {
       summary+=' У тарифа «'+offerName(document.body.dataset.skyOffer)+'» нет подтверждения доступности в этом доме.';
     }
-    if (choices.length) summary+=' Доступны: '+choices.map(item=>item.name).join(', ')+'.';
+    if (available.length) summary+=' Доступны '+available.map(offerName).join(', ')+'.';
     statusLine(summary);await refresh(true);
     window.dispatchEvent(new Event('sky:revision-changed'));
   });

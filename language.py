@@ -10,6 +10,7 @@ import urllib.error
 import urllib.request
 from urllib.parse import urlsplit
 from domain import HOMES, OFFERS, ROUTERS, USAGES
+from device_text import DEVICE_PATTERN, supported_revision, unmatched_device
 
 
 FIELDS = {
@@ -37,7 +38,10 @@ DEMO_MESSAGES = {
 
 
 def _normalize(text):
-    return re.sub(r"\s+", " ", unicodedata.normalize("NFKC", text).casefold().replace("ё", "е")).strip()
+    text = unicodedata.normalize("NFKC", text)
+    text = re.sub(r"(?<![a-zA-Z])MB(?:/s|ps)\b", "МБ/с", text)
+    text = re.sub(r"(?<![a-zA-Z])Mb(?:/s|ps)\b", "Мбит/с", text)
+    return re.sub(r"\s+", " ", text.casefold().replace("ё", "е")).strip()
 
 
 def _matches(pattern, text):
@@ -109,7 +113,21 @@ def _home(text, state):
 def _router(text):
     # A customer comparing two products need not own either one.
     comparing = _matches(r"\b(?:сравн\w*|отлич\w*|разниц\w*)\b", text)
-    tokens = list(re.finditer(r"(?<![0-9a-zа-я])(?:[cс]\s*(?P<num>50|54|64)|(?:cudy[\s-]+)?wr[\s-]*3000)(?![0-9a-zа-я])", text))
+    tokens = list(DEVICE_PATTERN.finditer(text))
+    if "NONE" in ROUTERS:
+        will_return = _matches(r"(?<!не )\b(?:долж(?:ен|на|ны)|придется|обязан\w*|нужно будет|надо будет)\s+"
+                               r"(?:(?:его|роутер|оборудование|будет)\s+)?(?:вернуть|сдать)\b|"
+                               r"(?<!не )\b(?:верну|вернем|сдам)\s+(?:его\s+)?(?:роутер|оборудование|провайдеру|оператору)", text)
+        rental = _matches(r"\b(?:аренд\w*|напрокат|в прокат)\b", text)
+        missing = _matches(r"\bнет\s+(?:(?:вообще|никакого|даже|пока|своего|собственного|еще)\s+)*(?:роутера|маршрутизатора)\b|"
+                           r"\b(?:роутера|маршрутизатора)\s+(?:(?:у меня|у нас|своего|вообще|пока|еще)\s+)*нет\b", text)
+        hardware = tokens or _matches(r"\b(?:роутер\w*|оборудовани\w*|маршрутизатор\w*)\b", text)
+        if hardware and will_return and not _matches(INFO_REQUEST, text) and "?" not in text:
+            return "NONE", None
+        if missing and not rental and not tokens:
+            return "NONE", None
+        if rental and not tokens and not _matches(r"\b(?:archer|cudy|deco|xiaomi|keenetic|asus|tp[- ]?link)\b", text):
+            return None, None
     if comparing and len(tokens) > 1:
         return None, None
     owned = []
@@ -127,15 +145,19 @@ def _router(text):
         return None, None
     positive = [m for m in owned if not _negated_before(text, m.start())]
     if positive:
-        models = {("C" + m["num"] if m["num"] else "CUDY_WR3000") for m in positive}
+        if " или " in text and unmatched_device(text, tokens):
+            return "UNKNOWN", "router"
+        models = {m.lastgroup for m in positive}
         if len(models) > 1 and not _matches(r"\b(?:ошиб\w*|ой|перепута\w*|точнее|поправ\w*)\b", text):
             return "UNKNOWN", "router"
         m = positive[-1]
-        return ("C" + m["num"] if m["num"] else "CUDY_WR3000"), None
+        if m.lastgroup not in ROUTERS or not supported_revision(m, text):
+            return "UNKNOWN", "router"
+        return m.lastgroup, None
     if _matches(INFO_REQUEST, text) and not _matches(r"(?:у меня|на наклейке|установлен|модель роутера)", text):
         return None, None
-    if tokens or _matches(r"(?:\bac\s*1200\b|\bкоробочк\w*|не (?:знаю|помню) модел|модел\w* не (?:знаю|помню)|"
-                r"\b(?:archer|keenetic|кинетик|xiaomi|сяоми|asus|d[- ]?link|tenda|mikrotik)\s+[\w-]+|"
+    if tokens or _matches(r"(?:\b(?:ac\s*1200|ax\s*3000|n\s*300)\b|\bкоробочк\w*|не (?:знаю|помню) модел|модел\w* не (?:знаю|помню)|"
+                r"\b(?:archer|cudy|deco|деко|keenetic|кинетик|xiaomi|сяоми|asus|d[- ]?link|tenda|mikrotik)\s+[\w-]+|"
                 r"\b(?:у меня|дома стоит|установлен)\s+(?:(?:старый|свой|новый|домашний)\s+)?роутер\b|"
                 r"\b(?:на (?:этикетке|наклейке)|модель роутера|марка роутера)\s*[:—-]?\s*[\w-]+|"
                 r"(?:у меня|на наклейке)\s+(?:(?:tp[- ]?link|роутер)\s+)?[acаксс]\w*\d+)", text):
@@ -159,8 +181,11 @@ def _equipment(text):
         # The demo shop stocks Cudy WR3000. Never silently substitute it when
         # the customer explicitly asks for a different piece of equipment.
         tail = text[match.end():]
+        named = list(DEVICE_PATTERN.finditer(tail.split(".", 1)[0]))
         other_model = _matches(r"^\s+(?:марки\s+)?(?:tp[- ]?link|archer|[cс]\s*(?:50|54|64)\b|"
-                               r"asus|keenetic|xiaomi|tenda|d[- ]?link|mikrotik)", tail)
+                               r"deco|деко|asus|keenetic|xiaomi|tenda|d[- ]?link|mikrotik)|^\s+cudy\s+(?!wr[ -]?3000\b)", tail)
+        if any(token.lastgroup != "CUDY_WR3000" for token in named):
+            other_model = True
         if not other_model and not _negated_before(text, match.start()):
             actions.append((match.start(), "add"))
     return max(actions)[1] if actions else None
@@ -169,6 +194,10 @@ def _equipment(text):
 def _offer(text, home):
     text = _selection_clauses(text)
     if _matches(r"\b(?:сравн\w*|разниц\w*|доплат\w*|если|зачем)\b", text):
+        return None
+    # "Хочу 100 МБ/с" needs 800 Mbps; "хочу 100 рублей" is a budget.
+    # Neither is an explicit selection of a 100 Mbps product.
+    if _matches(r"\d\s*(?:мб\b|мбайт|мегабайт|гигабайт|руб|₽|mb/s)", text):
         return None
     text = text.translate(str.maketrans("‐‑–—", "----"))
     explicit = list(re.finditer(r"(?<!\w)(?P<prefix>[тth])\s*-?\s*(?P<num>\d{2,4})(?!\w)", text))
@@ -185,13 +214,13 @@ def _offer(text, home):
     requested_speed = re.search(r"\b(?:хочу|нужен|выбираю|беру|возьму|оставлю)\s+(?:(?:тариф|на|скорость)\s+)*(250|400|500|800|1000)\s*(?:мбит|мегабит)?\b", text)
     if requested_speed and not _negated_before(text, requested_speed.start()):
         return next((code for code in speeds if OFFERS[code]["speed_mbps"] == int(requested_speed[1])), None)
-    speed = re.search(r"(?:\bгигабит\w*|\b1000\s*(?:мбит|мб/с)|хочу\s+скай\s*н[еэ]т\s*1000)", text)
+    speed = re.search(r"(?:\bгигабит\w*|\b1000\s*(?:мбит|мегабит)|хочу\s+скай\s*н[еэ]т\s*1000)", text)
     if speed and not _negated_before(text, speed.start()) and not _matches(r"не\s+(?:хочу|нужен)\s+(?:мне\s+)?(?:гигабит|1000)", text):
         if _matches(r"\b(?:хочу|выбира\w*|беру|остав\w*|подключ\w*|возьм\w*|нужен)\b", text):
             return next((code for code in speeds if OFFERS[code]["speed_mbps"] == 1000), None) if speeds else "H1000"
     lower_speed = re.search(r"\b(?:хочу|выбира\w*|беру|остав\w*|подключ\w*|возьм\w*|нужен|хватит)\s+"
                             r"(?:(?:мне|лучше|всего|обычн\w*|тариф|скорость|на)\s+)*"
-                            r"(?:100(?!\d)\s*(?:мбит|мегабит|мб/с)?|сто мегабит|сотку)\b", text)
+                            r"(?:100(?!\d)\s*(?:мбит|мегабит)?|сто мегабит|сотку)\b", text)
     if lower_speed and not _negated_before(text, lower_speed.start()):
         return next((code for code in speeds if OFFERS[code]["speed_mbps"] == 100), None) if speeds else "H100"
     return None
@@ -383,6 +412,11 @@ def _local_endpoint(base):
     return f"http://{host}{port}/v1/chat/completions"
 
 
+def local_headers():
+    token = os.environ.get("SKYNET_LOCAL_TOKEN", "")
+    return {"Authorization": "Bearer " + token} if token else {}
+
+
 def local_completion(mode, messages, schema, name, max_tokens):
     """The classifier, document reader and optional camera reader share one model."""
     if mode not in ("local", "ollama"):
@@ -404,7 +438,7 @@ def local_completion(mode, messages, schema, name, max_tokens):
             "response_format": {"type": "json_schema", "json_schema": {"name": name, "schema": schema}},
             "temperature": 0, "max_tokens": max_tokens, "stream": False,
             "chat_template_kwargs": {"enable_thinking": False}}
-    result = _post_json(url, body, {}, timeout)
+    result = _post_json(url, body, local_headers(), timeout)
     return result["choices"][0]["message"]["content"]
 
 

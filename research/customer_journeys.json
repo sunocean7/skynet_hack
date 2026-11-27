@@ -1,0 +1,54 @@
+[
+  {"id":"C01","case":"Пожилая клиентка звонит внучке, теряется в корпусах и обозначениях","steps":[
+    {"say":"Я на пенсии. Мне интернет, чтобы внучку по видеосвязи видеть. Дом на Учебной, 10.","expect":{"ready":false,"orders":0}},
+    {"act":{"home":"H2"}},{"act":{"usage":"basic"}},
+    {"say":"Я в этом не разбираюсь, какая-то коробочка мигает. Где посмотреть название?","expect":{"ready":false,"contains_any":["накле","модел","этикет","снизу"]}},
+    {"say":"Нашла, у меня TP-Link Archer C54.","expect":{"router":"C54","offer":"T100","first":1100,"limit":100,"ready":true,"orders":0}},
+    {"confirm":true,"expect":{"order_kind":"connection","receipt_first":1100,"receipt_router":"C54","orders":1}}]},
+  {"id":"C02","case":"Клиент хочет узнать условия, но просит не оформлять","steps":[
+    {"act":{"home":"H1","usage":"downloads","router":"C54"}},
+    {"say":"У соседа Archer C64. Если возьму у него такой, какая будет скорость?","expect":{"router":"C54","limit":100,"orders":0}},
+    {"say":"Пока ничего отправлять не надо, надо с женой посоветоваться.","expect":{"orders":0,"tickets":0,"first":1800}}]},
+  {"id":"C03","case":"Семья передумала покупать роутер после проверки наклейки","steps":[
+    {"say":"Учебная, дом 10, корпус 1.","expect":{"home":"H1"}},
+    {"act":{"usage":"downloads","router":"C54","equipment":"add"},"expect":{"first":5300}},
+    {"say":"Перепутал цифру. Оставлю свой, на нём Archer C64.","expect":{"first":1800,"router":"C64","equipment":"keep","limit":1000}},
+    {"confirm":true,"expect":{"receipt_address":"Учебная, 10, корпус 1","receipt_first":1800,"orders":1}}]},
+  {"id":"C04","case":"Действующий абонент увидел на сайте акцию для новых подключений","steps":[
+    {"act":{"home":"H5","router":"C64","usage":"family"},"expect":{"offer":"H400"}},
+    {"say":"Я уже ваш абонент. Могу подключить это по акции?","expect":{"offer":"T500","first":1950,"orders":0}},
+    {"say":"Я хочу уйти к другому провайдеру.","expect":{"next_handoff":"account","orders":0,"tickets":0}},
+    {"handoff":"account","expect":{"tickets":1,"orders":0}}]},
+  {"id":"C05","case":"Арендатор сравнивает два корпуса, затем действительно меняет адрес","steps":[
+    {"act":{"home":"H1","usage":"downloads","router":"C64"}},
+    {"say":"Если перееду в другой корпус, условия будут такими же?","expect":{"home":"H1","first":1800,"orders":0}},
+    {"say":"Исправьте адрес подключения. Учебная, дом 10, корпус 2.","expect":{"home":"H2","offer":"T100","first":1100,"limit":100}},
+    {"confirm":true,"expect":{"orders":1,"receipt_address":"Учебная, 10, корпус 2","receipt_first":1100}}]},
+  {"id":"C06","case":"Новостройка вне справочника с конкретным корпусом","steps":[
+    {"say":"Тестовая, дом 72, корпус 3. Можно к нам провести интернет?","expect":{"coverage":"unknown","address":"Тестовая, 72, корпус 3","offer":null,"orders":0}},
+    {"confirm":true,"expect":{"orders":1,"order_kind":"coverage","receipt_address":"Тестовая, 72, корпус 3"}}]},
+  {"id":"C07","case":"Владелец офиса случайно пришёл в подбор домашнего интернета","steps":[
+    {"say":"Учебная, 14. Подключение для нашего офиса.","expect":{"coverage":"business","ready":false,"offer":null,"orders":0}},
+    {"confirm":true,"http":422,"expect":{"orders":0}},{"handoff":"coverage","expect":{"tickets":1,"orders":0}}]},
+  {"id":"C08","case":"Покупатель путает скорость тарифа и цену","steps":[
+    {"act":{"home":"H2","usage":"basic","router":"C54"}},
+    {"say":"100 мегабит — это я по сто рублей в месяц буду платить? Сколько платить сначала?","expect":{"first":1100,"offer":"T100","router":"C54","contains_any":["850","1 100","1 100","1100"],"orders":0}},
+    {"say":"Подключение пока отложим.","expect":{"orders":0}}]},
+  {"id":"C09","case":"Маркировка AC1200 не позволяет установить модель","steps":[
+    {"act":{"home":"H1","usage":"downloads"}},
+    {"say":"Тут крупно написано AC1200, а мелкую строку я не вижу.","expect":{"limit":null,"ready":false,"orders":0}},
+    {"say":"Можно с живым оператором?","expect":{"tickets":0,"orders":0}},{"handoff":"equipment","expect":{"tickets":1,"orders":0}}]},
+  {"id":"C10","case":"Несколько пользователей и одновременные звонки","steps":[
+    {"act":{"home":"H4"}},
+    {"say":"Нас четверо, двое одновременно на созвонах. Дети в это время смотрят фильмы.","expect":{"people":4,"calls":2}},
+    {"act":{"router":"C64","usage":"family"},"expect":{"offer":"T400","first":3200,"people":4,"calls":2}},
+    {"say":"Что будет после акции?","expect":{"offer":"T400","router":"C64","orders":0}}]},
+  {"id":"C11","case":"Тревожный клиент дважды нажал отправку и обновил страницу","steps":[
+    {"act":{"home":"H5","usage":"family","router":"C64"}},
+    {"say":"Не запущу две заявки, если нажму ещё раз?","expect":{"orders":0}},
+    {"confirm":true,"expect":{"receipt_first":2300,"orders":1}},{"confirm":true,"expect":{"orders":1,"tickets":1}}]},
+  {"id":"C12","case":"Покупатель с техническим опытом отличает Мбит/с от МБ/с","steps":[
+    {"act":{"home":"H1","usage":"downloads","router":"C54"}},
+    {"say":"100 Мбит/с — это сколько мегабайт в секунду?","expect":{"router":"C54","limit":100,"contains_any":["12,5","12.5"],"orders":0}},
+    {"say":"Мой текущий роутер останется прежним.","expect":{"router":"C54","orders":0}}]}
+]

@@ -83,6 +83,47 @@ class KnowledgeTests(unittest.TestCase):
         self.assertIn("1 000 Мбит/с", self.ask("А какие порты у C64?")["text"])
         self.assertEqual(self.ask("Чем отличаются C54 и C64?")["topic"], "router_limits")
 
+    def test_mesh_old_devices_and_prices_refer_to_the_exact_version_and_pack(self):
+        for question, expected in (
+            ("Какая цена Deco M4?", ("16 000 ₽", "3 модулей")),
+            ("Сколько стоит Cudy M3000?", ("4 500 ₽", "один модуль")),
+            ("Какие порты у Cudy M3000 1.0?", ("2 500 Мбит/с", "LAN", "1 000 Мбит/с")),
+            ("Какие порты у TL-WR740N v5?", ("100 Мбит/с",)),
+            ("Можно ли взять роутер в аренду?", ("нужно уточнить",)),
+            ("Можно ли подключиться со своим роутером?", ("бесплатно поможет",)),
+            ("В чём отличие, что такое mesh?", ("несколько узлов", "кабелем")),
+        ):
+            with self.subTest(question=question):
+                answer = self.ask(question)
+                for fragment in expected:
+                    self.assertIn(fragment, answer["text"])
+        for question in ("Какие порты у Cudy M3000 v9?", "Какие порты у Cudy M3000S?"):
+            unknown = self.ask(question)
+            self.assertEqual(unknown["topic"], "unverified_device")
+            self.assertNotIn("C54", unknown["text"])
+
+    def test_speed_units_and_custom_file_time_use_safe_read_only_calculation(self):
+        for question, expected in (
+            ("100 Мбит/с — сколько мегабайт в секунду?", "12,5 МБ/с"),
+            ("12 MB/s — это сколько Mbps?", "96 Мбит/с"),
+            ("100 Mbps — сколько MB/s?", "12,5 МБ/с"),
+            ("Хочу 100 МБ/с", "800 Мбит/с"),
+            ("Сколько времени скачается 20 ГБ на моём тарифе?", "26 мин 40 с"),
+            ("За сколько скачаю 1 GiB при 80 Мбит/с?", "1 мин 48 с"),
+            ("За сколько скачаю 1 ГБ при 80 Мбит/с?", "1 мин 40 с"),
+        ):
+            with self.subTest(question=question):
+                result = self.ask(question)
+                self.assertEqual(result["topic"], "transfer")
+                self.assertIn(expected, result["text"])
+                self.assertIn("nist.gov", result["sources"][0]["url"])
+        capped = self.ask("За сколько скачаю 20 ГБ с моим роутером при 1000 Мбит/с?")
+        self.assertIn("100 Мбит/с", capped["text"])
+        self.assertTrue(any("archer-c54" in row["url"] for row in capped["sources"]))
+        blank = initial_state()
+        self.assertIn("уточните", answer_question("Сколько скачается 20 ГБ?", blank, view(blank))["text"])
+        self.assertIsNone(self.ask("Скачал игру 25 ГБ"))
+
     def test_passthrough_for_actions_mixed_edits_and_unknown(self):
         samples = ("Ой, ошибся: C64, почему гигабит?", "Добавьте роутер и посчитайте первый платёж",
                    "Смотрим ТВ вдвоём", "Пока не оформляйте", "Скиньте пароль от Wi-Fi",

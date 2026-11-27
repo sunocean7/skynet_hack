@@ -7,6 +7,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import secrets
 import shutil
 import subprocess
 import tempfile
@@ -14,11 +15,11 @@ import time
 import webbrowser
 from urllib.error import URLError
 from urllib.parse import urlsplit
-from urllib.request import ProxyHandler, build_opener, urlopen
+from urllib.request import ProxyHandler, Request, build_opener, urlopen
 from zipfile import ZipFile
 
 from prepare_ocr import prepare as prepare_ocr
-from language import _local_endpoint, _NoRedirect
+from language import _local_endpoint, _NoRedirect, local_headers
 from server import make_server
 
 
@@ -82,7 +83,8 @@ def model_list_url(base):
 def available(base=ENGINE_URL, model_id="skynet-local"):
     try:
         opener = build_opener(ProxyHandler({}), _NoRedirect())
-        with opener.open(model_list_url(base), timeout=1) as response:
+        request = Request(model_list_url(base), headers=local_headers())
+        with opener.open(request, timeout=1) as response:
             data = json.load(response)
         return any(item.get("id") == model_id for item in data.get("data", []))
     except (URLError, OSError, ValueError):
@@ -129,11 +131,14 @@ def try_pilot(stack, base, executable):
     if not (executable and PILOT_FILE.is_file()):
         return False
     log = stack.enter_context((PILOT_FILE.parent / "server.log").open("ab"))
+    token = os.environ.get("SKYNET_LOCAL_TOKEN") or secrets.token_urlsafe(32)
+    os.environ["SKYNET_LOCAL_TOKEN"] = token
     process = subprocess.Popen([
         executable, "--model", str(PILOT_FILE), "--alias", PILOT_MODEL_ID, "--host", endpoint.hostname,
         "--port", str(endpoint.port or 80), "--ctx-size", "8192", "--parallel", "1",
         "--gpu-layers", "99", "--no-webui"
-    ], stdout=log, stderr=log, creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+    ], stdout=log, stderr=log, env={**os.environ, "LLAMA_API_KEY":token},
+        creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
     stack.callback(stop_process, process)
     for _ in range(240):
         if process.poll() is not None:
@@ -152,9 +157,9 @@ def main():
     parser.add_argument("--model-url", default="http://127.0.0.1:8000/v1", help="loopback model-service port for the skynet profile")
     parser.add_argument("--llama-server", help="optional local GPU-enabled llama-server executable for the skynet profile")
     parser.add_argument("--rules", action="store_true", help="force the rules-only language mode")
-    parser.add_argument("--port", type=int, default=8786)
+    parser.add_argument("--port", type=int, default=8796)
     parser.add_argument("--open", action="store_true", help="open the demo site in your browser")
-    parser.add_argument("--db", type=Path, default=ROOT / ".runtime/demo.sqlite3")
+    parser.add_argument("--db", type=Path, default=ROOT / ".runtime/signal-demo.sqlite3")
     args = parser.parse_args()
     page = f"http://127.0.0.1:{args.port}/site"
     if args.profile == "skynet" and args.rules:

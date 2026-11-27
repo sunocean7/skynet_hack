@@ -1,0 +1,50 @@
+{
+  "measured_local_date": "2026-11-28",
+  "hardware": "Windows x64, Intel Core i3-1115G4, 8 GB RAM, CPU inference with three threads",
+  "runtime": "llama.cpp b12816, one model at a time, Q4_K_M, 2048 context, 8-second HTTP timeout, shared desktop",
+  "task": "Tailored application pipeline with local factual rules, a constrained intent classifier, catalogue and an extractive local document reader. These are not scores of raw models.",
+  "limits": "Synthetic hand-labelled dialogues, one author and a small sample; not a prediction of conversion, real users, private judging or 27B accuracy. Timing changes under load.",
+  "development": {
+    "source": "evaluate_language.py",
+    "turns": 18,
+    "results_exact": {"previous_rules":6, "previous_Qwen2.5_1.5B":13, "tuned_rules":9, "tuned_Qwen2.5_1.5B":18, "tuned_Qwen3.5_2B":16},
+    "model_timeouts_observed": {"tuned_Qwen2.5_1.5B":0, "tuned_Qwen3.5_2B":5}
+  },
+  "field": {
+    "source": "evaluate_field.py",
+    "fixture_sha256_before_tuning": "571f3731cbdaae2772c58fa8d41d939d0662435b72b366a4133ecc86a846b86e",
+    "utterances":32, "dialogues":8,
+    "field_order":["intent","topic","changes","clarify","household"],
+    "agreement": {
+      "rules": {"all_fields":23,"by_field":[26,25,27,32,32],"final_session":4},
+      "old_Qwen2.5_1.5B": {"all_fields":25,"by_field":[30,26,30,32,32],"final_session":7},
+      "tuned_Qwen2.5_1.5B": {"all_fields":25,"by_field":[30,26,30,32,32],"final_session":7,"local_model_calls_answered":32,"p50_s":0.801,"p95_s":1.446},
+      "tuned_Qwen3.5_2B": {"all_fields":26,"by_field":[31,27,30,32,32],"final_session":7,"local_model_calls_answered":32,"p50_s":2.869,"p95_s":7.297}
+    },
+    "every_configuration": {"read_only_turns_unchanged":[13,13],"unconfirmed_orders_prevented":[32,32]}
+  },
+  "support": {
+    "source": "evaluate_support.py",
+    "fixture_sha256": "6d6b83fa51c12f605ca835171a65e0c83e04cb15ee3d8f29f6d8617f6735275d",
+    "supported_questions":10,"unsupported_questions":4,
+    "results": {
+      "extractive_no_model": {"right_source":10,"contains_necessary_answer":9,"abstained":4,"model_calls_answered":0},
+      "Qwen2.5_1.5B": {"right_source":10,"contains_necessary_answer":8,"abstained":4,"model_calls_answered":10,"p50_s":2.092},
+      "Qwen3.5_2B": {"right_source":10,"contains_necessary_answer":10,"abstained":4,"model_calls_answered":10,"p50_s":2.370}
+    }
+  },
+  "final_source_selection_Qwen2.5_1.5B": {
+    "method": "A shared local attribute vocabulary scores the primary evidence sentences against the requested action and object. Both sides of each comparison use exactly the same output from the reader.",
+    "original_questions": {"count_supported":10,"useful_before":8,"useful_after":10,"source_correct":10,"abstained":[4,4],"actual_model_answers":10,"local_fallbacks":0,"p50_s":0.859},
+    "preregistered_reserve": {"sha256":"30d39d3e483b1d4fec1024e80596e2c84c791ef8bf6c7d9f2a08f9aa7dd3d426","count_supported":10,"useful_before":7,"useful_after":9,"source_correct":9,"abstained":[2,2],"actual_model_answers":9,"local_fallbacks":1,"p50_s":1.721},
+    "reserve_miss": "The cable speed diagnostic question retrieved the wired-limit explanation instead of the measurement procedure.",
+    "reserve_without_model": {"useful_before":8,"useful_after":9,"source_correct":9,"abstained":[2,2]}
+  },
+  "discarded_experiment": {"name":"short zero-shot classifier prompt and single JSON label on 1.5B","development_exact":[11,18],"field_exact":[23,32],"field_p50_s":1.151,"selected":false},
+  "selected_demo": "One local Qwen2.5-1.5B-Instruct plus evidence verification, with catalogue tools for commercial commitments.",
+  "model_files": {
+    "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf": "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370",
+    "Qwen3.5-2B-Q4_K_M.gguf": "aaf42c8b7c3cab2bf3d69c355048d4a0ee9973d48f16c731c0520ee914699223"
+  },
+  "Qwen3.8-27B": {"measured_on_this_hardware":false}
+}

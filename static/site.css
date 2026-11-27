@@ -5,6 +5,8 @@
   font:12px/1.3 Arial,sans-serif; cursor:pointer;
 }
 #app{overflow-x:clip;}
+.sky-skip-chat{position:fixed;top:10px;left:12px;padding:10px 15px;z-index:801;border-radius:8px;background:#fff;color:#253925;font:600 15px Arial,sans-serif;box-shadow:0 3px 14px #24371f40;}
+.sky-skip-chat:not(:focus-visible){clip-path:inset(50%);height:1px;width:1px;overflow:hidden;white-space:nowrap;padding:0;}
 .sky-dense-nav{width:100%;min-width:0;justify-content:space-evenly;}
 .sky-dense-nav .group>div{margin-left:0!important;}
 .sky-carousel{position:relative;width:100%!important;margin-left:0!important;}

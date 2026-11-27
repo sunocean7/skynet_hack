@@ -1,0 +1,116 @@
+[
+  {
+    "mode": "rules",
+    "scenarios": 12,
+    "passed": 12,
+    "wrong_or_unrequested_order_scenarios": 0,
+    "human_participants": 0,
+    "source": "synthetic",
+    "session_store": "temporary",
+    "cases_sha256": "340848c721820c39966ee0efd04df26d51d4800ba2fccde66bbd53d686c90875",
+    "engines": {
+      "rules": 22
+    },
+    "message_count": 22,
+    "median_server_seconds": 0.007,
+    "p95_server_seconds": 0.011,
+    "results": [
+      {
+        "id": "C01",
+        "scenario": "Пожилая клиентка звонит внучке, теряется в корпусах и обозначениях",
+        "passed": true,
+        "checks": 14,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C02",
+        "scenario": "Клиент хочет узнать условия, но просит не оформлять",
+        "passed": true,
+        "checks": 6,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C03",
+        "scenario": "Семья передумала покупать роутер после проверки наклейки",
+        "passed": true,
+        "checks": 9,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C04",
+        "scenario": "Действующий абонент увидел на сайте акцию для новых подключений",
+        "passed": true,
+        "checks": 9,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C05",
+        "scenario": "Арендатор сравнивает два корпуса, затем действительно меняет адрес",
+        "passed": true,
+        "checks": 10,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C06",
+        "scenario": "Новостройка вне справочника с конкретным корпусом",
+        "passed": true,
+        "checks": 7,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C07",
+        "scenario": "Владелец офиса случайно пришёл в подбор домашнего интернета",
+        "passed": true,
+        "checks": 7,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C08",
+        "scenario": "Покупатель путает скорость тарифа и цену",
+        "passed": true,
+        "checks": 6,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C09",
+        "scenario": "Маркировка AC1200 не позволяет установить модель",
+        "passed": true,
+        "checks": 7,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C10",
+        "scenario": "Несколько пользователей и одновременные звонки",
+        "passed": true,
+        "checks": 9,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C11",
+        "scenario": "Тревожный клиент дважды нажал отправку и обновил страницу",
+        "passed": true,
+        "checks": 5,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "C12",
+        "scenario": "Покупатель с техническим опытом отличает Мбит/с от МБ/с",
+        "passed": true,
+        "checks": 6,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      }
+    ]
+  }
+]

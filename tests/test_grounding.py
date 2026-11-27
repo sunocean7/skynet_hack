@@ -4,9 +4,10 @@ import unittest
 from unittest.mock import patch
 
 from domain import apply_changes, initial_state, view
+from evidence import validate_selection
 from grounding import grounded_reply, retrieve
 from knowledge import answer_question
-from launch import model_list_url
+from launch import available, model_list_url
 from language import interpret
 
 
@@ -34,13 +35,15 @@ class LocalReaderTests(unittest.TestCase):
             self.assertIsNone(self.ask("Когда придёт мастер?"))
             self.assertIsNone(self.ask("Исправь адрес и поставь роутер в шкаф"))
             self.assertIsNone(self.ask("Как поменять пароль Wi-Fi в шкафу?"))
+            self.assertIn("услуги он не подтверждает", self.ask("Сколько стоит переставить роутер в соседнюю комнату?")["text"])
+            self.assertIsNone(self.ask("Как лучше выбрать шкаф для обуви?"))
             model.assert_not_called()
 
     def test_model_receives_local_documents_and_its_answer_keeps_the_exact_source(self):
         query = "Можно поставить роутер в шкаф?"
         passage = retrieve(query)[0]
         sentence = passage["sentences"][1]
-        with patch("grounding.local_completion", return_value=json.dumps({"answer":[sentence]})) as model:
+        with patch("grounding.local_completion", return_value=json.dumps({"answer":[2]})) as model:
             response = self.ask(query)
             mode, messages, schema, task, _ = model.call_args.args
         self.assertEqual(mode, "local")
@@ -54,13 +57,20 @@ class LocalReaderTests(unittest.TestCase):
     def test_invalid_model_output_or_timeout_falls_back_to_verified_document(self):
         x = "Как замерить скорость?"
         for reply in (json.dumps({"answer":["Бесплатное подключение в любой квартире"]}),
-                      json.dumps({"answer":[]}), "not JSON"):
+                      json.dumps({"answer":[]}), json.dumps({"answer":[True]}), json.dumps({"answer":[0]}), "not JSON"):
             with self.subTest(reply=reply), patch("grounding.local_completion", return_value=reply):
                 response = self.ask(x)
                 self.assertEqual(response["trace"]["mode"],"local-retrieval")
                 self.assertNotIn("Бесплатное подключение",response["text"])
         with patch("grounding.local_completion", side_effect=TimeoutError):
             self.assertEqual(self.ask(x)["trace"]["mode"],"local-retrieval")
+
+    def test_attribute_validator_adds_only_existing_facts_and_leaves_ambiguous_questions_alone(self):
+        facts = ["Посмотрите номер модели на этикетке.", "Проверьте соединение через сетевой адаптер."]
+        picked = [facts[0]]
+        self.assertEqual(validate_selection("Как проверить сетевую карту?", facts, picked), [facts[1],facts[0]])
+        self.assertEqual(validate_selection("Что посоветуете?", facts, picked), picked)
+        self.assertEqual(validate_selection("Почему не работает телевизор?", facts, picked), picked)
 
     def test_tariff_amounts_and_purchased_models_stay_with_the_catalogue(self):
         with patch("grounding.local_completion") as model:
@@ -80,6 +90,36 @@ class LocalReaderTests(unittest.TestCase):
         self.assertEqual("http://127.0.0.1:8000/v1/models",model_list_url("http://localhost:8000/v1"))
         with self.assertRaises(ValueError):
             model_list_url("https://example.org/v1")
+
+    def test_authenticated_loopback_discovery_checks_exact_engine_identity(self):
+        from http.server import BaseHTTPRequestHandler, HTTPServer
+        from threading import Thread
+
+        class Engine(BaseHTTPRequestHandler):
+            def do_GET(self):
+                if self.headers.get("Authorization") != "Bearer test-only-token":
+                    self.send_error(401)
+                    return
+                self.send_response(200)
+                self.end_headers()
+                self.wfile.write(b'{"data":[{"id":"Qwen/Qwen3.8-27B"}]}')
+
+            def log_message(self, *_):
+                pass
+
+        with HTTPServer(("127.0.0.1", 0), Engine) as engine:
+            worker = Thread(target=engine.serve_forever, daemon=True)
+            worker.start()
+            try:
+                url = f"http://127.0.0.1:{engine.server_port}"
+                with patch.dict(os.environ, {"SKYNET_LOCAL_TOKEN":"test-only-token"}):
+                    self.assertTrue(available(url, "Qwen/Qwen3.8-27B"))
+                    self.assertFalse(available(url, "other-model"))
+                with patch.dict(os.environ, {"SKYNET_LOCAL_TOKEN":""}):
+                    self.assertFalse(available(url, "Qwen/Qwen3.8-27B"))
+            finally:
+                engine.shutdown()
+                worker.join()
 
     def test_new_houses_and_spoken_tariffs(self):
         with patch.dict(os.environ, {"SKYNET_LANGUAGE":"rules"}):

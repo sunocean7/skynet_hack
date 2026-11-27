@@ -4,6 +4,7 @@ import argparse
 import copy
 import json
 import mimetypes
+import os
 import re
 import secrets
 import sqlite3
@@ -50,6 +51,39 @@ def assertion_part(text):
     return " ".join(asserted)
 
 
+def resolve_stated_context(parsed, statement):
+    """Use only a customer's own facts for equipment and demo coverage."""
+    if not statement or parsed["intent"] in ("offtopic", "hold", "submit"):
+        return
+    changes = parsed.setdefault("changes", {})
+    subject = statement.casefold().replace("ё", "е")
+    other_owner = re.search(r"\b(?:у (?:моего |моей )?(?:сосед\w*|брат\w*|друзей|друга|подруги)|(?:сосед|друг|брат) (?:купил|взял))\b", subject)
+    shopping = re.search(r"\b(?:на витрине|в каталоге|в магазине|на вашем сайте|на сайте вижу)\b", subject)
+    if (other_owner or shopping) and "router" in changes:
+        clauses = re.split(r"[.!?;]|,\s*а\s+|\s+а\s+у\s+(?=меня|нас)", subject)
+        own = [part for part in clauses if re.search(r"\b(?:у меня|у нас|мой|моя|моей|свой|наклейке|этикетке|наш роутер)\b", part)
+               and not re.search(r"\b(?:сосед\w*|витрине|каталоге|магазине|если|допустим)\b", part)]
+        owned = language.interpret_facts(". ".join(own), {}).get("changes", {}).get("router") if own else None
+        if owned:
+            changes["router"] = owned
+        else:
+            changes.pop("router", None)
+    if other_owner or re.search(r"\b(?:если|допустим|гипотетически|или|либо|между)\b", subject):
+        return
+    fixture = casework.address_in_message(statement)
+    if not fixture:
+        return
+    if fixture["ref"] == "DEMO-010":
+        if changes.get("home") in ("H1", "H2"):
+            return
+        parsed["clarify"] = "home"
+        return
+    known = next((code for code, house in domain.HOMES.items() if house["label"] == fixture["label"]), None)
+    changes["home"] = known or "UNKNOWN"
+    if parsed.get("clarify") == "home":
+        parsed.pop("clarify")
+
+
 def update_eligibility(context, state, text):
     if not text or "если" in text or "?" in text:
         return
@@ -76,6 +110,11 @@ def enrich_view(state, context, pending):
     home_id = state.get("home")
     allow_promos = not (context.get("existing_customer") or home_id in context.get("previously_connected", []))
     view = domain.view(state, allow_promos=allow_promos)
+    if home_id and os.environ.get("SKYNET_COVERAGE_STATUS") == "unavailable":
+        # A failed directory lookup is never evidence that a home has no coverage.
+        view.update(coverage="unavailable", coverage_reason="Сейчас справочник покрытия недоступен. Расчёт сохранён. Повторите проверку после восстановления связи.",
+                    offers=[], available_offer_ids=[], offer=None, comparison=[], plan_comparison=None, quote=None,
+                    ready=False, order_kind=None, evidence=[])
     household = context.get("household", {})
     parts = []
     for key, label in [("people", "Человек дома"), ("simultaneous_calls", "Одновременных звонков")]:
@@ -95,7 +134,7 @@ def enrich_view(state, context, pending):
             view["quote"]["address_ref"] = context["address_ref"]
         else:
             view["ready"] = False
-    if not allow_promos and any(domain.OFFERS[code]["promo_days"] for code in domain.HOMES.get(home_id, {}).get("offers", [])):
+    if view["coverage"] != "unavailable" and not allow_promos and any(domain.OFFERS[code]["promo_days"] for code in domain.HOMES.get(home_id, {}).get("offers", [])):
         view["eligibility_note"] = ("Для указанного случая доступны обычные условия. Адресные акции исключены." if view["offers"] else
                                     "У акций этого учебного дома есть условие первого подключения. Обычный тариф по этому адресу должен подтвердить оператор.")
     if pending:
@@ -148,6 +187,8 @@ def reply(parsed, view):
     if topic == "discount":
         return "Доступность скидки зависит от условий конкретной акции. Для спорного сочетания скидок предложу проверку у оператора. Подтверждённые условия тарифа указаны в источниках на карточке."
     coverage = view.get("coverage")
+    if coverage in ("unavailable", "no_offers"):
+        return view["coverage_reason"]
     if coverage == "unknown":
         if not view.get("ready"):
             return "Этого адреса нет в учебной базе. Для демонстрации передачи адреса выберите «Учебная, 99» в списке. Оператор получит этот учебный адрес и идентификатор проверки."
@@ -336,13 +377,22 @@ class Desk:
             if not isinstance(text, str) or not 0 < len(text.strip()) <= 1200:
                 raise Problem(400, "Введите от 1 до 1200 символов.")
             text = text.strip()
-            parsed = language.interpret(text, current["state"])
+            if casework.status_query(text):
+                with self.lock, closing(self.connect()) as db:
+                    chat = self.chat(sid)
+                    self.append(chat, "user", text)
+                    self.append(chat, "assistant", casework.status_answer(db, sid, text), trace={"mode":"ticket-status"})
+                return self.read(sid)
+            cited = knowledge.answer_question(text, current["state"], current["view"])
+            asserted = assertion_part(text)
+            # Verified catalogue questions change no fields. A model round trip
+            # cannot improve the price or port value and delays the answer.
+            parsed = (language.interpret_facts(text, current["state"]) if cited and asserted == ""
+                      else language.interpret(text, current["state"]))
             if re.search(r"\b(?:хочу уйти|хочу отключиться|хочу расторгнуть|перехожу к другому провайдеру)\b", text, re.I):
                 parsed["handoff"] = "account"
             elif re.search(r"\b(?:позовите|позови|соедините|соедини|хочу (?:поговорить|связаться))\s+(?:меня\s+)?(?:с\s+)?(?:живым\s+)?(?:оператор\w*|специалист\w*)", text, re.I):
                 parsed["handoff"] = "tariff"
-            cited = knowledge.answer_question(text, current["state"], current["view"])
-            asserted = assertion_part(text)
             if parsed["intent"] not in ("submit", "hold") and (cited or grounding.question_only(text)):
                 cited = grounding.grounded_reply(text, current["state"], current["view"], cited)
             if asserted is not None and parsed["intent"] != "offtopic":
@@ -356,6 +406,7 @@ class Desk:
                 parsed["clarify"] = facts.get("clarify") or (parsed.get("clarify") if not cited else None)
                 if not changes and parsed.get("intent") == "update":
                     parsed["intent"] = "ask"
+            resolve_stated_context(parsed, asserted if asserted is not None else text)
         elif operation == "action":
             changes = body.get("changes")
             if "address_fixture" in body:
@@ -393,6 +444,8 @@ class Desk:
                 existing = db.execute("SELECT id FROM orders WHERE sid=? AND rev=?", (sid, rev)).fetchone()
                 if not existing:
                     view = enrich_view(state, context, pending)
+                    if view["coverage"] == "unavailable":
+                        raise Problem(503, view["coverage_reason"])
                     if pending or not view.get("ready") or view.get("order_kind") not in ("connection", "coverage"):
                         raise Problem(422, "Расчёт ещё не готов к отправке.")
                     quote = view.get("quote")
@@ -538,11 +591,13 @@ class Handler(BaseHTTPRequestHandler):
             with closing(self.server.desk.connect()) as db:
                 return self.send_json(200, casework.review_metrics(db))
         if path == "/favicon.ico":
-            return self.send_bytes(200, (ROOT / "static/sky.webp").read_bytes(), "image/webp")
+            return self.send_bytes(200, (ROOT / "static/brandsite/skai.webp").read_bytes(), "image/webp")
         if path == "/site" or path.startswith("/site/"):
             folder, rel = ROOT / "static", snapshot_path(path)
             if not rel:
                 return self.send_json(404, {"error": "Эта страница отсутствует в локальной копии."})
+        elif path in ("/quality", "/quality/"):
+            folder, rel = ROOT / "static", "quality.html"
         elif path in ("/", "/operator", "/operator/", "/status", "/status/"):
             folder, rel = ROOT / "static", "index.html"
         elif path.startswith("/static/"):
@@ -591,8 +646,8 @@ def make_server(port, database):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser()
-    parser.add_argument("--port", type=int, default=8786)
-    parser.add_argument("--db", type=Path, default=ROOT / ".runtime/demo.sqlite3")
+    parser.add_argument("--port", type=int, default=8796)
+    parser.add_argument("--db", type=Path, default=ROOT / ".runtime/signal-demo.sqlite3")
     args = parser.parse_args()
     with make_server(args.port, args.db) as server:
         print(f"SkyNet demo: http://127.0.0.1:{server.server_port}/", flush=True)

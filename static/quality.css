@@ -1,0 +1,13 @@
+.quality { width:min(100% - 36px, 800px); margin:0 auto; padding:28px 0 64px; color:#192c20; font-family:Inter,Arial,sans-serif; }
+.quality nav {display:flex; flex-wrap:wrap; gap:12px 24px; font-size:14px; margin-bottom:48px}
+.quality a {color:#176b35;text-underline-offset:3px}
+.quality h1 {font-size:clamp(33px,5vw,52px);letter-spacing:-.04em;line-height:1.08;margin:0}
+.quality .intro {font-size:20px;line-height:1.45;max-width:680px;color:#425148}
+.quality h2 {font-size:25px;line-height:1.2;margin:0 0 12px;letter-spacing:-.025em}
+.quality p,.quality li {line-height:1.6}
+.quality section {margin-top:36px;border-top:1px solid #d7ded7;padding-top:22px}
+.quality table {width:100%;border-collapse:collapse;text-align:left;font-variant-numeric:tabular-nums}
+.quality td,.quality th {padding:9px 5px;border-bottom:1px solid #dce4dc;vertical-align:top}
+.quality summary {cursor:pointer;font-weight:600;padding:8px 0}
+.quality code {overflow-wrap:anywhere}
+@media(max-width:480px){.quality {width:calc(100% - 28px)}.quality nav{margin-bottom:32px}.quality td,.quality th {font-size:13px}.quality .intro{font-size:17px}}
