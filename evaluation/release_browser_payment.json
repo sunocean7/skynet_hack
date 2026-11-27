@@ -3,12 +3,12 @@
   "canonical_suite_sha256": "9326e3d21faf823fe8b0107bcd0ba151ee11b34528d7630d9ac5bcbe6e9e41e9",
   "runner_sha256": "7fb23442ae46ef221b73e909b4eb19cf93bd02f9c4553464b5a1eef1259121d0",
   "application": {
-    "sha256": "34f28e4b4123f8ffb7f4efad737e969d1a8ba2d8933707dafae691f08c030b7a",
-    "files": 406,
-    "git_commit": "ab90ddd3c5c7988605ae9a1af9b4d7bfa77d61e8",
+    "sha256": "8a2d3792072da545e09e42e821c937e459c2d61ffb6e73e0f6078dd411923457",
+    "files": 407,
+    "git_commit": "961e99a9af4652ede4c861d68970f84e6820b144",
     "tracked_tree_clean": true
   },
-  "started_utc": "2026-11-27T22:55:38+00:00",
+  "started_utc": "2026-11-27T23:30:00+00:00",
   "human_participants": 0,
   "layout": "mixed",
   "channel": "Edge UI; synthetic customer scripts; independent browser contexts",
@@ -16,7 +16,7 @@
     {
       "id": "P01",
       "passed": true,
-      "seconds": 4.48,
+      "seconds": 4.43,
       "observations": [
         {
           "step": 1,
@@ -176,7 +176,7 @@
           ],
           "observed": {
             "count": 1,
-            "screen": "Заявка на подключение Принято Обращение SK-AA43FA4A Адрес Учебная, 10, корпус 2 Сценарий Сайты, видео и мессенджеры Учебный контакт DEMO-CONTACT-01 Тариф Т-100 Абонемент 365 дней · 8 400 ₽ Цена за месяц по карточке 700 ₽ Роутер клиента TP-Link Archer C64 Оборудование Оставить свой Предел по кабелю 100 Мбит/с При подключении 8 400 ₽ Источники условий (4)"
+            "screen": "Заявка на подключение Принято Обращение SK-1FE99D2B Адрес Учебная, 10, корпус 2 Сценарий Сайты, видео и мессенджеры Учебный контакт DEMO-CONTACT-01 Тариф Т-100 Абонемент 365 дней · 8 400 ₽ Цена за месяц по карточке 700 ₽ Роутер клиента TP-Link Archer C64 Оборудование Оставить свой Предел по кабелю 100 Мбит/с При подключении 8 400 ₽ Источники условий (4)"
           }
         }
       ],
@@ -194,7 +194,7 @@
     {
       "id": "P02",
       "passed": true,
-      "seconds": 1.72,
+      "seconds": 1.66,
       "observations": [
         {
           "step": 1,
@@ -318,7 +318,7 @@
     {
       "id": "P03",
       "passed": true,
-      "seconds": 1.66,
+      "seconds": 1.49,
       "observations": [
         {
           "step": 1,
@@ -434,7 +434,7 @@
     {
       "id": "P04",
       "passed": true,
-      "seconds": 3.79,
+      "seconds": 3.22,
       "observations": [
         {
           "step": 1,
