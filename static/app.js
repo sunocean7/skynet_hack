@@ -128,6 +128,7 @@ function drawMessages(messages) {
         if (link) sources.append(link);
       }
       if (sources.childElementCount) bubble.append(sources);
+      if (msg.trace?.source_date) bubble.append(node("small", "source-method", "Источники проверены " + day(msg.trace.source_date)));
     }
     if (!visitor && msg.trace?.mode === "local-rag") {
       bubble.append(node("small", "source-method", "Ответ собран локальной моделью по найденным материалам"));
@@ -321,9 +322,10 @@ function fold(label, body, key) {
 }
 
 function quoteSection(quote) {
-  const container = section("Первый платёж");
+  const pendingTerminal = quote.optical_terminal === "missing";
+  const container = section(pendingTerminal ? "Предварительный расчёт" : "Первый платёж");
   const total = node("p", "price", money(quote.upfront_rub));
-  total.append(node("small", "", "  всего на старте"));
+  total.append(node("small", "", pendingTerminal ? "  за тариф и выбранный Wi-Fi-роутер" : "  всего на старте"));
   const list = node("dl", "costs");
   if (quote.promo_days) {
     row(list, "На баланс за " + quote.promo_days + " дней", money(quote.activation_rub));
@@ -520,6 +522,7 @@ function contactSection(view) {
   select.setAttribute("aria-label", "Тема обращения");
   for (const [id, text] of Object.entries(handoffReasons)) select.add(new Option(text, id));
   select.value = ["unknown","no_offers","unavailable"].includes(view.coverage) ? "coverage" : view.eligibility_note ? "account" : "tariff";
+  if (view.optical_terminal === "missing") select.value = "equipment";
   label.append(select);
   const details = [view.home_label, view.household || view.usage_label, view.router_label, view.quote?.offer_label];
   const matched = details.filter(Boolean).join(" · ");
@@ -561,6 +564,7 @@ function drawSummary(view) {
     container.append(budget);
   }
   if (view.schedule_note) container.append(node("p", "status-line", view.schedule_note));
+  if (view.optical_note) container.append(node("p", view.optical_terminal === "missing" ? "changes" : "status-line", view.optical_note));
   if (view.eligibility_note) {
     const eligibility = section("Условия акции для этой квартиры");
     eligibility.append(node("p", "helper", view.eligibility_note));
@@ -631,6 +635,7 @@ function accept(data) {
   if (data.messages?.length > 1) {
     const explanation = document.createElement("div");
     const engine = {
+      catalog: "Последний вопрос получил ответ из справочника SkyNet с датированными источниками.",
       local: "Последнюю свободную реплику разбирала локальная языковая модель.",
       ollama: "Последнюю свободную реплику разбирала локальная модель Ollama.",
     }[data.mode] || (String(data.mode).includes(":") ? "Последнюю реплику разобрали правила в резервном режиме." :
@@ -662,6 +667,7 @@ function operatorCard(order) {
       (quote.promo_days ? "В пересчёте за " : "За ") + quote.period_days + " дней", money(quote.recurring_rub));
   row(list, "Роутер клиента", quote.router_label);
   row(list, "Оборудование", quote.equipment_label);
+  if (quote.optical_terminal === "missing") row(list, "Оптический терминал", "У гостя отсутствует. Уточнить оборудование и итоговую стоимость.");
   if (quote.equipment_requires_review) row(list, "Проверка модели", "Нужно уточнение у клиента");
   if (isAmount(quote.limit_mbps)) row(list, "Предел по кабелю", amount.format(quote.limit_mbps) + " Мбит/с");
   if (isAmount(quote.upfront_rub)) row(list, "При подключении", money(quote.upfront_rub));

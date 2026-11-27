@@ -18,7 +18,9 @@ SHA-256 GGUF 1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370.
 llama.cpp, ggml и компоненты сервера, b12816
 https://github.com/ggml-org/llama.cpp/tree/b12816
 Уведомления upstream и встроенных компонентов находятся в llama.cpp-third-party.txt.
-Лицензия LLVM OpenMP для CPU-библиотеки официальной сборки находится в LLVM-OpenMP.txt.
+В автономной поставке обе версии CPU-движка собраны с LLVM-MinGW. Состав, параметры
+компиляции и лицензии статических библиотек указаны в Windows-static-runtime.txt.
+Для альтернативной upstream-сборки с динамическими DLL приложен LLVM-OpenMP.txt.
 
 Распознавание наклейки роутера
 Tesseract.js 6.0.1, tesseract.js-core 6.1.2 — https://github.com/naptha/tesseract.js

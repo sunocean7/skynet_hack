@@ -3,7 +3,7 @@
   "coverage_note": "Вымышленный адресный справочник для демо. К реальному покрытию SkyNet эти адреса отношения не имеют.",
   "estimate_note": "50 ГБ — 50 миллиардов байт. Время рассчитано для одного файла при полном использовании канала по кабелю. Wi-Fi, оборудование клиента, нагрузка, сервер и служебный трафик могут снизить скорость.",
   "homes": {
-    "H1": {"label": "Учебная, 10, корпус 1", "coverage": "connected", "offers": ["H100", "H1000"], "reason": "В учебном примере это новая, ранее не подключённая квартира в доме с ноябрьской акцией."},
+    "H1": {"label": "Учебная, 10, корпус 1", "demo_ont": "installed_gigabit", "coverage": "connected", "offers": ["H100", "H1000"], "reason": "В учебном примере это новая, ранее не подключённая квартира в доме с ноябрьской акцией."},
     "H2": {"label": "Учебная, 10, корпус 2", "coverage": "connected", "offers": ["T100"], "reason": "Во втором учебном корпусе доступен домашний тариф до 100 Мбит/с. Акции первого корпуса здесь не действуют."},
     "H3": {"label": "Учебная, 14", "coverage": "business", "offers": [], "reason": "В учебном справочнике дом подключён только для юрлиц. Для офиса можно обратиться в отдел для бизнеса."},
     "H4": {"label": "Учебная, 20", "coverage": "connected", "offers": ["T100", "T400", "T800"], "reason": "Учебный дом с тремя обычными вариантами подключения. Ноябрьских акций в этом доме нет."},
@@ -14,7 +14,7 @@
   "offers": {
     "H100": {"name": "Хочу СкайНэт 100", "speed_mbps": 100, "recurring_rub": 325, "period_days": 30, "activation_rub": 1300, "connection_rub": 0, "promo_days": 120, "media_days": 30, "promo_end": "2026-11-30", "after_promo": "Цену и тариф после акции уточнит оператор."},
     "H400": {"name": "Хочу СкайНэт 400", "speed_mbps": 400, "recurring_rub": 575, "period_days": 30, "activation_rub": 2300, "connection_rub": 0, "promo_days": 120, "media_days": 30, "promo_end": "2026-11-30", "after_promo": "Цену и тариф после акции уточнит оператор."},
-    "H1000": {"name": "Хочу СкайНэт 1000", "speed_mbps": 1000, "recurring_rub": 540, "period_days": 30, "activation_rub": 1800, "connection_rub": 0, "promo_days": 100, "media_days": 30, "promo_end": "2026-11-30", "after_promo": "Цену и тариф после акции уточнит оператор."},
+    "H1000": {"name": "Хочу СкайНэт 1000", "access_technology": "PON", "speed_mbps": 1000, "recurring_rub": 540, "period_days": 30, "activation_rub": 1800, "connection_rub": 0, "promo_days": 100, "media_days": 30, "promo_end": "2026-11-30", "after_promo": "Цену и тариф после акции уточнит оператор."},
     "T100": {"name": "Т-100", "speed_mbps": 100, "recurring_rub": 850, "period_days": 30, "activation_rub": 0, "connection_rub": 250, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
     "T250": {"name": "Т-250", "speed_mbps": 250, "recurring_rub": 850, "period_days": 30, "activation_rub": 0, "connection_rub": 250, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
     "T400": {"name": "Т-400", "speed_mbps": 400, "recurring_rub": 1700, "period_days": 30, "activation_rub": 0, "connection_rub": 1500, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
@@ -65,6 +65,8 @@
     "C50": {"title": "TP-Link · Archer C50, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c50/"},
     "C54": {"title": "TP-Link · Archer C54, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c54/"},
     "C64": {"title": "TP-Link · Archer C64, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c64/"},
+    "eltex_ont": {"title": "SkyNet · Eltex NTU-1L, оптический вход и гигабитный выход", "url": "https://skynet.ru/internet/oborudovanie/ONU-Eltex-viborg/"},
+    "wr3000_v2": {"title": "Cudy · WR3000 2.0, порты Ethernet", "url": "https://www.cudy.com/products/wr3000-2-0"},
     "CUDY_WR3000": {"title": "Cudy · WR3000 1.0, характеристики портов", "url": "https://www.cudy.com/products/wr3000-1-0"},
     "DECO_M4": {"title":"TP-Link · Deco M4, характеристики узла", "url":"https://www.tp-link.com/en/home-networking/deco/deco-m4/"},
     "DECO_M4_sale": {"title":"SkyNet · комплект Deco M4 из трёх устройств", "url":"https://skynet.ru/internet/oborudovanie/mesh-tp-link-deco-m4-3/"},

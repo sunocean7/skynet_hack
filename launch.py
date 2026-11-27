@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
+import ctypes
 import errno
 import hashlib
 import json
@@ -27,6 +28,7 @@ from server import make_server
 ROOT = Path(__file__).resolve().parent
 MODELS = ROOT / ".runtime" / "llama"
 LLAMA = MODELS / "bin" / "llama-server.exe"
+COMPAT_LLAMA = MODELS / "compat" / "llama-server.exe"
 MODEL = MODELS / "model.gguf"
 QUANT = "Qwen2.5-1.5B-Instruct-Q4_K_M.gguf"
 MODEL_URL = "https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF/resolve/9eadc66189c7641e1ddd226b8267a9119b2ce2d4/" + QUANT
@@ -97,7 +99,7 @@ def launch_id(args):
     signature = hashlib.sha256()
     settings = [str(ROOT), str(args.db.resolve()), args.profile, args.rules, args.engine_port, args.model_url]
     signature.update(json.dumps(settings, ensure_ascii=False).encode("utf-8"))
-    runtime = [PILOT_FILE] if args.profile == "skynet" else [LLAMA, MODEL]
+    runtime = [PILOT_FILE] if args.profile == "skynet" else [LLAMA, COMPAT_LLAMA, MODEL]
     for path in [*runtime, ROOT / ".runtime" / "ocr" / "manifest.json"]:
         if path.is_file():
             metadata = path.stat()
@@ -136,19 +138,31 @@ def try_local(stack, port=ENGINE_PORT):
         return True
     if not (LLAMA.is_file() and MODEL.is_file()):
         return False
+    engines = [LLAMA]
+    if os.name == "nt" and COMPAT_LLAMA.is_file():
+        # PF_AVX2_INSTRUCTIONS_AVAILABLE. Some older Windows versions cannot
+        # report this feature, so default to the portable baseline there.
+        engines = [LLAMA, COMPAT_LLAMA] if ctypes.windll.kernel32.IsProcessorFeaturePresent(40) else [COMPAT_LLAMA]
     log = stack.enter_context((MODELS / "server.log").open("wb"))
-    process = subprocess.Popen([str(LLAMA), "-m", str(MODEL), "--host", "127.0.0.1",
-                                "--port", str(port), "-c", "2048", "-t", "3", "--parallel", "1",
-                                "--alias", "skynet-local", "--no-webui"],
-                               cwd=LLAMA.parent, stdout=log, stderr=log,
-                               creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
-    stack.callback(stop_process, process)
-    for _ in range(120):
-        if process.poll() is not None:
-            break
-        if available(base):
-            return True
-        time.sleep(.25)
+    for engine in engines:
+        try:
+            process = subprocess.Popen([str(engine), "-m", str(MODEL), "--host", "127.0.0.1",
+                                        "--port", str(port), "-c", "2048", "-t", "3", "--parallel", "1",
+                                        "--alias", "skynet-local", "--no-webui"],
+                                       cwd=engine.parent, stdout=log, stderr=log,
+                                       creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
+        except OSError:
+            continue
+        stack.callback(stop_process, process)
+        for _ in range(120):
+            if process.poll() is not None:
+                break
+            if available(base):
+                if COMPAT_LLAMA.is_file():
+                    os.environ.setdefault("SKYNET_LLM_TIMEOUT", "90" if engine == COMPAT_LLAMA else "25")
+                return True
+            time.sleep(.25)
+        stop_process(process)
     return False
 
 

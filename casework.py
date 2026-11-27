@@ -59,6 +59,10 @@ def form_packet(session):
             "equipment": quote.get("equipment_label"), "first_payment_rub": quote.get("upfront_rub"),
             "router": view.get("router_label"), "speed_mbps": quote.get("limit_mbps"),
             "payment_days":quote.get("payment_days"), "prepayment_rub":quote.get("prepayment_rub")}
+    if view.get("optical_note"):
+        form["optical_note"] = view["optical_note"]
+    if view.get("optical_terminal") == "missing":
+        form["first_payment_rub"] = None
     return {"revision": session["revision"], "kind": view.get("order_kind"),
             "ready": view["ready"], "form": form, "order": session["order"]}
 
@@ -68,7 +72,8 @@ def brief(view, reason):
     return {"reason": REASONS[reason], "home_label": view.get("home_label"),
             "usage_label": view.get("usage_label"), "household": view.get("household"),
             "router_label": view.get("router_label"), "offer_label": quote.get("offer_label"),
-            "upfront_rub": quote.get("upfront_rub"), "eligibility": view.get("eligibility_note"),
+            "upfront_rub": None if view.get("optical_terminal") == "missing" else quote.get("upfront_rub"),
+            "optical_terminal": view.get("optical_terminal"), "eligibility": view.get("eligibility_note"),
             "coverage": view.get("coverage"), "contact_ref": GUEST["contact_ref"],
             "monthly_budget_rub": view.get("monthly_budget_rub"), "budget_note": view.get("budget_note"),
             "requested_connection_window":view.get("requested_connection_window"), "payment_days":quote.get("payment_days"),

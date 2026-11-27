@@ -54,9 +54,9 @@
     if (!anchor) return;
     e.preventDefault();
     const feature = anchor.dataset.feature || anchor.textContent.trim() || 'Сервис SkyNet';
-    const body = feature === 'Личный кабинет'
+    const body = anchor.dataset.info || (feature === 'Личный кабинет'
       ? 'В этой учебной версии вход в аккаунт отключён. Для подбора интернета Скаю достаточно учебного адреса.'
-      : 'Этот раздел находится за пределами учебного сценария подключения. Тарифы, оборудование и форма заявки доступны в локальной версии.';
+      : 'Этот раздел находится за пределами учебного сценария подключения. Тарифы, оборудование и форма заявки доступны в локальной версии.');
     showInfo(feature, body, anchor.dataset.original);
   });
   $('#sky-demo-mark')?.addEventListener('click', () => showInfo('Учебный стенд SkyNet Signal',
@@ -246,7 +246,8 @@
         field('Роутер клиента',f.router);
         if (Number.isFinite(f.speed_mbps)) field('Предел скорости по кабелю',f.speed_mbps+' Мбит/с');
       }
-      if (f.payment_days > 30) field('Оплачиваемый период',f.payment_days+' дней');
+        if (f.optical_note) field('Оптическое подключение', f.optical_note);
+        if (f.payment_days > 30) field('Оплачиваемый период',f.payment_days+' дней');
       if (typeof f.first_payment_rub==='number') field('Первый платёж',f.first_payment_rub.toLocaleString('ru-RU')+' ₽');
       if (draft.ready || seenOrder) {
         field('Имя для связи',f.customer_name);field('Телефон для связи',f.phone);field('Учебный контакт',f.contact_ref);

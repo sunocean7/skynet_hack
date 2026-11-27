@@ -49,11 +49,18 @@ def main():
          "command":"python evaluate_field.py --mode local"},
     ]
     support = models["final_source_selection_Qwen2.5_1.5B"]["preregistered_reserve"]
-    groups.append({"title":"Новые вопросы по документам", "description":"Для проверки поиска и ответа зафиксированы 10 бытовых вопросов с подтверждёнными сведениями и два вопроса вне базы.",
+    groups.append({"title":"Первый прогон на новых вопросах по документам", "description":"Для проверки поиска и ответа зафиксированы 10 бытовых вопросов с подтверждёнными сведениями и два вопроса вне базы.",
                    "rows":[row("Ответ содержит нужное объяснение до / после проверки предложений",f"{support['useful_before']}/10 → {support['useful_after']}/10"),row("Выбран нужный документ", f"{support['source_correct']}/10"),
                            row("На вопрос вне справочника ответ не выдуман",f"{support['abstained'][0]}/{support['abstained'][1]}")],
                    "command":"python evaluate_support.py --mode local --fixture evaluation/support_reserve.json",
                    "note":"В одном случае человек спрашивал о замере скорости по кабелю, а бот объяснил, что кабель может ограничить скорость. Ссылка была по теме оборудования, но не решала задачу человека."})
+    replay_file = ROOT / "evaluation" / "support_retrieval_replay.json"
+    if replay_file.is_file():
+        replay = json.loads(replay_file.read_text(encoding="utf-8"))["runs"]["support_reserve"]["local"]
+        scores, engines = replay["scores"], replay["engines"]
+        groups[-1]["rows"].append(row("Повтор после исправления поиска", f"{scores['supported_useful_answer']}/{scores['supported']}"))
+        groups[-1]["note"] += (f" После разбора ошибки повторили те же вопросы. В повторе модель выбрала выдержку "
+                              f"в {engines.get('local-rag', 0)} ответах, в остальных сработал локальный поиск без генерации.")
     browser_path = ROOT / "evaluation" / "browser_customers_verified.json"
     if browser_path.is_file():
         report = read_json("evaluation/browser_customers_verified.json")

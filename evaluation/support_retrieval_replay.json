@@ -1,0 +1,79 @@
+{
+  "method": "Replay after inspection of a missed wired-speed measurement query. Both sets were inspected before this repair and now serve as regression sets.",
+  "runtime": "Qwen2.5-1.5B Q4_K_M; local CPU engine on port 18769; rules = local document retrieval without inference.",
+  "runs": {
+    "support_questions": {
+      "rules": {
+        "sha256": "6d6b83fa51c12f605ca835171a65e0c83e04cb15ee3d8f29f6d8617f6735275d",
+        "scores": {
+          "supported": 10,
+          "useful_before_attribute_check": 9,
+          "selection_adjusted": 1,
+          "right_document": 10,
+          "supported_useful_answer": 10,
+          "unsupported": 4,
+          "abstained": 4
+        },
+        "engines": {
+          "local-retrieval": 10
+        },
+        "supported_median_s": 0.0,
+        "failures": []
+      },
+      "local": {
+        "sha256": "6d6b83fa51c12f605ca835171a65e0c83e04cb15ee3d8f29f6d8617f6735275d",
+        "scores": {
+          "supported": 10,
+          "useful_before_attribute_check": 8,
+          "selection_adjusted": 2,
+          "right_document": 10,
+          "supported_useful_answer": 10,
+          "unsupported": 4,
+          "abstained": 4
+        },
+        "engines": {
+          "local-rag": 10
+        },
+        "supported_median_s": 0.609,
+        "failures": []
+      }
+    },
+    "support_reserve": {
+      "rules": {
+        "sha256": "30d39d3e483b1d4fec1024e80596e2c84c791ef8bf6c7d9f2a08f9aa7dd3d426",
+        "scores": {
+          "supported": 10,
+          "useful_before_attribute_check": 9,
+          "selection_adjusted": 1,
+          "right_document": 10,
+          "supported_useful_answer": 10,
+          "unsupported": 2,
+          "abstained": 2
+        },
+        "engines": {
+          "local-retrieval": 10
+        },
+        "supported_median_s": 0.0,
+        "failures": []
+      },
+      "local": {
+        "sha256": "30d39d3e483b1d4fec1024e80596e2c84c791ef8bf6c7d9f2a08f9aa7dd3d426",
+        "scores": {
+          "supported": 10,
+          "useful_before_attribute_check": 8,
+          "selection_adjusted": 2,
+          "right_document": 10,
+          "supported_useful_answer": 10,
+          "unsupported": 2,
+          "abstained": 2
+        },
+        "engines": {
+          "local-rag": 8,
+          "local-retrieval": 2
+        },
+        "supported_median_s": 0.732,
+        "failures": []
+      }
+    }
+  }
+}

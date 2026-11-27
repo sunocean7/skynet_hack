@@ -28,6 +28,7 @@ import language
 import casework
 import grounding
 import self_check
+import optics
 from site_routes import snapshot_path
 
 
@@ -165,6 +166,8 @@ def enrich_view(state, context, pending):
                                     "У акций этого учебного дома есть условие первого подключения. Обычный тариф по этому адресу должен подтвердить оператор.")
     if pending:
         view["ready"] = False
+    optics.describe(view, domain.HOMES.get(home_id, {}), domain.OFFERS.get(view.get("offer"), {}),
+                    context.get("optical_terminal"))
     return view
 
 
@@ -201,6 +204,8 @@ def reply(parsed, view):
     quote = view.get("quote") or {}
     if intent == "hold":
         return "Хорошо, приостановил оформление. Ваши уточнения остались в расчёте. Чтобы передать его оператору, потребуется ваше подтверждение."
+    if view.get("optical_terminal") == "missing" and intent == "submit":
+        return optics.MISSING_NOTE
     if intent == "offtopic":
         return "Я помогаю с домашним интернетом SkyNet. Могу проверить учебный адрес, сравнить тарифы или прочитать модель роутера."
     if clarify == "home":
@@ -238,7 +243,12 @@ def reply(parsed, view):
                 f"Сумму для активации и разовые расходы показываю отдельно в карточке.")
     if not view.get("usage"):
         return "Дом нашёл. Чем вы чаще пользуетесь дома — видеозвонками, фильмами или скачиваете большие игры? Это поможет сравнить варианты."
-    if view.get("router") in (None, "UNKNOWN"):
+    if view.get("router") == "UNKNOWN":
+        return ("По возрасту и мигающим лампочкам определить скорость нельзя. "
+                "Если коробка сохранилась, на ней тоже бывает название модели. "
+                "Можно оставить свой роутер: в заявке отмечу, что специалисту нужно проверить оборудование. "
+                "Покупать замену сейчас необязательно.")
+    if not view.get("router"):
         return "Учёл ваш сценарий. Как называется домашний роутер? Модель обычно написана на наклейке снизу. Можно прислать её в поле для локального распознавания."
     if quote:
         return f"Пересчитал условия. В карточке сейчас «{quote['offer_label']}», {quote.get('equipment_label') or 'выбранное оборудование'}. Можно изменить любой выбор и сравнить результат."
@@ -353,13 +363,15 @@ class Desk:
                 quote = view.get("quote") or {}
                 return {"id":view["home"], "address":view["home_label"], "coverage":view["coverage"],
                         "offers":[item["name"] for item in view["offers"]], "selected":quote.get("offer_label"),
-                        "first":quote.get("upfront_rub"), "per_30_days":quote.get("recurring_rub"),
+                        "first":None if view.get("optical_terminal") == "missing" else quote.get("upfront_rub"),
+                        "per_30_days":quote.get("recurring_rub"),
                         "promo_days":quote.get("promo_days"), "limit":quote.get("limit_mbps")}
             current = summary(enrich_view(state, context, json.loads(row["pending"])))
             next_context = dict(context)
             if state.get("home") != alternative:
                 next_context.pop("address_label", None)
                 next_context.pop("address_ref", None)
+                next_context.pop("optical_terminal", None)
             if alternative == "UNKNOWN":
                 next_context.update(address_ref="DEMO-099", address_label="Учебная, 99")
             preview = summary(enrich_view(domain.apply_changes(state, {"home":alternative}), next_context, []))
@@ -403,11 +415,23 @@ class Desk:
         if operation != "reset" or "revision" in body:
             self.check_revision(body.get("revision"), rev)
         text, parsed, cited, asserted, address_fixture = "", {}, None, None, None
+        terminal_report = None
         if operation == "message":
             text = body.get("text")
             if not isinstance(text, str) or not 0 < len(text.strip()) <= 1200:
                 raise Problem(400, "Введите от 1 до 1200 символов.")
             text = text.strip()
+            with self.lock:
+                chat = self.chat(sid)
+                regional = knowledge.regional_reference(text, chat.get("regional_reference"))
+                if regional:
+                    reference, chat["regional_reference"] = regional
+                    chat["mode"] = "catalog"
+                    self.append(chat, "user", text)
+                    self.append(chat, "assistant", reference["text"], reference["sources"],
+                                {"mode": "catalog", "source_date": domain.CATALOG["checked_at"]})
+                    return self.read(sid)
+                chat.pop("regional_reference", None)
             if casework.status_query(text):
                 with self.lock, closing(self.connect()) as db:
                     chat = self.chat(sid)
@@ -416,6 +440,9 @@ class Desk:
                 return self.read(sid)
             cited = knowledge.answer_question(text, current["state"], current["view"])
             asserted = assertion_part(text)
+            terminal_report = optics.customer_status(text, bool(current["view"].get("optical_terminal")))
+            if cited and cited["topic"] == "optical_link" and asserted is None and not terminal_report:
+                asserted = ""
             # Verified catalogue questions change no fields. A model round trip
             # cannot improve the price or port value and delays the answer.
             parsed = (language.interpret_facts(text, current["state"]) if cited and asserted == ""
@@ -491,6 +518,8 @@ class Desk:
             context = json.loads(row["context"])
             journey = row["journey"]
             chat = self.chat(sid)
+            if operation != "message":
+                chat.pop("regional_reference", None)
             if operation == "reset":
                 db.execute("UPDATE sessions SET state=?,rev=rev+1,journey=journey+1,pending='[]',context='{}' WHERE sid=?",
                            (json.dumps(domain.initial_state()), sid))
@@ -501,6 +530,8 @@ class Desk:
                     view = enrich_view(state, context, pending)
                     if view["coverage"] == "unavailable":
                         raise Problem(503, view["coverage_reason"])
+                    if view.get("optical_terminal") == "missing":
+                        raise Problem(422, optics.MISSING_NOTE)
                     if pending or not view.get("ready") or view.get("order_kind") not in ("connection", "coverage"):
                         raise Problem(422, "Расчёт ещё не готов к отправке.")
                     quote = view.get("quote")
@@ -529,6 +560,10 @@ class Desk:
                 if unresolved in ("home", "router") and unresolved not in updated_pending:
                     updated_pending.append(unresolved)
                 next_context = copy.deepcopy(context)
+                if state.get("home") and "home" in changes and changes["home"] != state["home"]:
+                    next_context.pop("optical_terminal", None)
+                if terminal_report:
+                    next_context["optical_terminal"] = terminal_report
                 if parsed.get("installation_window"):
                     next_context["installation_window"] = parsed["installation_window"]
                 factual = (text if asserted is None else asserted).casefold().replace("ё", "е")
@@ -585,6 +620,8 @@ class Desk:
                               "Могу передать вопрос специалисту. ")
                     self.append(chat, "assistant", answer + "Перед отправкой посмотрите сводку по вашему подбору.",
                                 handoff_reason=parsed["handoff"])
+                elif terminal_report and after.get("optical_terminal"):
+                    self.append(chat, "assistant", after["optical_note"], handoff_reason="equipment" if terminal_report == "missing" else None)
                 elif parsed.get("billing_error"):
                     self.append(chat, "assistant", parsed["billing_error"])
                 elif "billing_days" in changes:
@@ -742,16 +779,19 @@ class Handler(BaseHTTPRequestHandler):
             path = urlsplit(self.path).path
             if path not in ("/api/message", "/api/action", "/api/confirm", "/api/reset", "/api/handoff", "/api/status", "/api/self-check"):
                 raise Problem(404, "Маршрут не найден.")
+            length = int(self.headers.get("Content-Length", "-1"))
+            if length < 0 or length > 12000:
+                raise Problem(413, "Запрос слишком большой.")
+            # Drain the bounded body before replying. Windows can otherwise reset the
+            # connection on close before a client receives an ordinary validation error.
+            payload = self.rfile.read(length)
             origin = self.headers.get("Origin")
             host = self.headers.get("Host", "")
             if (origin is not None or path == "/api/self-check") and origin != "http://" + host:
                 raise Problem(403, "Запрос с другого сайта.")
             if self.headers.get_content_type() != "application/json":
                 raise Problem(415, "Нужен формат JSON.")
-            length = int(self.headers.get("Content-Length", "-1"))
-            if length < 0 or length > 12000:
-                raise Problem(413, "Запрос слишком большой.")
-            body = json.loads(self.rfile.read(length))
+            body = json.loads(payload)
             if not isinstance(body, dict):
                 raise ValueError()
             if path == "/api/self-check":

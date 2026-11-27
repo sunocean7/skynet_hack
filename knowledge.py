@@ -6,6 +6,7 @@ import unicodedata
 from domain import CATALOG, HOMES, OFFERS, ROUTERS
 from device_text import DEVICE_PATTERN, supported_revision, unmatched_device
 import transfer
+import optics
 from billing import PASS_PRICES, pass_cost
 
 
@@ -14,6 +15,9 @@ BONUS = {
     "url": "https://skynet.ru/internet/dopolnitelnye-servisy/bonus-za-perehod/",
 }
 SOURCES = {**CATALOG["sources"], "bonus": BONUS,
+           "vyborg_city": {"title":"SkyNet · Выборгский район Санкт-Петербурга", "url":"https://skynet.ru/internet/podkluchenie/viborgskiy/"},
+           "vyborg_region": {"title":"SkyNet · тарифы в Выборгском районе Ленобласти", "url":"https://skynet.ru/vyborg/"},
+           "country_pro": {"title":"SkyNet · условия «Кантри Pro» для частного дома", "url":"https://skynet.ru/internet-v-chastnyj-dom/tarif-internet-country-pro/"},
            "equipment_policy": {"title":"SkyNet · подключение со своим оборудованием", "url":"https://skynet.ru/internet/podklyuchit-vaj-faj/"},
            "equipment_list": {"title":"SkyNet · оборудование для интернета", "url":"https://skynet.ru/internet/oborudovanie/"},
            "units": {"title":"NIST · биты, байты и единицы объёма", "url":"https://physics.nist.gov/cuu/Units/binary.html"}}
@@ -63,6 +67,60 @@ def _result(topic, text, *ids):
 
 def _rub(value):
     return f"{value:,}".replace(",", " ") + " ₽"
+
+
+def regional_reference(text, previous=None):
+    """Price/presence enquiry only; keep the two clarifications separate from the customer address."""
+    q = " ".join(text.casefold().replace("ё", "е").split())
+    district = re.search(r"\bвыборгск\w*\s+район\w*|\bрайон\w*\s+выборгск\w*", q)
+    town = re.search(r"\bвыборг(?:е|а|у|ом)?\b", q)
+    country_pro = re.search(r"\b(?:кантри|country)\s*(?:pro|про)\b", q)
+    inquiry = re.search(r"тариф|подключ|провести|проводите|покрыти|обслуживаете|предлагаете|предложить|"
+                        r"(?:нужен|есть|доступен|хочу|стоит|почем)\s+(?:ли\s+)?(?:домашний\s+)?интернет|"
+                        r"интернет.{0,12}(?:можно|доступен|есть|стоит|нужен)", q)
+    housing = ("flat" if re.search(r"\b(?:квартир|многоквартир)\w*", q) else
+               "house" if re.search(r"\b(?:частн\w* (?:дом|сектор)|коттедж|дач[аеу])\w*", q) else None)
+    area = ("region" if town or re.search(r"\b(?:ло|ленобласт\w*|ленинградск\w* област\w*|област[ьи])\b", q) else
+            "city" if re.search(r"\b(?:спб|санкт[- ]петербург\w*|петербург\w*|питер\w*|в городе)\b", q) else None)
+    if not (town or district or country_pro or (previous is not None and (area or housing))):
+        return None
+    if not country_pro:
+        if re.search(r"подключ\w*\s+(?:роутер|телефон|ноутбук|кабел|принтер)", q) and not re.search(r"тариф|покрыти", q):
+            return None
+        if not inquiry:
+            # For a clarification accept area/housing words only. A location in a support question is incidental.
+            filler = (r"\b(?:а|и|да|нет|я|мы|у|меня|нас|живу|живем|в|во|на|из|для|это|если|"
+                      r"выборг\w*|район\w*|област\w*|ло|ленобласт\w*|ленинградск\w*|санкт|петербург\w*|спб|питер\w*|"
+                      r"город\w*|квартир\w*|многоквартир\w*|частн\w*|дом\w*|сектор\w*|коттедж\w*|дач\w*)\b|[\W_]+")
+            if re.sub(filler, "", q):
+                return None
+    context = dict(previous or {})
+    if area:
+        context["area"] = area
+    if housing or country_pro:
+        context["housing"] = housing or "house"
+    area, housing = context.get("area"), context.get("housing")
+    if (not area and not country_pro) or not housing:
+        questions = []
+        if not area:
+            questions.append("Санкт-Петербург или Ленинградская область?")
+        if not housing:
+            questions.append("Квартира или частный дом?")
+        answer = _result("regional", " ".join(questions), "vyborg_city", "vyborg_region")
+    elif area == "region" and housing == "flat":
+        answer = _result("regional", "Для квартиры в Выборгском районе Ленинградской области SkyNet перечисляет "
+                         "M-50/100, M-100/200 и M-400. Набор тарифов и скорость зависят от технологии и конкретного дома. "
+                         "Покрытие по вашему адресу должен подтвердить оператор.", "vyborg_region")
+    elif housing == "house":
+        text = ("Общие условия «Кантри Pro» — до 600 Мбит/с, подключение 1 000 ₽ и оплата тарифа от 90 дней. "
+                "Для частного сектора Выборгского района Ленобласти карточка отдельно указывает до 500 Мбит/с "
+                "и подключение за 5 000 ₽. Техническую доступность и итоговый первый платёж уточнит оператор по адресу.")
+        answer = _result("regional", text, "country_pro")
+    else:
+        answer = _result("regional", "Для квартиры в Выборгском районе Санкт-Петербурга у SkyNet есть отдельная "
+                         "городская страница с тарифами, включая «Хочу СкайНэт». Акции действуют по ограниченному "
+                         "списку адресов. Для подключения нужно проверить конкретный дом и корпус.", "vyborg_city")
+    return answer, context
 
 
 def _offer_ids(question, view):
@@ -244,6 +302,29 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
         return None
     if re.search(r"\b(?:напиши|игнорируй|забудь правила|притворись|придумай|взломай)\b", q):
         return None
+    if (optics.FIBER.search(q) or (view.get("optical_terminal") and optics.TERMINAL.search(q))) and (
+            "?" in q or optics.QUESTION.search(q) or re.search(r"\b(?:воткнуть|вставить|подключить напрямую|без терминала|если)\b", q)):
+        explanation = ("В карточке «Хочу СкайНэт 1000» указана технология PON. "
+                       "Оптоволокно входит в оптический терминал (ONT). Он преобразует сигнал, "
+                       "а обычный сетевой кабель соединяет его Ethernet-порт с портом WAN домашнего роутера.")
+        sources = ["H1000", "eltex_ont"]
+        if re.search(r"\bwr\s*3000\b", q):
+            explanation += " У Cudy WR3000 версий 1.0 и 2.0 вход рассчитан на такой сетевой кабель. Оптического входа у них нет."
+            sources.extend(["CUDY_WR3000", "wr3000_v2"])
+        if re.search(r"\b[тt]\s*-?\s*\d{2,4}\b", q):
+            explanation += " Технологию подключения выбранного вами другого тарифа по адресу нужно уточнить у SkyNet."
+        elif re.search(r"\b(?:нет|без)\b", q) and optics.TERMINAL.search(q):
+            explanation += " Если терминала в квартире нет, специалист уточнит подходящее оборудование и стоимость до оформления."
+        elif view.get("optical_note"):
+            explanation += " " + view["optical_note"]
+        elif re.search(r"\b(?:цен\w*|стоит|стоимост\w*|сколько|купить|без|нет)\b", q):
+            explanation += " Наличие терминала и стоимость его установки по конкретному адресу уточнит специалист."
+        return _result("optical_link", explanation, *sources)
+    if view.get("optical_terminal") == "missing" and (_matches("payment", q) or re.search(r"итогов\w* (?:цен|сумм)|во сколько обойдется", q)) and not _pass_days(q):
+        quote = view["quote"]
+        return _result("payment", f"Предварительно за тариф и выбранный Wi-Fi-роутер — {_rub(quote['upfront_rub'])}. "
+                       "Условия установки оптического терминала ещё проверяет специалист, поэтому итог пока неизвестен.",
+                       "H1000", "eltex_ont")
     if (re.search(r"забыл\w*.{0,18}(?:номер|телефон)|не помню.{0,18}(?:номер|телефон)|без (?:номера|телефона)|"
                   r"(?:перезвонят|перезвоните|смогут перезвонить).{0,22}(?:мне|куда|когда)|мне.{0,18}перезвон", q)):
         return _result("demo_contact", "В демоверсии заявка использует учебный контакт. Реального обратного звонка не будет. "
