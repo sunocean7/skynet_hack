@@ -1,30 +1,34 @@
-{
-  "source": "synthetic_demo",
-  "routers": [
-    {
-      "id": "demo-r100",
-      "model": "DemoRouter R100",
-      "hardware_revision": null,
-      "wan_port_mbps": 100,
-      "max_lan_port_mbps": 100,
-      "wifi_standard": "Wi-Fi 4",
-      "measured_routing_mbps": null,
-      "measured_wifi_mbps": null,
-      "offer": null
-    },
-    {
-      "id": "demo-g1",
-      "model": "DemoRouter G1",
-      "hardware_revision": null,
-      "wan_port_mbps": 1000,
-      "max_lan_port_mbps": 1000,
-      "wifi_standard": "Wi-Fi 6",
-      "measured_routing_mbps": null,
-      "measured_wifi_mbps": null,
-      "offer": {
-        "type": "purchase",
-        "price_rub": 3990
-      }
-    }
-  ]
+﻿{
+    "source":  "mixed",
+    "routers":  [
+                    {
+                        "id":  "demo-r100",
+                        "model":  "DemoRouter R100",
+                        "hardware_revision":  null,
+                        "wan_port_mbps":  100,
+                        "max_lan_port_mbps":  100,
+                        "wifi_standard":  "Wi-Fi 4",
+                        "measured_routing_mbps":  null,
+                        "measured_wifi_mbps":  null,
+                        "offer":  null,
+                        "source":  "synthetic_demo"
+                    },
+                    {
+                        "id":  "cudy-wr3000",
+                        "model":  "Cudy WR3000",
+                        "hardware_revision":  null,
+                        "wan_port_mbps":  1000,
+                        "max_lan_port_mbps":  1000,
+                        "wifi_standard":  "Wi-Fi 6",
+                        "measured_routing_mbps":  null,
+                        "measured_wifi_mbps":  null,
+                        "offer":  {
+                                      "type":  "purchase",
+                                      "price_rub":  3500
+                                  },
+                        "source":  "../PRODUCT_RAG.md",
+                        "snapshot_date":  "2026-11-27",
+                        "requires_ont_for_pon":  true
+                    }
+                ]
 }

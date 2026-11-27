@@ -1,30 +1,483 @@
-{
-  "source": "synthetic_demo",
-  "currency": "RUB",
-  "tariffs": [
-    {
-      "id": "home-100",
-      "name": "Домашний 100",
-      "download_mbps": 100,
-      "monthly_price_rub": 550,
-      "promotion": null
-    },
-    {
-      "id": "promo-300",
-      "name": "Старт 300",
-      "download_mbps": 300,
-      "monthly_price_rub": 750,
-      "promotion": {
-        "monthly_price_rub": 390,
-        "duration_months": 3
-      }
-    },
-    {
-      "id": "home-1000",
-      "name": "Домашний 1000",
-      "download_mbps": 1000,
-      "monthly_price_rub": 950,
-      "promotion": null
-    }
-  ]
+﻿{
+    "source":  "../TARIFS_RAG.md",
+    "snapshot_date":  "2026-11-27",
+    "currency":  "RUB",
+    "tariffs":  [
+                    {
+                        "id":  "spb-t100",
+                        "zone_id":  "spb-apartment",
+                        "name":  "T-100",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  100,
+                        "technology":  "Ethernet",
+                        "payments_rub":  {
+                                             "days_30":  850,
+                                             "days_90":  2400,
+                                             "days_180":  4500,
+                                             "days_365":  8400
+                                         },
+                        "advertised_from_monthly_rub":  700,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  null,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "spb-t100-pro",
+                        "zone_id":  "spb-apartment",
+                        "name":  "T-100 Pro",
+                        "type":  "standard",
+                        "status":  "announced",
+                        "download_mbps":  100,
+                        "technology":  "Ethernet",
+                        "payments_rub":  {
+                                             "days_30":  null,
+                                             "days_90":  null,
+                                             "days_180":  null,
+                                             "days_365":  null
+                                         },
+                        "advertised_from_monthly_rub":  700,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  "Цена от 700 ₽/мес. из анонса. Срок для этой цены и отдельная сетка платежей не опубликованы."
+                    },
+                    {
+                        "id":  "spb-t250",
+                        "zone_id":  "spb-apartment",
+                        "name":  "T-250",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  250,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  850,
+                                             "days_90":  2400,
+                                             "days_180":  4500,
+                                             "days_365":  8400
+                                         },
+                        "advertised_from_monthly_rub":  700,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  null,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "spb-t400",
+                        "zone_id":  "spb-apartment",
+                        "name":  "T-400",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  400,
+                        "technology":  "Ethernet",
+                        "payments_rub":  {
+                                             "days_30":  1700,
+                                             "days_90":  2850,
+                                             "days_180":  5400,
+                                             "days_365":  10200
+                                         },
+                        "advertised_from_monthly_rub":  850,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "spb-t500",
+                        "zone_id":  "spb-apartment",
+                        "name":  "T-500",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  500,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  1700,
+                                             "days_90":  2850,
+                                             "days_180":  5400,
+                                             "days_365":  10200
+                                         },
+                        "advertised_from_monthly_rub":  850,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "spb-t800",
+                        "zone_id":  "spb-apartment",
+                        "name":  "T-800",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  800,
+                        "technology":  "Ethernet",
+                        "payments_rub":  {
+                                             "days_30":  2000,
+                                             "days_90":  3300,
+                                             "days_180":  6300,
+                                             "days_365":  12000
+                                         },
+                        "advertised_from_monthly_rub":  1000,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "spb-t1000",
+                        "zone_id":  "spb-apartment",
+                        "name":  "T-1000",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  1000,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  2000,
+                                             "days_90":  3300,
+                                             "days_180":  6300,
+                                             "days_365":  12000
+                                         },
+                        "advertised_from_monthly_rub":  1000,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "spb-promo-100",
+                        "zone_id":  "spb-apartment",
+                        "name":  "Хочу СкайНэт 100",
+                        "type":  "promo",
+                        "status":  "published",
+                        "download_mbps":  100,
+                        "technology":  "Ethernet",
+                        "payments_rub":  {
+                                             "days_30":  null,
+                                             "days_90":  null,
+                                             "days_180":  null,
+                                             "days_365":  null
+                                         },
+                        "advertised_from_monthly_rub":  null,
+                        "promotion":  {
+                                          "monthly_price_rub":  325,
+                                          "activation_topup_rub":  1300,
+                                          "connect_by":  "2026-11-30",
+                                          "duration_months":  null,
+                                          "after_promo_tariff_id":  null,
+                                          "after_promo_price_rub":  null,
+                                          "new_subscriber_required":  true,
+                                          "promo_code_required":  false
+                                      },
+                        "tv":  true,
+                        "ivi":  true,
+                        "external_ip":  null,
+                        "availability_check":  "promo_address_check",
+                        "notes":  "71 канал, в том числе 26 HD. Внешний IP указан на промовитрине. Карточка акции его не подтверждает."
+                    },
+                    {
+                        "id":  "spb-promo-400",
+                        "zone_id":  "spb-apartment",
+                        "name":  "Хочу СкайНэт 400",
+                        "type":  "promo",
+                        "status":  "published",
+                        "download_mbps":  400,
+                        "technology":  "Ethernet",
+                        "payments_rub":  {
+                                             "days_30":  null,
+                                             "days_90":  null,
+                                             "days_180":  null,
+                                             "days_365":  null
+                                         },
+                        "advertised_from_monthly_rub":  null,
+                        "promotion":  {
+                                          "monthly_price_rub":  575,
+                                          "activation_topup_rub":  2300,
+                                          "connect_by":  "2026-11-30",
+                                          "duration_months":  null,
+                                          "after_promo_tariff_id":  null,
+                                          "after_promo_price_rub":  null,
+                                          "new_subscriber_required":  true,
+                                          "promo_code_required":  false
+                                      },
+                        "tv":  true,
+                        "ivi":  true,
+                        "external_ip":  true,
+                        "availability_check":  "promo_address_check",
+                        "notes":  "71 канал, в том числе 26 HD."
+                    },
+                    {
+                        "id":  "spb-promo-1000",
+                        "zone_id":  "spb-apartment",
+                        "name":  "Хочу СкайНэт 1000",
+                        "type":  "promo",
+                        "status":  "published",
+                        "download_mbps":  1000,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  null,
+                                             "days_90":  null,
+                                             "days_180":  null,
+                                             "days_365":  null
+                                         },
+                        "advertised_from_monthly_rub":  null,
+                        "promotion":  {
+                                          "monthly_price_rub":  540,
+                                          "activation_topup_rub":  1800,
+                                          "connect_by":  "2026-11-30",
+                                          "duration_months":  null,
+                                          "after_promo_tariff_id":  null,
+                                          "after_promo_price_rub":  null,
+                                          "new_subscriber_required":  true,
+                                          "promo_code_required":  false
+                                      },
+                        "tv":  true,
+                        "ivi":  true,
+                        "external_ip":  true,
+                        "availability_check":  "promo_address_check",
+                        "notes":  "70 каналов, в том числе 25 HD."
+                    },
+                    {
+                        "id":  "vy-m50",
+                        "zone_id":  "vyborg-apartment",
+                        "name":  "М-50",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  50,
+                        "technology":  null,
+                        "payments_rub":  {
+                                             "days_30":  600,
+                                             "days_90":  1650,
+                                             "days_180":  3000,
+                                             "days_365":  5400
+                                         },
+                        "advertised_from_monthly_rub":  450,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  null,
+                        "availability_check":  "address_check",
+                        "notes":  "Карточка М-50/100."
+                    },
+                    {
+                        "id":  "vy-m50-100",
+                        "zone_id":  "vyborg-apartment",
+                        "name":  "М-100",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  100,
+                        "technology":  null,
+                        "payments_rub":  {
+                                             "days_30":  600,
+                                             "days_90":  1650,
+                                             "days_180":  3000,
+                                             "days_365":  5400
+                                         },
+                        "advertised_from_monthly_rub":  450,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  null,
+                        "availability_check":  "address_check",
+                        "notes":  "Карточка М-50/100. В заголовке встречается обозначение Р-100."
+                    },
+                    {
+                        "id":  "vy-m100-100",
+                        "zone_id":  "vyborg-apartment",
+                        "name":  "М-100",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  100,
+                        "technology":  null,
+                        "payments_rub":  {
+                                             "days_30":  700,
+                                             "days_90":  1950,
+                                             "days_180":  3600,
+                                             "days_365":  6600
+                                         },
+                        "advertised_from_monthly_rub":  550,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  "Карточка М-100/200. Другая ценовая группа."
+                    },
+                    {
+                        "id":  "vy-m100-200",
+                        "zone_id":  "vyborg-apartment",
+                        "name":  "М-200",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  200,
+                        "technology":  null,
+                        "payments_rub":  {
+                                             "days_30":  700,
+                                             "days_90":  1950,
+                                             "days_180":  3600,
+                                             "days_365":  6600
+                                         },
+                        "advertised_from_monthly_rub":  550,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  "Карточка М-100/200. В заголовке встречается обозначение Р-200."
+                    },
+                    {
+                        "id":  "vy-m400",
+                        "zone_id":  "vyborg-apartment",
+                        "name":  "М-400",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  400,
+                        "technology":  null,
+                        "payments_rub":  {
+                                             "days_30":  800,
+                                             "days_90":  2250,
+                                             "days_180":  4200,
+                                             "days_365":  7800
+                                         },
+                        "advertised_from_monthly_rub":  650,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "lo-country-250",
+                        "zone_id":  "lo-private",
+                        "name":  "Кантри",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  250,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  2800,
+                                             "days_90":  4800,
+                                             "days_180":  9000,
+                                             "days_365":  16800
+                                         },
+                        "advertised_from_monthly_rub":  1400,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  null,
+                        "availability_check":  "address_check",
+                        "notes":  null
+                    },
+                    {
+                        "id":  "lo-country-pro-600",
+                        "zone_id":  "lo-private",
+                        "name":  "Кантри Pro",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  600,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  3800,
+                                             "days_90":  6300,
+                                             "days_180":  12000,
+                                             "days_365":  22800
+                                         },
+                        "advertised_from_monthly_rub":  1900,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  "Для частного сектора Выборгского района опубликована отдельная скорость 500 Мбит/с."
+                    },
+                    {
+                        "id":  "lo-country-promo-250",
+                        "zone_id":  "lo-private",
+                        "name":  "Промо Кантри 250",
+                        "type":  "promo",
+                        "status":  "published",
+                        "download_mbps":  250,
+                        "technology":  null,
+                        "payments_rub":  {
+                                             "days_30":  null,
+                                             "days_90":  null,
+                                             "days_180":  null,
+                                             "days_365":  null
+                                         },
+                        "advertised_from_monthly_rub":  null,
+                        "promotion":  {
+                                          "monthly_price_rub":  1050,
+                                          "activation_topup_rub":  5200,
+                                          "connect_by":  "2026-11-30",
+                                          "duration_months":  null,
+                                          "after_promo_tariff_id":  null,
+                                          "after_promo_price_rub":  null,
+                                          "new_subscriber_required":  true,
+                                          "promo_code_required":  true
+                                      },
+                        "tv":  true,
+                        "ivi":  true,
+                        "external_ip":  null,
+                        "availability_check":  "promo_address_check",
+                        "notes":  "Для подключения обязателен промокод."
+                    },
+                    {
+                        "id":  "vy-country-250",
+                        "zone_id":  "vyborg-private",
+                        "name":  "Кантри",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  250,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  2800,
+                                             "days_90":  4800,
+                                             "days_180":  9000,
+                                             "days_365":  16800
+                                         },
+                        "advertised_from_monthly_rub":  1400,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  null,
+                        "availability_check":  "address_check",
+                        "notes":  "В карточке для Выборгского района отдельно указано подключение за 5000 ₽."
+                    },
+                    {
+                        "id":  "vy-country-pro-500",
+                        "zone_id":  "vyborg-private",
+                        "name":  "Кантри Pro",
+                        "type":  "standard",
+                        "status":  "published",
+                        "download_mbps":  500,
+                        "technology":  "PON",
+                        "payments_rub":  {
+                                             "days_30":  3800,
+                                             "days_90":  6300,
+                                             "days_180":  12000,
+                                             "days_365":  22800
+                                         },
+                        "advertised_from_monthly_rub":  1900,
+                        "promotion":  null,
+                        "tv":  true,
+                        "ivi":  null,
+                        "external_ip":  true,
+                        "availability_check":  "address_check",
+                        "notes":  "Карточка отдельно указывает местную скорость 500 Мбит/с и подключение за 5000 ₽. Платежи взяты из общей сетки тарифа."
+                    }
+                ]
 }

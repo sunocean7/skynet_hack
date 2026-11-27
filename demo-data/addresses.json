@@ -1,26 +1,44 @@
-{
-  "source": "synthetic_demo",
-  "addresses": [
-    {
-      "id": "address-01",
-      "street": "Демо-улица",
-      "house": "10",
-      "building": null,
-      "available_tariff_ids": ["home-100"]
-    },
-    {
-      "id": "address-02",
-      "street": "Демо-улица",
-      "house": "20",
-      "building": "1",
-      "available_tariff_ids": ["home-100", "promo-300", "home-1000"]
-    },
-    {
-      "id": "address-03",
-      "street": "Демо-улица",
-      "house": "20",
-      "building": "2",
-      "available_tariff_ids": []
-    }
-  ]
+﻿{
+    "source":  "synthetic_demo",
+    "addresses":  [
+                      {
+                          "id":  "address-01",
+                          "street":  "Р”РµРјРѕ-СѓР»РёС†Р°",
+                          "house":  "10",
+                          "building":  null,
+                          "available_tariff_ids":  [
+                                                       "spb-t100"
+                                                   ],
+                          "zone_id":  "spb-apartment",
+                          "locality":  "Санкт-Петербург",
+                          "technology":  "Ethernet"
+                      },
+                      {
+                          "id":  "address-02",
+                          "street":  "Р”РµРјРѕ-СѓР»РёС†Р°",
+                          "house":  "20",
+                          "building":  "1",
+                          "available_tariff_ids":  [
+                                                       "spb-t250",
+                                                       "spb-t500",
+                                                       "spb-t1000",
+                                                       "spb-promo-1000"
+                                                   ],
+                          "zone_id":  "spb-apartment",
+                          "locality":  "Санкт-Петербург",
+                          "technology":  "PON"
+                      },
+                      {
+                          "id":  "address-03",
+                          "street":  "Р”РµРјРѕ-СѓР»РёС†Р°",
+                          "house":  "20",
+                          "building":  "2",
+                          "available_tariff_ids":  [
+
+                                                   ],
+                          "zone_id":  "spb-apartment",
+                          "locality":  "Санкт-Петербург",
+                          "technology":  null
+                      }
+                  ]
 }
