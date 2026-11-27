@@ -1,0 +1,26 @@
+{
+  "source": "synthetic_demo",
+  "addresses": [
+    {
+      "id": "address-01",
+      "street": "Демо-улица",
+      "house": "10",
+      "building": null,
+      "available_tariff_ids": ["home-100"]
+    },
+    {
+      "id": "address-02",
+      "street": "Демо-улица",
+      "house": "20",
+      "building": "1",
+      "available_tariff_ids": ["home-100", "promo-300", "home-1000"]
+    },
+    {
+      "id": "address-03",
+      "street": "Демо-улица",
+      "house": "20",
+      "building": "2",
+      "available_tariff_ids": []
+    }
+  ]
+}

@@ -1,0 +1,28 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 18.1.1, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 width="64px" height="50px" viewBox="0 0 64 50" enable-background="new 0 0 64 50" xml:space="preserve">
+<g>
+	<g>
+		<g>
+			<linearGradient id="SVGID_1_" gradientUnits="userSpaceOnUse" x1="32" y1="47.6667" x2="32" y2="0.2179">
+				<stop  offset="0" style="stop-color:#7FC220"/>
+				<stop  offset="1" style="stop-color:#8DD320"/>
+			</linearGradient>
+			<path fill="url(#SVGID_1_)" d="M46.5,28.5c2.2-3,3.5-6.6,3.5-10.5C50,8,41.9,0,32,0S14,8,14,17.9c0,3.9,1.3,7.6,3.5,10.5
+				l12.9,19.1c0.8,1.2,2.5,1.2,3.3,0L46.5,28.5z"/>
+		</g>
+	</g>
+	<g>
+		<g>
+			<path fill="#FFFFFF" d="M32,13.2c2.8,0,5,2.2,5,5s-2.2,5-5,5s-5-2.2-5-5S29.2,13.2,32,13.2 M32,10.2c-4.4,0-8,3.6-8,8s3.6,8,8,8
+				c4.4,0,8-3.6,8-8S36.4,10.2,32,10.2L32,10.2z"/>
+		</g>
+	</g>
+	<radialGradient id="SVGID_2_" cx="30.7288" cy="16.9426" r="3.0599" gradientUnits="userSpaceOnUse">
+		<stop  offset="0" style="stop-color:#FFFFFF;stop-opacity:0.5"/>
+		<stop  offset="1" style="stop-color:#FFFFFF;stop-opacity:0"/>
+	</radialGradient>
+	<circle fill="url(#SVGID_2_)" cx="32" cy="18.2" r="5"/>
+</g>
+</svg>

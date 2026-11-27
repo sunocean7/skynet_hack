@@ -1,0 +1,171 @@
+@font-face {
+  font-family: "SkyNet Rubik";
+  src: url("/sites/skynet/webfonts/Rubik-Regular.ttf") format("truetype");
+  font-display: swap;
+}
+
+.skynet { --rubik: "SkyNet Rubik", Arial, sans-serif; }
+.service-link[data-current] .service-hover { opacity: 1; }
+.service-link[data-current] .service-icon img:first-child { opacity: 0; }
+.footer-mobile-contacts { background: var(--surface); color: var(--muted); }
+.footer-mobile-contacts .mobile-contacts { margin-bottom: 0 !important; }
+
+.catalog-navigation { background: var(--green); color: white; box-shadow: inset 0 2px 8px #0002; }
+.catalog-menu { display: flex; min-height: 48px; align-items: center; }
+.catalog-menu a { flex: 1; padding: 10px 5px; text-align: center; font-weight: 300; }
+.catalog-menu [data-current] { text-decoration: underline; font-weight: 400; }
+.catalog-crumbs { display: none; }
+.catalog-inner { padding-top: 22px; padding-bottom: 25px; }
+.catalog-title { color: var(--muted); border-bottom: 1px solid #ccc; font: 400 28px/1.5 var(--condensed); padding-bottom: 11px; margin: 0 0 19px; }
+.catalog-copy { font: 15.6px/1.35 var(--rubik); letter-spacing: normal; }
+.catalog-copy p { margin: 0 0 1.25em; }
+.catalog-copy > :last-child { margin-bottom: 0; }
+.catalog-copy a { color: #609e15; text-decoration: underline; }
+.catalog-copy :is(ul,ol) { margin: .55em 0; padding-left: 18px; }
+.catalog-copy ul { list-style: none; }
+.catalog-copy ul > li { position: relative; }
+.catalog-copy ul > li::before { position: absolute; right: calc(100% + 7px); content: "+"; color: var(--green); }
+.catalog-copy ol { list-style: decimal; }
+.catalog-copy table { max-width: 100%; }
+.catalog-copy :is(th,td) { padding: .3em .5em; border: 1px solid #ddd; }
+.catalog-intro { padding: 6px 14px 0; margin-bottom: 63px; }
+.catalog-intro:has(h1:first-child) .catalog-copy { padding-top: 2px; }
+
+.tariff-grid, .related-grid, .equipment-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 20px; }
+.tariff-card { display: flex; flex-direction: column; padding-top: 17px; min-width: 0; }
+.tariff-heading { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-bottom: 12px; border-bottom: 1px solid #ddd; min-height: 92px; }
+.tariff-heading h2 { max-width: 55%; }
+.tariff-badge { display: flex; align-items: center; position: relative; flex: 0 0 auto; color: white; }
+.tariff-badge span {
+  padding: 4px 28px 4px 21px;
+  margin-right: -14px;
+  background: var(--tariff-color);
+  clip-path: polygon(0 0,100% 0,100% 100%,0 100%,10px 50%);
+  font-size: 25px;
+}
+.tariff-badge img { position: relative; }
+.tariff-numbers { display: flex; justify-content: space-between; align-items: center; gap: 7px; margin-top: 12px; }
+.tariff-speed { position: relative; display: flex; align-items: center; justify-content: center; gap: 5px; min-height: 76px; padding: 2px 20px; margin-left: -20px; color: white; background: var(--tariff-color); font: 400 60px/.95 var(--condensed); }
+.tariff-card .tariff-speed::after { content: ""; position: absolute; top: 100%; left: 38px; border: 6px solid transparent; border-left-color: var(--tariff-color); border-top-color: var(--tariff-color); }
+.tariff-speed small { display: grid; font: 300 15px/1.15 var(--condensed); }
+.speed-pair { width: min(100%, 110px); height: auto; }
+.catalog-money { display: inline-flex; gap: 4px; align-items: center; color: inherit; font-family: var(--condensed); white-space: nowrap; }
+.tariff-numbers .catalog-money, .tariff-variants .catalog-money { color: #242424; }
+.money-number { font-size: 60px; font-weight: 300; line-height: 1.1; }
+.money-units { display: inline-flex; flex-direction: column; font-size: 15px; line-height: 1.06; font-weight: 300; }
+.money-units > span:not(:only-child):first-child, .tariff-speed small span:first-child { border-bottom: 1px solid currentColor; }
+.tariff-features { display: flex; flex-wrap: wrap; align-items: center; gap: 18px; margin: 24px 0 !important; }
+.tariff-features li { display: flex; align-items: center; min-width: 0; gap: 14px; }
+.tariff-features img { width: 40px; height: 28px; object-fit: contain; flex: 0 0 40px; }
+.tariff-card .tariff-features span { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+.tariff-description { font: 15.6px/1.35 var(--rubik); letter-spacing: normal; flex: 1; min-height: 5em; margin-bottom: 15px !important; }
+.catalog-faq, .catalog-related { margin-top: 25px; }
+.catalog-faq { padding-bottom: 18px; }
+.catalog-faq details { border-top: 1px solid #ddd; padding: 10px 12px; }
+.catalog-faq summary, .tariff-terms summary { cursor: pointer; }
+.catalog-faq .catalog-copy { margin: 12px 0 3px; }
+.related-card { min-width: 0; display: grid; grid-template-rows: auto 1fr auto; }
+.related-card h3 { color: var(--green); font-size: 24px; font-weight: 400; margin-bottom: 10px; }
+.related-card img { width: 100%; height: auto; max-height: 190px; object-fit: contain; }
+.related-card .card-action { margin-top: 10px; }
+
+.equipment-layout { display: grid; grid-template-columns: minmax(0,2.11fr) minmax(0,1fr); gap: 40px; align-items: start; }
+.equipment-intro, .device-aside { grid-column: 2; grid-row: 1; }
+.equipment-intro p + p { margin-top: 2.6em; }
+.equipment-grid { grid-column: 1; grid-row: 1; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 25px; }
+.equipment-general { display: block; }
+.equipment-general .equipment-grid { grid-template-columns: repeat(3,minmax(0,1fr)); }
+.equipment-card { min-width: 0; display: flex; flex-direction: column; }
+.equipment-card h2 { min-width: 0; white-space: nowrap; overflow: hidden; mask-image: linear-gradient(to right,#000 88%,transparent); margin-bottom: 14px; }
+.equipment-picture { position: relative; }
+.equipment-picture img { width: 100%; height: auto; aspect-ratio: 1.4; object-fit: contain; background: #faf9fb; }
+.equipment-price { position: absolute; pointer-events: none; right: 0; bottom: 0; background: var(--green); color: white; padding: 0 9px 2px 38px; clip-path: polygon(26px 0,100% 0,100% 100%,0 100%); }
+.equipment-price .money-number { font-size: 38px; font-weight: 400; }
+.equipment-card .catalog-copy { flex: 1; min-height: 6.4em; margin: 19px 0 16px; }
+.device-information { grid-column: 1; grid-row: 1; padding-bottom: 18px; }
+.device-information h1 { overflow-wrap: anywhere; }
+.device-columns { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 20px; }
+.device-columns img { width: 100%; height: auto; margin-bottom: 20px; }
+.device-columns .catalog-copy { font-family: var(--proxima); }
+.device-cost { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 20px 0 13px; }
+.device-cost > span:first-child { font-family: var(--proxima); }
+.device-cost .money-number { font-size: 28px; font-weight: 400; }
+.device-contact { text-align: right; border-bottom: 1px dashed #ddd; padding-bottom: 19px; margin-bottom: 19px !important; }
+.catalog-button { display: inline-block; padding: 12px 10px; color: #609e15; border: 1px solid #a6c971; font: 400 17px/1.3 var(--condensed); }
+.catalog-button:hover { background: #f6faef; }
+
+.tariff-detail { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 22px; padding-top: 16px; padding-bottom: 28px; }
+.tariff-detail .catalog-copy { font-family: var(--proxima); }
+.tariff-overview { display: flex; flex-direction: column; }
+.tariff-detail .tariff-heading { min-height: 91px; align-items: flex-start; }
+.tariff-detail h1 { font-size: 28px; font-weight: 400; line-height: 1.4; }
+.detail-badge { background: #e10000; color: white; font-size: 27px; padding: 4px 16px 4px 30px; clip-path: polygon(0 0,100% 0,100% 100%,0 100%,20px 50%); }
+.tariff-detail .tariff-features { flex-direction: column; align-items: stretch; gap: 12px; font-weight: 300; }
+.tariff-detail .tariff-features img { width: 32px; height: 24px; flex-basis: 32px; }
+.tariff-detail .catalog-title { color: #609e15; padding-bottom: 11px; margin-bottom: 10px; }
+.tariff-detail .tariff-benefits h2 { color: #989a9d; }
+.tariff-benefits .tariff-features { font: 15px/1.4 var(--proxima); margin: 14px 0 !important; }
+.tariff-apply { margin-top: auto; padding-top: 18px; border-top: 1px solid #ddd; text-align: right; }
+.tariff-variants, .tariff-subscription > div { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.tariff-variants strong { display: inline-block; background: var(--tariff-color); color: #fff; padding: 3px 6px; font-weight: 400; }
+.tariff-subscription { border-bottom: 1px dashed #ddd; padding: 7px 0 13px; }
+.tariff-subscription h3 { font-size: 21px; font-weight: 400; }
+.tariff-terms { padding-top: 9px; }
+
+@media (min-width: 1024px) {
+  .equipment-layout:not(.device-detail) { margin-top: 10px; }
+  .equipment-card { padding-top: 18px; }
+}
+
+@media (max-width: 1023px) {
+  .catalog-menu { display: none; }
+  .catalog-crumbs { display: block; padding-block: 8px; padding-inline: 30px; }
+  .catalog-crumbs ol { display: flex; flex-wrap: wrap; list-style: none; padding: 0; margin: 0; }
+  .catalog-crumbs li:not(:last-child)::after { content: "/"; }
+  .catalog-crumbs a { text-decoration: underline; }
+  .catalog-inner { padding-top: 22px; }
+  .catalog-title { font-size: 22px; padding-bottom: 8px; margin-bottom: 17px; }
+  .catalog-copy, .tariff-description { font-size: 13px; }
+  .catalog-intro { margin-bottom: 28px; }
+  .catalog-faq .catalog-copy { margin-top: 8px; }
+  .equipment-layout { display: flex; flex-direction: column; gap: 19px; align-items: stretch; }
+  .equipment-general .equipment-grid, .tariff-grid, .related-grid { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .device-aside { order: -1; }
+  .tariff-detail { grid-template-columns: repeat(2,minmax(0,1fr)); }
+  .tariff-benefits { grid-column: 1 / -1; }
+  .tariff-detail h1 { font-size: 22px; }
+  .footer-mobile-contacts { padding-bottom: 16px; }
+}
+
+@media (max-width: 767px) {
+  .catalog-inner > .catalog-intro { padding: 0 10px; }
+  .catalog-inner { padding-top: 24px; }
+  .catalog-intro { margin-bottom: 37px; }
+  .catalog-copy, .tariff-description { font-size: 12px; }
+  .catalog-inner :is(.equipment-grid,.tariff-grid,.related-grid,.device-columns,.tariff-detail) { grid-template-columns: minmax(0,1fr); }
+  .catalog-inner :is(.equipment-grid,.tariff-grid,.related-grid) { gap: 19px; }
+  .tariff-card, .equipment-card, .related-card { padding: 13px 14px 0; }
+  .tariff-heading { min-height: 73px; padding-bottom: 8px; }
+  .catalog .panel h2 { font-size: 22px; }
+  .tariff-badge img { width: 50px; height: 50px; }
+  .tariff-badge span { padding: 4px 23px 4px 17px; margin-right: -11px; font-size: 20px; }
+  .tariff-numbers { margin-top: 9px; }
+  .tariff-speed { margin-left: -15px; padding-inline: 15px; min-height: 47px; font-size: 30px; }
+  .tariff-card .tariff-speed::after { display: none; }
+  .tariff-speed small { font-size: 14px; }
+  .speed-pair { width: 77px; }
+  .money-number { font-size: 42px; }
+  .money-units { font-size: 16px; }
+  .tariff-card .tariff-features { flex-direction: column; align-items: stretch; gap: 13px; margin: 20px 0 18px !important; }
+  .tariff-card .tariff-features span { position: static; width: auto; height: auto; clip-path: none; overflow: visible; }
+  .tariff-card .tariff-features li { font-size: 18px; font-weight: 300; }
+  .tariff-card .tariff-features img { height: 32px; }
+  .tariff-description { border-top: 1px solid #a6c971; padding-top: 15px; min-height: 0; margin-bottom: 20px !important; }
+  .card-action { padding: 10px 0 18px; }
+  .equipment-card h2 { margin-bottom: 12px; }
+  .equipment-price .money-number { font-size: 32px; }
+  .equipment-card .catalog-copy { margin-top: 14px; }
+  .device-aside { order: 1; }
+  .device-information { padding-inline: 14px; }
+  .device-cost { padding-top: 0; }
+}

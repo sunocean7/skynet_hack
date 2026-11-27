@@ -1,0 +1,30 @@
+{
+  "source": "synthetic_demo",
+  "currency": "RUB",
+  "tariffs": [
+    {
+      "id": "home-100",
+      "name": "Домашний 100",
+      "download_mbps": 100,
+      "monthly_price_rub": 550,
+      "promotion": null
+    },
+    {
+      "id": "promo-300",
+      "name": "Старт 300",
+      "download_mbps": 300,
+      "monthly_price_rub": 750,
+      "promotion": {
+        "monthly_price_rub": 390,
+        "duration_months": 3
+      }
+    },
+    {
+      "id": "home-1000",
+      "name": "Домашний 1000",
+      "download_mbps": 1000,
+      "monthly_price_rub": 950,
+      "promotion": null
+    }
+  ]
+}
