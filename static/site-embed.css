@@ -1,0 +1,16 @@
+.site-header,.page-title > div:first-child { display:none; }
+#customer > .page-title { justify-content:flex-end; margin:0; padding:6px 0; min-height:0; }
+main.shell { width:calc(100% - 24px); max-width:none; margin:0 auto; }
+.chat-head { min-height:76px; }
+.workspace {gap:12px;align-items:start;}
+@media (min-width:730px) and (max-width:925px) {
+  .workspace {display:grid;grid-template-columns:minmax(0,1.08fr) minmax(0,.92fr);}
+  .chat-card {position:sticky;top:0;}
+  .chat-head {padding:10px 15px;}
+  .chat-head h2{font-size:25px;}
+  .messages{min-height:125px;}
+}
+@media(max-width:729px) {
+  main.shell {width:calc(100% - 12px);}
+  .chat-card{position:static;}
+}

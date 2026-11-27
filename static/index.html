@@ -1,0 +1,86 @@
+<!doctype html>
+<html lang="ru">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f6f6f1">
+  <title>Скай · Подбор домашнего интернета</title>
+  <link rel="stylesheet" href="/static/styles.css">
+  <script src="/static/app.js" defer></script>
+  <script src="/static/photo.js" defer></script>
+</head>
+<body>
+  <a href="#main" class="skip-link">К содержанию</a>
+  <header class="site-header">
+    <div class="shell head-inner">
+      <a href="/" class="brand" aria-label="Скай, подбор домашнего интернета">
+        <span class="brand-icon" aria-hidden="true"><i></i><i></i><i></i></span>
+        <span>Скай<span class="brand-dot">.</span></span>
+      </a>
+      <span class="brand-note">Консультант<br><b>SkyNet</b></span>
+      <nav class="top-nav" aria-label="Разделы">
+        <a id="nav-chat" href="/">Подбор</a>
+        <a id="nav-status" href="/status">Мои обращения</a>
+        <a id="nav-orders" href="/operator">Очередь оператора</a>
+      </nav>
+    </div>
+  </header>
+  <main id="main" class="shell">
+    <div id="notice" class="notice" role="status" hidden></div>
+    <section id="customer" hidden>
+      <div class="page-title">
+        <div>
+          <h1>Подбор домашнего интернета</h1>
+          <p>Тариф для вашего дома и проверка роутера в одном диалоге.</p>
+        </div>
+        <button id="reset" type="button" class="text-action" title="Начать новый подбор"><span aria-hidden="true">↺</span> Начать заново</button>
+      </div>
+      <div class="workspace">
+        <section class="chat-card panel" aria-labelledby="chat-heading">
+          <header class="chat-head">
+            <div class="chat-identity">
+              <span class="mini-cap">Консультант SkyNet</span>
+              <h2 id="chat-heading">Чат со Скаем</h2>
+              <span class="chat-status"><i></i> <span id="mode">Загрузка…</span></span>
+            </div>
+            <div class="mascot-frame"><img src="/static/sky.webp" alt="Лис Скай" class="mascot"></div>
+          </header>
+          <div class="chat-content">
+            <div id="messages" class="messages" aria-label="Сообщения" role="log" aria-live="polite" aria-relevant="additions"></div>
+            <div id="product-context" hidden></div>
+            <section id="step-panel" class="step-panel" aria-label="Варианты ответа"></section>
+          </div>
+          <div class="message-controls">
+            <details id="photo-details" class="photo-wrap">
+              <summary><span class="camera-mark" aria-hidden="true"></span> Прочитать наклейку роутера</summary>
+              <div id="router-photo"></div>
+            </details>
+            <form id="chat-form">
+              <label class="sr-only" for="message-input">Сообщение Скаю</label>
+              <textarea name="message" id="message-input" maxlength="600" rows="1" placeholder="Спросите об интернете или уточните условия"></textarea>
+              <button id="send" type="submit" class="send" aria-label="Отправить сообщение"><span aria-hidden="true">↑</span></button>
+            </form>
+            <p class="data-note">Учебный стенд. Используйте вымышленные данные.</p>
+          </div>
+        </section>
+        <aside id="summary-card" class="summary panel" aria-labelledby="summary-heading">
+          <div class="summary-head"><span class="sheet-glyph" aria-hidden="true"></span><h2 id="summary-heading">Ваш подбор</h2></div>
+          <div id="summary-content" aria-live="polite"></div>
+        </aside>
+      </div>
+    </section>
+    <section id="operator" class="operator" hidden>
+      <div class="page-title">
+        <div><h1 id="inbox-heading">Очередь оператора</h1><p id="inbox-caption">Подтверждённые учебные обращения из этого браузера.</p></div>
+        <button id="refresh-orders" type="button" class="text-action"><span aria-hidden="true">↻</span> Обновить</button>
+      </div>
+      <section id="metrics" class="metrics panel" aria-labelledby="metrics-title" hidden>
+        <div><h2 id="metrics-title">Воронка стенда</h2><p id="metrics-note" class="helper">Учебные сессии.</p></div>
+        <dl id="metrics-values" class="metric-grid"></dl>
+      </section>
+      <div id="orders-list" class="orders-list"></div>
+    </section>
+    <noscript><p>Для работы консультанта включите JavaScript в браузере.</p></noscript>
+  </main>
+</body>
+</html>

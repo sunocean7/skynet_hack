@@ -1,0 +1,720 @@
+"use strict";
+
+const byId = (id) => document.getElementById(id);
+const choices = {
+  home: {
+    H1: "Учебная, 10, корпус 1", H2: "Учебная, 10, корпус 2",
+    H3: "Учебная, 14", H4: "Учебная, 20", H5: "Учебная, 22", UNKNOWN: "Учебная, 99 · проверить",
+  },
+  usage: {
+    basic: "Сайты и видео", work: "Работа и видеозвонки",
+    downloads: "Большие загрузки", family: "Для всей семьи",
+  },
+  router: {
+    C50: "TP-Link Archer C50", C54: "TP-Link Archer C54", C64: "TP-Link Archer C64",
+    CUDY_WR3000: "Cudy WR3000", UNKNOWN: "Модель неизвестна",
+  },
+};
+const amount = new Intl.NumberFormat("ru-RU", { maximumFractionDigits: 1 });
+const money = (value) => amount.format(value) + " ₽";
+const isAmount = (value) => typeof value === "number" && Number.isFinite(value);
+let session = null;
+let busy = false;
+let drawnMessages = [];
+const params = new URLSearchParams(location.search);
+const embedded = params.get("embed") === "1";
+const customerStatus = location.pathname.replace(/\/$/, "") === "/status";
+const tariffNames = { H100: "Хочу СкайНэт 100", H400: "Хочу СкайНэт 400", H1000: "Хочу СкайНэт 1000",
+  T100: "Т-100", T250: "Т-250", T400: "Т-400", T500: "Т-500", T800: "Т-800", T1000: "Т-1000" };
+const handoffReasons = { tariff: "Условия тарифа", equipment: "Оборудование", coverage: "Доступность дома", account: "Условия для абонента" };
+
+function node(tag, className, label) {
+  const el = document.createElement(tag);
+  if (className) el.className = className;
+  if (label != null) el.textContent = label;
+  return el;
+}
+
+function actionButton(label, cls, fn) {
+  const button = node("button", cls, label);
+  button.type = "button";
+  button.addEventListener("click", fn);
+  return button;
+}
+
+async function request(path, data) {
+  const options = { credentials: "same-origin", cache: "no-store" };
+  if (data !== undefined) {
+    options.method = "POST";
+    options.headers = { "Content-Type": "application/json" };
+    options.body = JSON.stringify(data);
+  }
+  const result = await fetch(path, options);
+  const json = await result.json();
+  if (!result.ok) {
+    const error = new Error(typeof json.error === "string" ? json.error : "Сервис временно недоступен.");
+    error.status = result.status;
+    throw error;
+  }
+  return json;
+}
+
+function notice(message = "") {
+  byId("notice").textContent = message;
+  byId("notice").hidden = !message;
+}
+
+function setBusy(value) {
+  busy = value;
+  byId("customer").setAttribute("aria-busy", String(value));
+  for (const control of document.querySelectorAll("[data-write], #send, #reset")) {
+    control.disabled = value || control.dataset.unavailable === "true";
+  }
+  byId("send").disabled = value || !session || !byId("message-input").value.trim();
+}
+
+async function mutate(path, data) {
+  if (busy || !session) return false;
+  setBusy(true);
+  notice();
+  try {
+    accept(await request(path, path === "/api/reset" ? {} : { ...data, revision: session.revision }));
+    return true;
+  } catch (error) {
+    if (error.status === 409) {
+      try {
+        accept(await request("/api/session"));
+        notice("Подбор обновился в другой вкладке. Проверьте новые условия и повторите действие.");
+      } catch {
+        notice("Не удалось получить свежие условия. Обновите страницу.");
+      }
+    } else {
+      notice(error instanceof TypeError ? "Нет связи с консультантом. Попробуйте ещё раз." : error.message);
+    }
+    return false;
+  } finally {
+    setBusy(false);
+  }
+}
+
+function change(key, value) {
+  return mutate("/api/action", { changes: { [key]: value } });
+}
+
+window.acceptRouterPhotoModel = function (code) {
+  if (!Object.hasOwn(choices.router, code)) return Promise.resolve(false);
+  return change("router", code);
+};
+
+function drawMessages(messages) {
+  const log = byId("messages");
+  let firstNew = drawnMessages.length;
+  if (messages.length < firstNew || drawnMessages.some((old, index) =>
+    old.text !== messages[index]?.text || old.role !== messages[index]?.role ||
+    JSON.stringify(old.sources) !== JSON.stringify(messages[index]?.sources))) {
+    log.replaceChildren();
+    firstNew = 0;
+  }
+  for (const msg of messages.slice(firstNew)) {
+    if (!msg.text) continue;
+    const visitor = msg.role === "user";
+    const bubble = node("div", visitor ? "bubble user" : "bubble");
+    bubble.append(node("span", "sender", visitor ? "Вы" : "Скай"), document.createTextNode(msg.text));
+    if (!visitor && Array.isArray(msg.sources) && msg.sources.length) {
+      const sources = node("div", "bubble-sources");
+      for (const source of msg.sources) {
+        const link = sourceLink(source);
+        if (link) sources.append(link);
+      }
+      if (sources.childElementCount) bubble.append(sources);
+    }
+    if (!visitor && msg.trace?.mode === "local-rag") {
+      bubble.append(node("small", "source-method", "Ответ собран локальной моделью по найденным материалам"));
+    }
+    if (!visitor && Object.hasOwn(handoffReasons, msg.handoff_reason)) {
+      const review = actionButton("Посмотреть сводку", "chip", () => {
+        if (embedded) window.dispatchEvent(new Event("sky:show-summary"));
+        const panel = document.querySelector('[data-disclosure="handoff"]');
+        if (panel) {
+          panel.open = true;
+          panel.querySelector("select").value = msg.handoff_reason;
+          panel.scrollIntoView({block:"center"});
+          panel.querySelector("select").focus({preventScroll:true});
+        }
+      });
+      bubble.append(review);
+    }
+    log.append(bubble);
+  }
+  if (messages.length > firstNew) log.scrollTop = log.scrollHeight;
+  drawnMessages = messages.slice();
+}
+
+function drawStep(view) {
+  const container = byId("step-panel");
+  container.replaceChildren();
+  let field, title;
+  if (session.pending_clarification === "home") {
+    field = "home"; title = "Уточните дом и корпус";
+  } else if (session.pending_clarification === "router") {
+    field = "router"; title = "Уточните модель с наклейки";
+  } else if (!view.home) {
+    field = "home"; title = "Выберите учебный адрес";
+  } else if (view.coverage === "connected" && view.offers?.length && !view.usage) {
+    field = "usage"; title = "Для чего вам интернет?";
+  } else if (view.coverage === "connected" && view.offers?.length && !view.router) {
+    field = "router"; title = "Какая модель указана на наклейке?";
+  } else if (view.coverage === "unknown" && !view.ready) {
+    const chip = actionButton(choices.home.UNKNOWN, "chip", () => change("home", "UNKNOWN"));
+    chip.dataset.write = "";
+    container.append(node("span", "step-title", "Оформить проверку по учебному адресу"), chip);
+    return;
+  } else {
+    const jump = node("a", "jump-summary", session.order ? "Посмотреть заявку ↓" : "Посмотреть условия ↓");
+    jump.href = "#summary-card";
+    container.append(jump);
+    return;
+  }
+  container.append(node("span", "step-title", title));
+  const chips = node("div", "chips");
+  for (const [id, label] of Object.entries(choices[field])) {
+    const chip = actionButton(label, "chip", () => change(field, id));
+    chip.dataset.write = "";
+    chips.append(chip);
+  }
+  container.append(chips);
+}
+
+function fieldSelect(key, label, value, placeholderText = "Выберите…") {
+  const field = node("div", "field");
+  const caption = node("label", "", label);
+  caption.htmlFor = "pick-" + key;
+  const select = node("select");
+  select.id = caption.htmlFor;
+  select.dataset.write = "";
+  const placeholder = new Option(placeholderText, "");
+  placeholder.disabled = true;
+  select.add(placeholder);
+  for (const [code, text] of Object.entries(choices[key])) select.add(new Option(text, code));
+  select.value = value || "";
+  select.addEventListener("change", async () => {
+    if (!await change(key, select.value)) select.value = session.view[key] || "";
+  });
+  field.append(caption, select);
+  return field;
+}
+
+function section(title) {
+  const container = node("section", "summary-section");
+  if (title) container.append(node("h3", "", title));
+  return container;
+}
+
+function row(list, label, value) {
+  if (value == null || value === "") return;
+  const pair = node("div", "cost-row");
+  pair.append(node("dt", "", label), node("dd", "", value));
+  list.append(pair);
+}
+
+function choice(title, caption, selected, fn, enabled = true) {
+  const el = actionButton("", "choice", fn);
+  el.dataset.write = "";
+  el.dataset.unavailable = String(!enabled);
+  el.disabled = !enabled;
+  el.setAttribute("aria-pressed", String(selected));
+  el.append(node("strong", "", title));
+  if (caption) el.append(node("small", "", caption));
+  return el;
+}
+
+function day(date) {
+  const match = /^(\d{4})-(\d{2})-(\d{2})/.exec(String(date || ""));
+  return match ? match[3] + "." + match[2] + "." + match[1] : "";
+}
+
+function offerSection(view) {
+  const container = section("Доступные тарифы");
+  for (const offer of view.offers) {
+    const caption = "До " + amount.format(offer.speed_mbps) + " Мбит/с · " +
+      money(offer.recurring_rub) + (offer.promo_days ? " в пересчёте за " : " за ") + offer.period_days + " дней";
+    const option = choice(offer.name, caption, view.offer === offer.id, () => change("offer", offer.id));
+    option.title = offer.reason || "";
+    container.append(option);
+    if (offer.id === view.offer && offer.reason) container.append(node("p", "offer-reason", offer.reason));
+  }
+  return container;
+}
+
+function gearSection(view) {
+  const container = section("Скорость с вашим роутером");
+  if (!view.router) {
+    container.append(node("p", "helper", "Укажите модель роутера, чтобы увидеть ограничение порта."));
+    return container;
+  }
+  const alternatives = view.comparison.filter((item) => item.selectable || item.equipment === "keep");
+  for (const item of alternatives) {
+    let caption = "Скорость порта пока неизвестна";
+    if (isAmount(item.limit_mbps)) {
+      caption = "До " + amount.format(item.limit_mbps) + " Мбит/с по кабелю";
+      if (isAmount(item.download_minutes)) caption += " · 50 ГБ от " + amount.format(item.download_minutes) + " мин";
+    }
+    const label = item.label + (item.equipment === "add" ? " · " + money(item.equipment_rub) : "");
+    const option = choice(label, caption, view.equipment === item.equipment,
+      () => change("equipment", item.equipment), item.selectable !== false);
+    if (item.limit_mbps > 0 && item.plan_mbps > 0) {
+      const gauge = node("meter", "throughput");
+      gauge.min = 0;
+      gauge.max = item.plan_mbps;
+      gauge.value = item.limit_mbps;
+      gauge.setAttribute("aria-label", "Доступная проводная скорость относительно тарифа");
+      option.append(gauge);
+    }
+    container.append(option);
+  }
+  if (view.comparison_note && alternatives.some((item) => isAmount(item.download_minutes))) {
+    container.append(disclosure("Как рассчитано время", view.comparison_note, "timing"));
+  }
+  return container;
+}
+
+function disclosure(label, text, key) {
+  const details = node("details", "sources");
+  details.dataset.disclosure = key;
+  details.append(node("summary", "", label), node("p", "helper", text));
+  return details;
+}
+
+function fold(label, body, key) {
+  const details = node("details", "fold");
+  details.dataset.disclosure = key;
+  details.append(node("summary", "", label), body);
+  return details;
+}
+
+function quoteSection(quote) {
+  const container = section("Первый платёж");
+  const total = node("p", "price", money(quote.upfront_rub));
+  total.append(node("small", "", "  всего на старте"));
+  const list = node("dl", "costs");
+  if (quote.promo_days) {
+    row(list, "На баланс за " + quote.promo_days + " дней", money(quote.activation_rub));
+  } else {
+    row(list, "Первый платёж за " + quote.period_days + " дней", money(quote.recurring_rub));
+  }
+  row(list, "Подключение", money(quote.connection_rub));
+  row(list, "Оборудование", money(quote.equipment_rub));
+  container.append(total);
+  const costs = fold("Из чего складывается сумма", list, "costs");
+  container.append(costs);
+  if (quote.promo_end || quote.after_promo || quote.terms) {
+    const text = [quote.promo_end && "Подключение по акции до " + day(quote.promo_end) + ".", quote.terms, quote.after_promo].filter(Boolean).join(" ");
+    container.append(disclosure("Все условия оплаты", text, "terms"));
+  }
+  return container;
+}
+
+function sourceLink(source) {
+  if (!source || typeof source.url !== "string") return null;
+  let url;
+  try { url = new URL(source.url); } catch { return null; }
+  if (url.protocol !== "https:") return null;
+  const link = node("a", "", source.title || url.hostname);
+  link.href = url.href;
+  link.target = "_blank";
+  link.rel = "noopener noreferrer";
+  return link;
+}
+
+function evidenceSection(items) {
+  const details = node("details", "sources");
+  details.dataset.disclosure = "sources";
+  details.append(node("summary", "", "Источники условий (" + items.length + ")"));
+  const links = node("ul");
+  for (const source of items) {
+    const link = sourceLink(source);
+    if (!link) continue;
+    const li = node("li");
+    li.append(link);
+    if (day(source.checked_at)) li.append(node("span", "source-date", "Сверено " + day(source.checked_at)));
+    links.append(li);
+  }
+  details.append(links);
+  return details;
+}
+
+function displayReceipt(order) {
+  const block = node("div", "receipt");
+  block.append(node("strong", "", "Принято в учебную очередь"), node("p", "", "Номер обращения " + order.id));
+  const link = node("a", "", "Открыть у оператора →");
+  link.href = "/status";
+  link.textContent = "Посмотреть статус обращения →";
+  if (embedded) link.target = "_top";
+  block.append(link);
+  return block;
+}
+
+function planComparison(result) {
+  const inner = section("");
+  const table = node("table", "compare-plans");
+  const caption = node("caption", "", "Со своим роутером · " + (result.router_label || "модель уточняется"));
+  table.append(caption);
+  const head = table.createTHead().insertRow();
+  for (const name of ["Показатель", ...result.rows.map(item => item.name)]) head.append(node("th", "", name));
+  const body = table.createTBody();
+  for (const [title, key, format] of [
+    ["За 30 дней¹", "recurring_rub", money], ["Первый платёж", "first_payment_rub", money],
+    ["Предел по кабелю", "limit_mbps", n => amount.format(n) + " Мбит/с"],
+    ["50 ГБ, минимум", "download_minutes", n => amount.format(n) + " мин"],
+  ]) {
+    const tr = body.insertRow();
+    tr.append(node("th", "", title));
+    for (const item of result.rows) tr.append(node("td", "", isAmount(item[key]) ? format(item[key]) : "Уточним"));
+  }
+  inner.append(table, node("p", "helper", "¹ Для акции указана цена в пересчёте на 30 дней."));
+  if (result.note) inner.append(node("p", "helper", result.note));
+  return fold("Сравнить два тарифа на моём роутере", inner, "plan-comparison");
+}
+
+function compareHomes(view) {
+  const body = node("div", "home-comparison");
+  const select = node("select");
+  select.setAttribute("aria-label", "Другой адрес для сравнения");
+  for (const [id, label] of Object.entries(choices.home)) if (id !== view.home) select.add(new Option(label, id));
+  const output = node("div");
+  output.setAttribute("aria-live", "polite");
+  const compare = actionButton("Сравнить адреса", "chip", async () => {
+    compare.disabled = true;
+    const id = select.value;
+    try {
+      const packet = await request("/api/compare-home?home=" + encodeURIComponent(id));
+      output.replaceChildren();
+      for (const item of [packet.current, packet.alternative]) {
+        const card = node("div", "preview-home");
+        card.append(node("strong", "", item.address), node("p", "", item.selected || item.offers.join(" / ") ||
+          (item.coverage === "business" ? "Подключение для бизнеса" : "Нужна проверка покрытия")));
+        if (isAmount(item.first)) card.append(node("p", "", "На старте " + money(item.first) + " · " +
+          money(item.per_30_days) + (item.promo_days ? " в пересчёте за 30 дней" : " за 30 дней")));
+        if (isAmount(item.limit)) card.append(node("p", "", "До " + item.limit + " Мбит/с на выбранном оборудовании"));
+        output.append(card);
+      }
+      const apply = actionButton("Выбрать " + packet.alternative.address, "chip", () => {
+        if (session.revision !== packet.revision) {notice("Условия изменились. Повторите сравнение."); return;}
+        change("home", id);
+      });
+      output.append(apply);
+    } catch (e) { output.textContent = e.message; }
+    finally { compare.disabled = false; }
+  });
+  select.onchange = () => output.replaceChildren();
+  body.append(select, compare, output);
+  return fold("Сравнить с другим домом", body, "homes");
+}
+
+function contactSection(view) {
+  const body = node("div", "handoff-details");
+  const label = node("label", "", "Тема обращения");
+  const select = node("select");
+  select.setAttribute("aria-label", "Тема обращения");
+  for (const [id, text] of Object.entries(handoffReasons)) select.add(new Option(text, id));
+  select.value = view.coverage === "unknown" ? "coverage" : view.eligibility_note ? "account" : "tariff";
+  label.append(select);
+  const details = [view.home_label, view.household || view.usage_label, view.router_label, view.quote?.offer_label];
+  const matched = details.filter(Boolean).join(" · ");
+  const submit = actionButton("Передать сводку оператору", "chip", () => mutate("/api/handoff", { reason: select.value }));
+  submit.dataset.write = "";
+  const statusLink = node("a", "case-link", "Мои обращения и статус");
+  statusLink.href = "/status";
+  if (embedded) statusLink.target = "_top";
+  body.append(label, node("p", "helper", matched || "Специалист получит тему обращения и учебный контакт."),
+    submit, statusLink);
+  return fold("Помощь оператора", body, "handoff");
+}
+
+function drawSummary(view) {
+  const container = byId("summary-content");
+  const opened = new Set([...container.querySelectorAll("details[open]")].map((el) => el.dataset.disclosure));
+  const focused = container.contains(document.activeElement) ? document.activeElement.id : "";
+  const fields = node("div", "fields");
+  const needsDemoAddress = view.coverage === "unknown" && !view.ready && !view.quote?.address_ref;
+  fields.append(needsDemoAddress ? fieldSelect("home", "Адрес", null, "Адрес вне справочника") :
+    fieldSelect("home", "Адрес", view.home));
+  if (view.coverage === "connected" || view.coverage === "pending") {
+    fields.append(fieldSelect("usage", "Для чего", view.usage), fieldSelect("router", "Роутер", view.router));
+  }
+  container.replaceChildren();
+  if (view.ready && view.quote?.kind === "connection") {
+    container.append(node("p", "home-caption", view.home_label),
+      fold("Изменить адрес, сценарий или роутер", fields, "fields"));
+  } else container.append(fields);
+  if (view.quote?.household) container.append(node("p", "status-line", view.quote.household));
+  const coverageText = {
+    connected: "Дом есть в учебном покрытии", business: "В учебном доме доступно только подключение для бизнеса",
+    unknown: "Покрытие дома пока неизвестно",
+  }[view.coverage];
+  if (coverageText && !view.ready) container.append(node("p", "status-line", coverageText));
+  if (view.eligibility_note) {
+    const eligibility = section("Условия акции для этой квартиры");
+    eligibility.append(node("p", "helper", view.eligibility_note));
+    container.append(eligibility);
+  }
+  if (session.pending_clarification) container.append(node("p", "changes", session.pending_clarification === "home" ?
+    "Уточните корпус, чтобы подтвердить новые условия." : "Уточните модель роутера, чтобы подтвердить новые условия."));
+  if (view.coverage === "pending") {
+    const intro = section("Подбор начнётся с адреса");
+    intro.append(node("p", "helper", "Выберите учебный дом. От корпуса зависят доступные тарифы и условия подключения."));
+    container.append(intro);
+  }
+  if (view.coverage === "business" || view.coverage === "unknown") {
+    const info = section(view.coverage === "business" ? "Подключение для бизнеса" : "Проверка возможности подключения");
+    info.append(node("p", "helper", view.coverage_reason));
+    container.append(info);
+  }
+  if (view.quote?.kind === "connection") container.append(quoteSection(view.quote));
+  const changes = session.change_summary || [];
+  if (Array.isArray(changes) && changes.length) {
+    const changed = node("div", "changes");
+    changed.append(node("strong", "", "Что изменилось"));
+    const items = node("ul");
+    for (const text of changes) items.append(node("li", "", text));
+    changed.append(items);
+    container.append(changed);
+  }
+  if (view.offers?.length) {
+    const offers = offerSection(view);
+    if (view.ready && view.offer) {
+      offers.querySelector("h3").remove();
+      container.append(fold("Тариф · " + view.quote.offer_label, offers, "offers"));
+    } else container.append(offers);
+  }
+  if (view.comparison?.length) container.append(gearSection(view));
+  if (view.plan_comparison?.rows?.length === 2) container.append(planComparison(view.plan_comparison));
+  if (view.home) container.append(compareHomes(view));
+  if (view.evidence?.length) container.append(evidenceSection(view.evidence));
+  if (session.order) container.append(displayReceipt(session.order));
+  else if (view.ready) {
+    const label = view.order_kind === "coverage" ? "Отправить запрос на проверку" : "Подтвердить и отправить заявку";
+    const send = actionButton(label, "primary", () => mutate("/api/confirm", {}));
+    send.id = "confirm-order";
+    send.dataset.write = "";
+    container.append(send);
+    const form = node("a", "case-link form-link", "Посмотреть заполненную форму на сайте →");
+    form.href = "/site/order/";
+    if (embedded) form.target = "_top";
+    container.append(form);
+  }
+  container.append(contactSection(view));
+  for (const detail of container.querySelectorAll("details")) detail.open = opened.has(detail.dataset.disclosure);
+  if (focused && byId(focused)) byId(focused).focus({ preventScroll: true });
+}
+
+function accept(data) {
+  session = data;
+  byId("mode").textContent = "На связи";
+  drawMessages(data.messages || []);
+  drawStep(data.view);
+  drawSummary(data.view);
+  if (data.messages?.length > 1) {
+    const explanation = document.createElement("div");
+    const engine = {
+      local: "Последнюю свободную реплику разбирала локальная языковая модель.",
+      ollama: "Последнюю свободную реплику разбирала локальная модель Ollama.",
+    }[data.mode] || (String(data.mode).includes(":") ? "Последнюю реплику разобрали правила в резервном режиме." :
+      "В этом подборе использованы кнопки или локальные правила разбора текста.");
+    explanation.append(node("p", "helper", engine), node("p", "helper",
+      "Покрытие взято из учебной базы домов. Цены и пределы портов взяты из справочника с источниками. Сервер пересчитывает сумму и передаёт её оператору после подтверждения."));
+    byId("summary-content").append(fold("Как получен ответ", explanation, "trace"));
+  }
+}
+
+function operatorCard(order) {
+  const quote = order.quote || {};
+  const card = node("article", "order-card");
+  const title = order.kind === "coverage" ? "Проверка покрытия" :
+    order.kind === "consultation" ? quote.reason || "Консультация" : "Заявка на подключение";
+  card.append(node("h2", "", title), node("p", "case-state", order.status_label || "Принято"));
+  card.append(node("p", "order-meta", "Обращение " + order.id));
+  const list = node("dl", "costs");
+  row(list, "Адрес", quote.home_label);
+  row(list, "Сценарий", quote.usage_label);
+  row(list, "Условия дома", quote.household);
+  row(list, "Учебный контакт", quote.contact_ref);
+  row(list, "Тариф", quote.offer_label);
+  if (isAmount(quote.recurring_rub)) row(list,
+    (quote.promo_days ? "В пересчёте за " : "За ") + quote.period_days + " дней", money(quote.recurring_rub));
+  row(list, "Роутер клиента", quote.router_label);
+  row(list, "Оборудование", quote.equipment_label);
+  if (isAmount(quote.limit_mbps)) row(list, "Предел по кабелю", amount.format(quote.limit_mbps) + " Мбит/с");
+  if (isAmount(quote.upfront_rub)) row(list, "При подключении", money(quote.upfront_rub));
+  card.append(list);
+  if (quote.coverage_note && order.kind === "coverage") card.append(node("p", "helper", quote.coverage_note));
+  if (quote.evidence?.length) card.append(evidenceSection(quote.evidence));
+  if (!customerStatus && order.status !== "closed") {
+    const working = order.status === "working";
+    let outcome;
+    if (working && order.kind === "connection") {
+      const label = node("label", "review-field", "Итог проверки условий");
+      outcome = node("select");
+      for (const [key, text] of [["","Выберите результат"], ["clean","Приняты без уточнений"], ["clarification","Потребовалось уточнение"], ["declined","Клиент отказался"]]) outcome.add(new Option(text, key));
+      label.append(outcome);
+      card.append(label);
+    }
+    const advance = actionButton(working ? "Завершить обращение" : "Взять в работу", "chip", async () => {
+      if (outcome && !outcome.value) { outcome.focus(); return; }
+      advance.disabled = true;
+      try {
+        const body = { id: order.id, status: working ? "closed" : "working" };
+        if (outcome) body.outcome = outcome.value;
+        await request("/api/status", body);
+        await drawOrders();
+      } catch {
+        notice("Не удалось изменить статус. Обновите очередь и попробуйте снова.");
+        advance.disabled = false;
+      }
+    });
+    card.append(advance);
+  }
+  return card;
+}
+
+async function drawOrders() {
+  const refresh = byId("refresh-orders");
+  refresh.disabled = true;
+  notice();
+  try {
+    const [orderResult, metricsResult, reviews] = await Promise.allSettled([request("/api/tickets"), customerStatus ? null : request("/api/metrics"), customerStatus ? null : request("/api/review-metrics")]);
+    if (!customerStatus && metricsResult.status === "fulfilled") drawMetrics(metricsResult.value);
+    else byId("metrics").hidden = true;
+    if (!customerStatus && reviews.status === "fulfilled" && reviews.value) {
+      const r = reviews.value;
+      byId("metrics-note").append(document.createTextNode(r.reviewed ? " Оператор принял условия без уточнений в " + r.clean + " из " + r.reviewed + " оценённых заявок." : " Для оценки полноты заявки оператор отмечает итог при её закрытии."));
+    }
+    if (orderResult.status === "rejected") throw orderResult.reason;
+    const { tickets: orders } = orderResult.value;
+    const list = byId("orders-list");
+    list.replaceChildren();
+    if (orders.length) {
+      for (const order of orders) list.append(operatorCard(order));
+    } else {
+      const empty = node("div", "order-card empty-order");
+      const link = node("a", "", "Перейти к подбору →");
+      link.href = "/";
+      empty.append(node("h2", "", "Очередь пуста"), node("p", "helper", "Здесь появятся обращения, отправленные после подтверждения условий."), link);
+      list.append(empty);
+    }
+  } catch {
+    notice("Не удалось загрузить очередь. Нажмите «Обновить», чтобы повторить.");
+  } finally {
+    refresh.disabled = false;
+  }
+}
+
+function drawMetrics(metrics) {
+  const labels = {
+    started: "Начали подбор", quoted: "Получили расчёт", ready: "Готовы к отправке",
+    connections: "Заявки на подключение", coverage_requests: "Запросы покрытия", corrected: "Уточнили данные",
+  };
+  const list = byId("metrics-values");
+  list.replaceChildren();
+  for (const [key, label] of Object.entries(labels)) {
+    const cell = node("div", "metric");
+    cell.append(node("dt", "", label), node("dd", "", isAmount(metrics[key]) ? amount.format(metrics[key]) : "—"));
+    list.append(cell);
+  }
+  let note = "Учебные сессии.";
+  if (metrics.started > 0 && isAmount(metrics.connections) && metrics.connections <= metrics.started) {
+    note += " До заявки на подключение дошли " + metrics.connections + " из " + metrics.started +
+      " (" + amount.format(100 * metrics.connections / metrics.started) + " %).";
+  }
+  byId("metrics-note").textContent = note;
+  byId("metrics").hidden = false;
+}
+
+async function start() {
+  const isOperator = location.pathname.replace(/\/$/, "") === "/operator";
+  byId(isOperator || customerStatus ? "operator" : "customer").hidden = false;
+  byId(isOperator ? "nav-orders" : customerStatus ? "nav-status" : "nav-chat").setAttribute("aria-current", "page");
+  if (isOperator || customerStatus) {
+    if (customerStatus) {
+      byId("inbox-heading").textContent = "Мои обращения";
+      byId("inbox-caption").textContent = "Номер, статус и согласованные условия по каждому обращению.";
+    }
+    document.title = byId("inbox-heading").textContent + " · Скай";
+    byId("refresh-orders").addEventListener("click", drawOrders);
+    await drawOrders();
+    return;
+  }
+  const input = byId("message-input");
+  if (embedded) {
+    document.body.classList.add("embedded");
+    const tabs = node("nav", "embed-tabs");
+    tabs.setAttribute("aria-label", "Разделы помощника");
+    const setTab = summary => {
+      document.body.classList.toggle("view-summary", summary);
+      dialogue.setAttribute("aria-pressed", String(!summary));
+      calculation.setAttribute("aria-pressed", String(summary));
+    };
+    const dialogue = actionButton("Диалог", "", () => setTab(false));
+    const calculation = actionButton("Мой подбор", "", () => setTab(true));
+    window.addEventListener("sky:show-summary", () => setTab(true));
+    tabs.append(dialogue, calculation);
+    document.querySelector("#customer .workspace").before(tabs);
+    setTab(false);
+    byId("step-panel").addEventListener("click", event => {
+      if (event.target.closest('a[href="#summary-card"]')) { event.preventDefault(); setTab(true); }
+    });
+  }
+  const offer = tariffNames[params.get("offer")];
+  const product = params.get("product") === "CUDY_WR3000" ? "Cudy WR3000" : "";
+  if (embedded && (product || offer)) {
+    const box = byId("product-context");
+    box.hidden = false;
+    box.append(node("span", "step-title", "Вы смотрите · " + (product || offer)));
+    const question = product ? "Сколько стоит заменить мой роутер на Cudy WR3000?" : "Какой первый платёж у тарифа " + offer + "?";
+    const ask = actionButton(product ? "Сколько стоит замена?" : "Узнать условия тарифа", "chip",
+      () => mutate("/api/message", { text: question }));
+    ask.dataset.write = "";
+    box.append(ask);
+  }
+  const form = byId("chat-form");
+  function fitInput() {
+    input.style.height = "auto";
+    input.style.height = Math.min(118, input.scrollHeight) + "px";
+    byId("send").disabled = busy || !session || !input.value.trim();
+  }
+  input.addEventListener("input", fitInput);
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
+      event.preventDefault();
+      form.requestSubmit();
+    }
+  });
+  form.addEventListener("submit", async (event) => {
+    event.preventDefault();
+    const original = input.value;
+    const text = original.trim();
+    if (!text) return;
+    if (await mutate("/api/message", { text }) && input.value === original) {
+      input.value = "";
+      fitInput();
+    }
+  });
+  byId("reset").addEventListener("click", async () => {
+    if (!await mutate("/api/reset", {})) return;
+    input.value = "";
+    fitInput();
+    byId("photo-details").open = false;
+    window.dispatchEvent(new Event("sky-reset-photo"));
+  });
+  setBusy(true);
+  try {
+    accept(await request("/api/session"));
+  } catch {
+    byId("mode").textContent = "Нет связи";
+    notice("Не удалось подключиться к консультанту. Проверьте, что стенд запущен, и обновите страницу.");
+  } finally {
+    setBusy(false);
+  }
+}
+
+start();

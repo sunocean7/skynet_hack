@@ -1,0 +1,33 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 18.1.1, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 width="64px" height="64px" viewBox="21 -22 64 64" enable-background="new 21 -22 64 64" xml:space="preserve">
+<g>
+	<linearGradient id="SVGID_1_" gradientUnits="userSpaceOnUse" x1="36.9973" y1="-17.7174" x2="69.0027" y2="37.7175">
+		<stop  offset="0" style="stop-color:#099BFF"/>
+		<stop  offset="0.1429" style="stop-color:#3E96FF"/>
+		<stop  offset="0.2857" style="stop-color:#7C87F9"/>
+		<stop  offset="0.4286" style="stop-color:#B76DE2"/>
+		<stop  offset="0.5714" style="stop-color:#E249B8"/>
+		<stop  offset="0.7143" style="stop-color:#F72285"/>
+		<stop  offset="0.8571" style="stop-color:#FA0C5D"/>
+		<stop  offset="1" style="stop-color:#F8104D"/>
+	</linearGradient>
+	<circle fill="url(#SVGID_1_)" cx="53" cy="10" r="32"/>
+	<polygon fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round" stroke-miterlimit="10" points="53,-16 31,-3 
+		31,23 53,36 75,23 75,-3 	"/>
+	<g>
+		
+			<line fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="12,7" x1="31" y1="-3" x2="42" y2="3.5"/>
+		
+			<line fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="12,7" x1="75" y1="-3" x2="64" y2="3.5"/>
+		
+			<line fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round" stroke-miterlimit="10" stroke-dasharray="12,7" x1="53" y1="36" x2="53" y2="23"/>
+	</g>
+	<polygon fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linejoin="round" stroke-miterlimit="10" points="53,-16 31,23 
+		75,23 	"/>
+	
+		<polyline fill="none" stroke="#FFFFFF" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round" stroke-miterlimit="10" points="
+		45.7,16.5 45.7,5.7 53,10 60.5,5.6 60.5,16.5 	"/>
+</g>
+</svg>

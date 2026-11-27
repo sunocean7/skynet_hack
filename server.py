@@ -1,0 +1,602 @@
+"""Local SkyNet demo. Start with python server.py, then open the printed URL."""
+
+import argparse
+import copy
+import json
+import mimetypes
+import re
+import secrets
+import sqlite3
+import threading
+import time
+from contextlib import closing
+from datetime import datetime, timezone
+from http import HTTPStatus
+from http.cookies import SimpleCookie
+from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
+from pathlib import Path
+from urllib.parse import urlsplit, unquote, parse_qs
+
+import domain
+import knowledge
+import language
+import casework
+import grounding
+from site_routes import snapshot_path
+
+
+ROOT = Path(__file__).resolve().parent
+HELLO = "Привет! Я Скай. Помогу подобрать домашний интернет и проверить, какую скорость поддержит ваш роутер. С какого учебного адреса начнём?"
+FIELDS = {"home", "router", "usage", "equipment", "offer"}
+
+
+def cash(value):
+    return f"{value:,}".replace(",", " ") + " ₽"
+
+
+QUESTION = re.compile(r"^(?:(?:а|и|тогда|пожалуйста)\s+)*(?:сколько|каки[емх]|како[йев]|какая|какую|что |чем |как |когда |почему |подскаж|расскаж|сравн|правда ли|вхо\w+ ли|можно ли|если )", re.I)
+
+
+def assertion_part(text):
+    """Return None for a regular statement, or only the asserted prefix of a question."""
+    clauses = re.split(r"(?<=[.!?])\s+|[,;]\s*(?=(?:а |и )?(?:каки|како|сколько|почему|потянет ли|можно ли|что |как ))", text.strip(), flags=re.I)
+    if not any("?" in sentence or QUESTION.match(sentence) for sentence in clauses):
+        return None
+    asserted = []
+    for sentence in clauses:
+        if "?" in sentence or QUESTION.match(sentence):
+            continue
+        asserted.append(sentence)
+    return " ".join(asserted)
+
+
+def update_eligibility(context, state, text):
+    if not text or "если" in text or "?" in text:
+        return
+    if re.search(r"\b(?:я (?:уже (?:ваш |действующий )?|действующий (?:ваш )?|ваш )(?:абонент|клиент)|мы уже (?:ваши |действующие )?(?:абоненты|клиенты))\b", text):
+        context["existing_customer"] = True
+    elif re.search(r"\b(?:я новый (?:абонент|клиент)|мы новые (?:абоненты|клиенты))\b", text):
+        context.pop("existing_customer", None)
+    home = state.get("home") or "unspecified"
+    used = set(context.get("previously_connected", []))
+    if home != "unspecified" and "unspecified" in used:
+        used.remove("unspecified")
+        used.add(home)
+    if re.search(r"\bквартир\w* (?:раньше |уже )?(?:была |был )?подключена\b", text):
+        used.add(home)
+    elif re.search(r"\bквартир\w* (?:раньше |еще )?не (?:была подключена|подключал\w*)\b", text):
+        used.discard(home)
+    if used:
+        context["previously_connected"] = sorted(used)
+    else:
+        context.pop("previously_connected", None)
+
+
+def enrich_view(state, context, pending):
+    home_id = state.get("home")
+    allow_promos = not (context.get("existing_customer") or home_id in context.get("previously_connected", []))
+    view = domain.view(state, allow_promos=allow_promos)
+    household = context.get("household", {})
+    parts = []
+    for key, label in [("people", "Человек дома"), ("simultaneous_calls", "Одновременных звонков")]:
+        if type(household.get(key)) is int:
+            parts.append(f"{label} — {household[key]}")
+    if household.get("downloads"):
+        parts.append("большие загрузки")
+    household_label = " · ".join(parts)
+    view["household"] = household_label
+    if view.get("quote") and household_label:
+        view["quote"]["household"] = household_label
+    if view.get("quote"):
+        view["quote"]["contact_ref"] = casework.GUEST["contact_ref"]
+    if view["coverage"] == "unknown":
+        if context.get("address_ref") and (context.get("address_label") or context["address_ref"] == "DEMO-099"):
+            view["home_label"] = view["quote"]["home_label"] = context.get("address_label", "Учебная, 99")
+            view["quote"]["address_ref"] = context["address_ref"]
+        else:
+            view["ready"] = False
+    if not allow_promos and any(domain.OFFERS[code]["promo_days"] for code in domain.HOMES.get(home_id, {}).get("offers", [])):
+        view["eligibility_note"] = ("Для указанного случая доступны обычные условия. Адресные акции исключены." if view["offers"] else
+                                    "У акций этого учебного дома есть условие первого подключения. Обычный тариф по этому адресу должен подтвердить оператор.")
+    if pending:
+        view["ready"] = False
+    return view
+
+
+def action_text(changes, view):
+    labels = {"home": view.get("home_label"), "router": view.get("router_label"),
+              "usage": view.get("usage_label"), "offer": domain.OFFERS.get(changes.get("offer"), {}).get("name"),
+              "equipment": {"keep": "Оставить свой роутер", "add": "Купить новый роутер"}.get(changes.get("equipment"))}
+    return ". ".join(str(labels[key]) for key in changes if labels.get(key))
+
+
+def summarize_change(before, after):
+    items = []
+    for key, label in [("home_label", "Адрес"), ("router_label", "Роутер"), ("usage_label", "Сценарий")]:
+        if before.get(key) and before.get(key) != after.get(key):
+            items.append(f"{label} · {before[key]} → {after.get(key) or 'уточняется'}")
+    old, new = before.get("quote"), after.get("quote")
+    if old and new:
+        if old.get("offer_id") != new.get("offer_id"):
+            items.append(f"Тариф · {old.get('offer_label')} → {new.get('offer_label')}")
+        for key, label in [("equipment_rub", "Оборудование"), ("activation_rub", "Активация"), ("recurring_rub", "За 30 дней")]:
+            a, b = old.get(key), new.get(key)
+            if isinstance(a, int) and isinstance(b, int) and a != b:
+                items.append(f"{label} · {cash(a)} → {cash(b)}")
+    elif old and not new:
+        items.append("Предыдущий расчёт снят. Для этого адреса требуется новая проверка.")
+    return items
+
+
+def reply(parsed, view):
+    intent, topic, clarify = (parsed.get(key) for key in ("intent", "topic", "clarify"))
+    quote = view.get("quote") or {}
+    if intent == "hold":
+        return "Хорошо, приостановил оформление. Ваши уточнения остались в расчёте. Чтобы передать его оператору, потребуется ваше подтверждение."
+    if intent == "offtopic":
+        return "Я помогаю с домашним интернетом SkyNet. Могу проверить учебный адрес, сравнить тарифы или прочитать модель роутера."
+    if clarify == "home":
+        return "Уточните корпус. В демонстрационном справочнике у дома 10 на Учебной есть корпуса 1 и 2, а доступные условия у них разные."
+    if clarify == "router" or (topic == "router" and view.get("router") in (None, "UNKNOWN")):
+        return "Посмотрите снизу на наклейку и найдите слово Model или «Модель». Можно выбрать фото в разделе «Прочитать наклейку». Достаточно названия модели, пароль Wi-Fi не нужен."
+    if view.get("eligibility_note") and not view.get("offers"):
+        return view["eligibility_note"]
+    if intent == "submit":
+        if view.get("ready"):
+            return "Проверьте итог на карточке и нажмите кнопку подтверждения. Тогда оператор получит одну демо-заявку с указанными условиями."
+        return "Для оформления нужно уточнить данные в карточке. Начнём с учебного адреса, затем проверим тариф и оборудование."
+    if topic == "discount":
+        return "Доступность скидки зависит от условий конкретной акции. Для спорного сочетания скидок предложу проверку у оператора. Подтверждённые условия тарифа указаны в источниках на карточке."
+    coverage = view.get("coverage")
+    if coverage == "unknown":
+        if not view.get("ready"):
+            return "Этого адреса нет в учебной базе. Для демонстрации передачи адреса выберите «Учебная, 99» в списке. Оператор получит этот учебный адрес и идентификатор проверки."
+        return "Для этого дома в учебном справочнике нет подтверждения. Могу передать оператору запрос на проверку покрытия. Посмотрите карточку и подтвердите отправку, если это подходит."
+    if coverage == "business":
+        return "В справочнике этот адрес относится к деловому объекту. Домашние тарифы здесь недоступны для расчёта. Посмотрите предложенный следующий шаг в карточке."
+    if coverage == "pending":
+        return "Для проверки нужен учебный адрес. Выберите Учебную, дом 10, корпус 1 или 2. Доступность определяет конкретный дом."
+    if topic in ("comparison", "router"):
+        choices = [c for c in view.get("comparison", []) if c.get("limit_mbps")]
+        if choices:
+            variants = " · ".join(f"{c['label']}: до {c['limit_mbps']} Мбит/с" for c in choices)
+            return f"{variants}. Это верхняя граница по тарифу и портам. На скорость по Wi-Fi влияют также расстояние до роутера и устройство."
+    if topic in ("budget", "price") and quote:
+        return (f"{quote.get('offer_label')}: {cash(quote['recurring_rub'])} за {quote.get('period_days', 30)} дней в пересчёте. "
+                f"Сумму для активации и разовые расходы показываю отдельно в карточке.")
+    if not view.get("usage"):
+        return "Дом нашёл. Чем вы чаще пользуетесь дома — видеозвонками, фильмами или скачиваете большие игры? Это поможет сравнить варианты."
+    if view.get("router") in (None, "UNKNOWN"):
+        return "Учёл ваш сценарий. Как называется домашний роутер? Модель обычно написана на наклейке снизу. Можно прислать её в поле для локального распознавания."
+    if quote:
+        return f"Пересчитал условия. В карточке сейчас «{quote['offer_label']}», {quote.get('equipment_label') or 'выбранное оборудование'}. Можно изменить любой выбор и сравнить результат."
+    return "Выберите подходящий вариант в расчёте. Если измените адрес или роутер, я проверю условия снова."
+
+
+class Problem(Exception):
+    def __init__(self, status, message):
+        self.status, self.message = status, message
+        super().__init__(message)
+
+
+class Desk:
+    def __init__(self, path):
+        self.path = Path(path)
+        self.path.parent.mkdir(parents=True, exist_ok=True)
+        self.lock = threading.RLock()
+        self.chats = {}
+        with closing(self.connect()) as db:
+            db.executescript("""
+                PRAGMA journal_mode=WAL;
+                CREATE TABLE IF NOT EXISTS sessions (
+                    sid TEXT PRIMARY KEY, rev INTEGER NOT NULL, state TEXT NOT NULL,
+                    pending TEXT NOT NULL DEFAULT '[]', journey INTEGER NOT NULL DEFAULT 0, context TEXT NOT NULL DEFAULT '{}');
+                CREATE TABLE IF NOT EXISTS orders (
+                    id TEXT PRIMARY KEY, sid TEXT NOT NULL, rev INTEGER NOT NULL,
+                    kind TEXT NOT NULL, snapshot TEXT NOT NULL, created_at TEXT NOT NULL,
+                    UNIQUE(sid, rev));
+                CREATE TABLE IF NOT EXISTS journeys (
+                    sid TEXT NOT NULL, journey INTEGER NOT NULL, quoted INTEGER NOT NULL DEFAULT 0,
+                    ready INTEGER NOT NULL DEFAULT 0, connections INTEGER NOT NULL DEFAULT 0,
+                    coverage_requests INTEGER NOT NULL DEFAULT 0, corrected INTEGER NOT NULL DEFAULT 0,
+                    PRIMARY KEY(sid,journey));
+            """)
+            cols = {row["name"] for row in db.execute("PRAGMA table_info(sessions)")}
+            if "pending" not in cols:
+                db.execute("ALTER TABLE sessions ADD COLUMN pending TEXT NOT NULL DEFAULT '[]'")
+            if "journey" not in cols:
+                db.execute("ALTER TABLE sessions ADD COLUMN journey INTEGER NOT NULL DEFAULT 0")
+            if "context" not in cols:
+                db.execute("ALTER TABLE sessions ADD COLUMN context TEXT NOT NULL DEFAULT '{}'")
+            casework.install(db)
+            db.commit()
+
+    def connect(self):
+        db = sqlite3.connect(self.path, timeout=8)
+        db.row_factory = sqlite3.Row
+        return db
+
+    def session_key(self, existing):
+        with self.lock, closing(self.connect()) as db:
+            if existing and len(existing) == 43 and db.execute("SELECT 1 FROM sessions WHERE sid=?", (existing,)).fetchone():
+                return existing
+            sid = secrets.token_urlsafe(32)
+            db.execute("INSERT INTO sessions(sid,rev,state) VALUES(?,?,?)", (sid, 0, json.dumps(domain.initial_state())))
+            db.commit()
+            return sid
+
+    def chat(self, sid):
+        now = time.monotonic()
+        if len(self.chats) > 250:
+            for stale in sorted(self.chats, key=lambda k: self.chats[k]["seen"])[:50]:
+                self.chats.pop(stale, None)
+        chat = self.chats.setdefault(sid, {"messages": [{"role": "assistant", "text": HELLO}],
+                                           "mode": "rules", "changes": [], "seen": now})
+        chat["seen"] = now
+        return chat
+
+    @staticmethod
+    def append(chat, role, text, sources=None, trace=None, handoff_reason=None):
+        message = {"role": role, "text": text}
+        if sources:
+            message["sources"] = sources
+        if trace:
+            message["trace"] = trace
+        if handoff_reason:
+            message["handoff_reason"] = handoff_reason
+        chat["messages"].append(message)
+        del chat["messages"][:-32]
+
+    @staticmethod
+    def order(row):
+        return {"id": row["id"], "revision": row["rev"], "kind": row["kind"],
+                "quote": json.loads(row["snapshot"]), "created_at": row["created_at"]} if row else None
+
+    def read(self, sid):
+        with self.lock, closing(self.connect()) as db:
+            row = db.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone()
+            state = json.loads(row["state"])
+            order = self.order(db.execute("SELECT * FROM orders WHERE sid=? AND rev=?", (sid, row["rev"])).fetchone())
+            chat = self.chat(sid)
+            pending = json.loads(row["pending"])
+            view = enrich_view(state, json.loads(row["context"]), pending)
+            return {"revision": row["rev"], "state": state, "view": view, "pending_clarification": next(iter(pending), None),
+                    "messages": copy.deepcopy(chat["messages"]), "order": order,
+                    "mode": chat["mode"], "change_summary": list(chat["changes"])}
+
+    def orders(self, sid):
+        with closing(self.connect()) as db:
+            rows = db.execute("SELECT * FROM orders WHERE sid=? ORDER BY rowid DESC", (sid,))
+            return {"orders": [self.order(row) for row in rows]}
+
+    def compare_home(self, sid, alternative):
+        if alternative not in domain.HOMES:
+            raise Problem(400, "Выберите учебный дом.")
+        with self.lock, closing(self.connect()) as db:
+            row = db.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone()
+            state, context = json.loads(row["state"]), json.loads(row["context"])
+            if not state.get("home"):
+                raise Problem(422, "Сначала выберите исходный адрес.")
+            def summary(view):
+                quote = view.get("quote") or {}
+                return {"id":view["home"], "address":view["home_label"], "coverage":view["coverage"],
+                        "offers":[item["name"] for item in view["offers"]], "selected":quote.get("offer_label"),
+                        "first":quote.get("upfront_rub"), "per_30_days":quote.get("recurring_rub"),
+                        "promo_days":quote.get("promo_days"), "limit":quote.get("limit_mbps")}
+            current = summary(enrich_view(state, context, json.loads(row["pending"])))
+            next_context = dict(context)
+            if state.get("home") != alternative:
+                next_context.pop("address_label", None)
+                next_context.pop("address_ref", None)
+            if alternative == "UNKNOWN":
+                next_context.update(address_ref="DEMO-099", address_label="Учебная, 99")
+            preview = summary(enrich_view(domain.apply_changes(state, {"home":alternative}), next_context, []))
+            return {"revision":row["rev"], "current":current, "alternative":preview}
+
+    def tickets(self, sid):
+        with closing(self.connect()) as db:
+            return {"tickets": casework.list_tickets(db, sid)}
+
+    def set_status(self, sid, data):
+        ref, status = data.get("id"), data.get("status")
+        outcome = data.get("outcome")
+        if outcome is not None and (not isinstance(outcome, str) or outcome not in casework.OUTCOMES):
+            raise Problem(400, "Выберите результат разбора заявки.")
+        if not isinstance(ref, str) or not isinstance(status, str) or status not in casework.STATUSES:
+            raise Problem(400, "Проверьте номер и статус обращения.")
+        with self.lock, closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            code = casework.change_status(db, sid, ref, status, outcome)
+            if code != 200:
+                raise Problem(code, "Обновите очередь и проверьте текущий статус.")
+        return self.tickets(sid)
+
+    def metrics(self):
+        with closing(self.connect()) as db:
+            row = db.execute("""SELECT count(*) AS started, sum(quoted) AS quoted, sum(ready) AS ready,
+                                sum(connections) AS connections, sum(coverage_requests) AS coverage_requests,
+                                sum(corrected) AS corrected FROM journeys""").fetchone()
+            return {key: value or 0 for key, value in dict(row).items()}
+
+    @staticmethod
+    def check_revision(rev, current):
+        if type(rev) is not int or rev < 0:
+            raise Problem(400, "Передайте номер версии расчёта.")
+        if rev != current:
+            raise Problem(409, "Расчёт изменился. Проверьте свежую версию.")
+
+    def mutate(self, sid, operation, body):
+        current = self.read(sid)
+        rev = current["revision"]
+        if operation != "reset" or "revision" in body:
+            self.check_revision(body.get("revision"), rev)
+        text, parsed, cited, asserted, address_fixture = "", {}, None, None, None
+        if operation == "message":
+            text = body.get("text")
+            if not isinstance(text, str) or not 0 < len(text.strip()) <= 1200:
+                raise Problem(400, "Введите от 1 до 1200 символов.")
+            text = text.strip()
+            parsed = language.interpret(text, current["state"])
+            if re.search(r"\b(?:хочу уйти|хочу отключиться|хочу расторгнуть|перехожу к другому провайдеру)\b", text, re.I):
+                parsed["handoff"] = "account"
+            elif re.search(r"\b(?:позовите|позови|соедините|соедини|хочу (?:поговорить|связаться))\s+(?:меня\s+)?(?:с\s+)?(?:живым\s+)?(?:оператор\w*|специалист\w*)", text, re.I):
+                parsed["handoff"] = "tariff"
+            cited = knowledge.answer_question(text, current["state"], current["view"])
+            asserted = assertion_part(text)
+            if parsed["intent"] not in ("submit", "hold") and (cited or grounding.question_only(text)):
+                cited = grounding.grounded_reply(text, current["state"], current["view"], cited)
+            if asserted is not None and parsed["intent"] != "offtopic":
+                facts = language.interpret_facts(asserted, current["state"]) if asserted else {}
+                changes = dict(facts.get("changes") or {})
+                if (not current["state"].get("home") and parsed.get("changes", {}).get("home") and
+                        re.search(r"подключ|покрыти|адрес", text, re.I) and "если" not in text.casefold()):
+                    changes["home"] = parsed["changes"]["home"]
+                parsed["changes"] = changes
+                parsed["household"] = facts.get("household", {})
+                parsed["clarify"] = facts.get("clarify") or (parsed.get("clarify") if not cited else None)
+                if not changes and parsed.get("intent") == "update":
+                    parsed["intent"] = "ask"
+        elif operation == "action":
+            changes = body.get("changes")
+            if "address_fixture" in body:
+                data = body["address_fixture"]
+                if (not isinstance(data, dict) or set(data) - {"street","number","corpus"} or
+                        not isinstance(changes, dict) or changes.get("home") != "UNKNOWN"):
+                    raise Problem(400, "Нужен адрес учебного справочника.")
+                address_fixture = casework.synthetic_address(data.get("street"), data.get("number"), data.get("corpus"))
+                if not address_fixture:
+                    raise Problem(400, "Проверьте учебную улицу, номер дома и корпус.")
+                known = next((key for key, meta in domain.HOMES.items() if meta["label"] == address_fixture["label"]), None)
+                if known:
+                    changes = {**changes, "home": known}
+                if data.get("street") == "Учебная" and data.get("number") == 10 and data.get("corpus") is None:
+                    raise Problem(422, "У дома 10 несколько корпусов. Укажите корпус.")
+            choices = {**language.FIELDS, "home": domain.HOMES, "offer": domain.OFFERS}
+            if (not isinstance(changes, dict) or not changes or not set(changes) <= FIELDS
+                    or any(not isinstance(value, str) or value not in choices[key] for key, value in changes.items())):
+                raise Problem(400, "Эта комбинация полей и значений недоступна.")
+            parsed = {"changes": changes, "intent": "update", "topic": "general"}
+        with self.lock, closing(self.connect()) as db, db:
+            db.execute("BEGIN IMMEDIATE")
+            row = db.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone()
+            self.check_revision(rev, row["rev"])
+            state = json.loads(row["state"])
+            pending = json.loads(row["pending"])
+            context = json.loads(row["context"])
+            journey = row["journey"]
+            chat = self.chat(sid)
+            if operation == "reset":
+                db.execute("UPDATE sessions SET state=?,rev=rev+1,journey=journey+1,pending='[]',context='{}' WHERE sid=?",
+                           (json.dumps(domain.initial_state()), sid))
+                self.chats.pop(sid, None)
+            elif operation == "confirm":
+                existing = db.execute("SELECT id FROM orders WHERE sid=? AND rev=?", (sid, rev)).fetchone()
+                if not existing:
+                    view = enrich_view(state, context, pending)
+                    if pending or not view.get("ready") or view.get("order_kind") not in ("connection", "coverage"):
+                        raise Problem(422, "Расчёт ещё не готов к отправке.")
+                    quote = view.get("quote")
+                    if not quote:
+                        raise Problem(422, "Нет подтверждённого расчёта.")
+                    receipt = "SK-" + secrets.token_hex(4).upper()
+                    stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
+                    db.execute("INSERT INTO orders VALUES(?,?,?,?,?,?)",
+                               (receipt, sid, rev, view["order_kind"], json.dumps(quote, ensure_ascii=False), stamp))
+                    db.execute("""UPDATE journeys SET connections=max(connections,?),
+                                  coverage_requests=max(coverage_requests,?) WHERE sid=? AND journey=?""",
+                               (int(view["order_kind"] == "connection"), int(view["order_kind"] == "coverage"), sid, journey))
+                    self.append(chat, "assistant", f"Демо-заявка {receipt} принята. Эту версию можно открыть в локальной очереди оператора.")
+            elif operation == "handoff":
+                reason = body.get("reason")
+                if not isinstance(reason, str) or reason not in casework.REASONS:
+                    raise Problem(400, "Выберите тему обращения.")
+                view = enrich_view(state, context, pending)
+                ref, created = casework.handoff(db, sid, rev, view, reason)
+                if created:
+                    self.append(chat, "assistant", f"Обращение {ref} принято. Специалист увидит выбранные условия и тему «{casework.REASONS[reason]}». Статус доступен в разделе «Мои обращения».")
+            elif operation in ("message", "action"):
+                try:
+                    next_state = domain.apply_changes(state.copy(), parsed.get("changes") or {})
+                except (TypeError, ValueError, KeyError):
+                    raise Problem(400, "Проверьте выбранные условия.")
+                changes = parsed.get("changes") or {}
+                updated_pending = [field for field in pending if field not in changes]
+                unresolved = parsed.get("clarify")
+                if unresolved in ("home", "router") and unresolved not in updated_pending:
+                    updated_pending.append(unresolved)
+                next_context = copy.deepcopy(context)
+                factual = (text if asserted is None else asserted).casefold().replace("ё", "е")
+                update_eligibility(next_context, next_state, factual or ("выбор дома" if "home" in changes else ""))
+                if next_context.get("existing_customer") or next_state["home"] in next_context.get("previously_connected", []):
+                    next_state = domain.apply_changes(state, changes, allow_promos=False)
+                if "home" in changes:
+                    next_context.pop("address_ref", None)
+                    next_context.pop("address_label", None)
+                    if changes["home"] == "UNKNOWN":
+                        fixture = (address_fixture or casework.synthetic_address("Учебная", 99)) if operation == "action" else casework.address_in_message(text)
+                        if fixture:
+                            next_context.update(address_ref=fixture["ref"], address_label=fixture["label"])
+                detail = parsed.get("household") or {}
+                for k, v in detail.items():
+                    if ((k in ("people", "simultaneous_calls") and type(v) is int and 0 <= v <= 30)
+                            or (k == "downloads" and type(v) is bool)):
+                        next_context.setdefault("household", {})[k] = v
+                facts = next_context.get("household", {})
+                if facts.get("simultaneous_calls", 0) > facts.get("people", 100):
+                    facts.pop("simultaneous_calls", None)
+                before = enrich_view(state, context, pending)
+                after = enrich_view(next_state, next_context, updated_pending)
+                if state != next_state or pending != updated_pending or context != next_context:
+                    db.execute("UPDATE sessions SET state=?,pending=?,context=?,rev=rev+1 WHERE sid=?",
+                               (json.dumps(next_state, ensure_ascii=False), json.dumps(updated_pending), json.dumps(next_context), sid))
+                chat["changes"] = summarize_change(before, after)
+                connection = after.get("order_kind") == "connection"
+                corrected = any(state.get(field) and state.get(field) != next_state.get(field) for field in changes)
+                db.execute("""INSERT INTO journeys(sid,journey,quoted,ready,corrected) VALUES(?,?,?,?,?)
+                    ON CONFLICT(sid,journey) DO UPDATE SET quoted=max(quoted,excluded.quoted),
+                    ready=max(ready,excluded.ready),corrected=max(corrected,excluded.corrected)""",
+                    (sid, journey, int(connection), int(connection and after["ready"] and not updated_pending), int(corrected)))
+                if text:
+                    self.append(chat, "user", text)
+                    chat["mode"] = str(parsed.get("engine") or "rules")
+                else:
+                    chosen = action_text(changes, after)
+                    if chosen:
+                        self.append(chat, "user", chosen)
+                if parsed.get("handoff") and parsed.get("intent") != "hold":
+                    individual = parsed["handoff"] == "account"
+                    answer = ("Индивидуальные условия проверит специалист. Какую скидку он сможет предложить, пока неизвестно. " if individual else
+                              "Могу передать вопрос специалисту. ")
+                    self.append(chat, "assistant", answer + "Перед отправкой посмотрите сводку по вашему подбору.",
+                                handoff_reason=parsed["handoff"])
+                elif cited and parsed.get("intent") not in ("hold", "submit") and not parsed.get("clarify"):
+                    self.append(chat, "assistant", cited["text"], cited["sources"], cited.get("trace"))
+                else:
+                    self.append(chat, "assistant", reply(parsed, after))
+            else:
+                raise Problem(404, "Маршрут не найден.")
+        return self.read(sid)
+
+
+class Handler(BaseHTTPRequestHandler):
+    server_version = "SkyDesk/1"
+
+    def log_message(self, *_):
+        pass
+
+    def send_bytes(self, status, data, mime):
+        self.send_response(status)
+        self.send_header("Content-Type", mime)
+        self.send_header("Content-Length", str(len(data)))
+        self.send_header("Cache-Control", "no-store" if mime.startswith("application/json") else "no-cache")
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("Referrer-Policy", "no-referrer")
+        self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
+                         "style-src 'self' 'unsafe-inline'; img-src 'self' blob: data:; connect-src 'self' blob:; "
+                         "worker-src 'self' blob:; font-src 'self'; object-src 'none'; frame-ancestors 'self'; base-uri 'none'")
+        if getattr(self, "new_cookie", None):
+            self.send_header("Set-Cookie", f"sky_session={self.new_cookie}; Path=/; HttpOnly; SameSite=Strict")
+        self.end_headers()
+        self.wfile.write(data)
+
+    def send_json(self, status, result):
+        self.send_bytes(status, json.dumps(result, ensure_ascii=False).encode(), "application/json; charset=utf-8")
+
+    def sid(self):
+        cookie = SimpleCookie()
+        try:
+            cookie.load(self.headers.get("Cookie", ""))
+        except ValueError:
+            pass
+        existing = cookie["sky_session"].value if "sky_session" in cookie else None
+        sid = self.server.desk.session_key(existing)
+        if sid != existing:
+            self.new_cookie = sid
+        return sid
+
+    def do_GET(self):
+        path = unquote(urlsplit(self.path).path)
+        if path == "/api/compare-home":
+            home = parse_qs(urlsplit(self.path).query).get("home", [""])[0]
+            try:
+                return self.send_json(200, self.server.desk.compare_home(self.sid(), home))
+            except Problem as err:
+                return self.send_json(err.status, {"error":err.message})
+        if path in ("/api/session", "/api/orders", "/api/tickets", "/api/application"):
+            sid = self.sid()
+            desk = self.server.desk
+            if path == "/api/tickets":
+                return self.send_json(200, desk.tickets(sid))
+            if path == "/api/application":
+                return self.send_json(200, casework.form_packet(desk.read(sid)))
+            return self.send_json(200, desk.read(sid) if path.endswith("session") else desk.orders(sid))
+        if path == "/api/health":
+            return self.send_json(200, {"service": "skynet-mascot", "status": "ok", "ocr_ready": (ROOT / ".runtime/ocr/eng.traineddata.gz").is_file()})
+        if path == "/api/metrics":
+            return self.send_json(200, self.server.desk.metrics())
+        if path == "/api/review-metrics":
+            with closing(self.server.desk.connect()) as db:
+                return self.send_json(200, casework.review_metrics(db))
+        if path == "/favicon.ico":
+            return self.send_bytes(200, (ROOT / "static/sky.webp").read_bytes(), "image/webp")
+        if path == "/site" or path.startswith("/site/"):
+            folder, rel = ROOT / "static", snapshot_path(path)
+            if not rel:
+                return self.send_json(404, {"error": "Эта страница отсутствует в локальной копии."})
+        elif path in ("/", "/operator", "/operator/", "/status", "/status/"):
+            folder, rel = ROOT / "static", "index.html"
+        elif path.startswith("/static/"):
+            folder, rel = ROOT / "static", path[len("/static/"):]
+        elif path.startswith("/ocr-assets/"):
+            folder, rel = ROOT / ".runtime/ocr", path[len("/ocr-assets/"):]
+        else:
+            return self.send_json(404, {"error": "Страница не найдена."})
+        file = (folder / rel).resolve()
+        if not file.is_relative_to(folder.resolve()) or not file.is_file():
+            return self.send_json(404, {"error": "Файл не найден."})
+        mime = {".js": "text/javascript", ".wasm": "application/wasm", ".gz": "application/gzip"}.get(file.suffix) or mimetypes.guess_type(file.name)[0] or "application/octet-stream"
+        self.send_bytes(200, file.read_bytes(), mime)
+
+    def do_POST(self):
+        try:
+            path = urlsplit(self.path).path
+            if path not in ("/api/message", "/api/action", "/api/confirm", "/api/reset", "/api/handoff", "/api/status"):
+                raise Problem(404, "Маршрут не найден.")
+            origin = self.headers.get("Origin")
+            host = self.headers.get("Host", "")
+            if origin and origin != "http://" + host:
+                raise Problem(403, "Запрос с другого сайта.")
+            if self.headers.get_content_type() != "application/json":
+                raise Problem(415, "Нужен формат JSON.")
+            length = int(self.headers.get("Content-Length", "-1"))
+            if length < 0 or length > 12000:
+                raise Problem(413, "Запрос слишком большой.")
+            body = json.loads(self.rfile.read(length))
+            if not isinstance(body, dict):
+                raise ValueError()
+            result = (self.server.desk.set_status(self.sid(), body) if path == "/api/status" else
+                      self.server.desk.mutate(self.sid(), path.split("/")[-1], body))
+            self.send_json(200, result)
+        except Problem as err:
+            self.send_json(err.status, {"error": err.message})
+        except (ValueError, UnicodeError):
+            self.send_json(HTTPStatus.BAD_REQUEST, {"error": "Проверьте формат запроса."})
+
+
+def make_server(port, database):
+    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd.desk = Desk(database)
+    return httpd
+
+
+if __name__ == "__main__":
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--port", type=int, default=8786)
+    parser.add_argument("--db", type=Path, default=ROOT / ".runtime/demo.sqlite3")
+    args = parser.parse_args()
+    with make_server(args.port, args.db) as server:
+        print(f"SkyNet demo: http://127.0.0.1:{server.server_port}/", flush=True)
+        try:
+            server.serve_forever()
+        except KeyboardInterrupt:
+            pass

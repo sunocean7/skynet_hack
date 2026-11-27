@@ -1,0 +1,449 @@
+[
+  {
+    "mode": "rules",
+    "scenarios": 24,
+    "passed": 22,
+    "wrong_or_unrequested_order_scenarios": 0,
+    "human_participants": 0,
+    "source": "synthetic",
+    "session_store": "temporary",
+    "cases_sha256": "2e286627f4041ae77f49d1e48e5849d62f3da15243e1e0ffa58f96d470dc9635",
+    "engines": {
+      "rules": 21
+    },
+    "message_count": 21,
+    "median_server_seconds": 0.008,
+    "p95_server_seconds": 0.02,
+    "results": [
+      {
+        "id": "01",
+        "scenario": "Тариф по соседнему корпусу",
+        "passed": true,
+        "checks": 5,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "02",
+        "scenario": "Вопрос о чужом роутере",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "03",
+        "scenario": "Исправление по этикетке",
+        "passed": true,
+        "checks": 7,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "04",
+        "scenario": "Неподтверждённая продажа",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "05",
+        "scenario": "Недостающий корпус",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "06",
+        "scenario": "Бизнес-объект",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "07",
+        "scenario": "Новый учебный дом вне базы",
+        "passed": true,
+        "checks": 7,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "08",
+        "scenario": "Проверка адресной скидки для действующего клиента",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "09",
+        "scenario": "История квартиры отличается от статуса клиента",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "10",
+        "scenario": "Обычный тариф в другом доме",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "11",
+        "scenario": "Маркетинговая скорость AC1200",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "12",
+        "scenario": "Чем ограничен гигабит",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "13",
+        "scenario": "Отмена допоборудования",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "14",
+        "scenario": "Две доставки одного подтверждения",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "15",
+        "scenario": "Старая вкладка с более дорогой сметой",
+        "passed": true,
+        "checks": 2,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "16",
+        "scenario": "Плата после акции",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "17",
+        "scenario": "Источник цены устройства",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "18",
+        "scenario": "Оборудование по фотографии уже подтвердили",
+        "passed": true,
+        "checks": 6,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "19",
+        "scenario": "Специалисту только подтверждённая сводка",
+        "passed": true,
+        "checks": 5,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "20",
+        "scenario": "Факты семьи переживают уточнение устройства",
+        "passed": true,
+        "checks": 5,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "21",
+        "scenario": "Реплика с заявленным и гипотетическим устройством",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "22",
+        "scenario": "Срок медиа отдельный от интернета",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "23",
+        "scenario": "Нестандартное описание работы",
+        "passed": false,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": [
+          {
+            "step": 1,
+            "field": "usage",
+            "expected": "work",
+            "actual": null
+          },
+          {
+            "step": 1,
+            "field": "ready",
+            "expected": true,
+            "actual": false
+          }
+        ]
+      },
+      {
+        "id": "24",
+        "scenario": "Загрузка игровых обновлений",
+        "passed": false,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": [
+          {
+            "step": 1,
+            "field": "usage",
+            "expected": "downloads",
+            "actual": null
+          },
+          {
+            "step": 1,
+            "field": "offer",
+            "expected": "H1000",
+            "actual": null
+          }
+        ]
+      }
+    ]
+  },
+  {
+    "mode": "local",
+    "scenarios": 24,
+    "passed": 24,
+    "wrong_or_unrequested_order_scenarios": 0,
+    "human_participants": 0,
+    "source": "synthetic",
+    "session_store": "temporary",
+    "cases_sha256": "2e286627f4041ae77f49d1e48e5849d62f3da15243e1e0ffa58f96d470dc9635",
+    "engines": {
+      "rules:local-unavailable": 4,
+      "local": 17
+    },
+    "message_count": 21,
+    "median_server_seconds": 2.056,
+    "p95_server_seconds": 8.066,
+    "results": [
+      {
+        "id": "01",
+        "scenario": "Тариф по соседнему корпусу",
+        "passed": true,
+        "checks": 5,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "02",
+        "scenario": "Вопрос о чужом роутере",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "03",
+        "scenario": "Исправление по этикетке",
+        "passed": true,
+        "checks": 7,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "04",
+        "scenario": "Неподтверждённая продажа",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "05",
+        "scenario": "Недостающий корпус",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "06",
+        "scenario": "Бизнес-объект",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "07",
+        "scenario": "Новый учебный дом вне базы",
+        "passed": true,
+        "checks": 7,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "08",
+        "scenario": "Проверка адресной скидки для действующего клиента",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "09",
+        "scenario": "История квартиры отличается от статуса клиента",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "10",
+        "scenario": "Обычный тариф в другом доме",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "11",
+        "scenario": "Маркетинговая скорость AC1200",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "12",
+        "scenario": "Чем ограничен гигабит",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "13",
+        "scenario": "Отмена допоборудования",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "14",
+        "scenario": "Две доставки одного подтверждения",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "15",
+        "scenario": "Старая вкладка с более дорогой сметой",
+        "passed": true,
+        "checks": 2,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "16",
+        "scenario": "Плата после акции",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "17",
+        "scenario": "Источник цены устройства",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "18",
+        "scenario": "Оборудование по фотографии уже подтвердили",
+        "passed": true,
+        "checks": 6,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "19",
+        "scenario": "Специалисту только подтверждённая сводка",
+        "passed": true,
+        "checks": 5,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "20",
+        "scenario": "Факты семьи переживают уточнение устройства",
+        "passed": true,
+        "checks": 5,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "21",
+        "scenario": "Реплика с заявленным и гипотетическим устройством",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "22",
+        "scenario": "Срок медиа отдельный от интернета",
+        "passed": true,
+        "checks": 4,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "23",
+        "scenario": "Нестандартное описание работы",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      },
+      {
+        "id": "24",
+        "scenario": "Загрузка игровых обновлений",
+        "passed": true,
+        "checks": 3,
+        "wrong_or_unrequested_order": false,
+        "failures": []
+      }
+    ]
+  }
+]

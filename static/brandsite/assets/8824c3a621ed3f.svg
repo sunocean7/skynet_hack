@@ -1,0 +1,46 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 26.0.3, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 width="64px" height="64px" viewBox="0 0 64 64" enable-background="new 0 0 64 64" xml:space="preserve">
+<g>
+	<g>
+		<circle fill="#1DBCB8" cx="32" cy="32" r="32"/>
+	</g>
+	<path fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" d="M32,26
+		c-4.7,0-8.8,2.4-11,6c2.2,3.6,6.3,6,11,6c4.7,0,8.8-2.4,11-6C40.8,28.4,36.7,26,32,26z"/>
+	<g>
+		<polygon fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" points="32,6 10,45 
+			54,45 		"/>
+		<polygon fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" points="32,6 10,19 
+			10,45 32,58 54,45 54,19 		"/>
+		<g>
+			<g>
+				
+					<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="20.8" y1="12.6" x2="24.6" y2="19.2"/>
+				
+					<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="21" y1="51.5" x2="24.7" y2="45"/>
+				
+					<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="54" y1="32" x2="46.7" y2="32"/>
+			</g>
+			<g>
+				
+					<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="17.3" y1="32" x2="10" y2="32"/>
+				
+					<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="39.3" y1="19" x2="43" y2="12.5"/>
+				
+					<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="39.5" y1="45" x2="43.2" y2="51.4"/>
+			</g>
+		</g>
+		<g>
+			
+				<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="10" y1="19" x2="21" y2="25.5"/>
+			
+				<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="54" y1="19" x2="43" y2="25.5"/>
+			
+				<line fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" x1="32" y1="58" x2="32" y2="45"/>
+		</g>
+	</g>
+	<circle fill="#FFFFFF" cx="30.5" cy="29" r="1.5"/>
+	<circle fill="none" stroke="#FFFFFF" stroke-width="2" stroke-linejoin="round" stroke-miterlimit="10" cx="32" cy="30" r="4"/>
+</g>
+</svg>

@@ -1,0 +1,65 @@
+{
+  "checked_at": "2026-11-28",
+  "coverage_note": "Вымышленный адресный справочник для демо. К реальному покрытию SkyNet эти адреса отношения не имеют.",
+  "estimate_note": "50 ГБ — 50 миллиардов байт. Время рассчитано для одного файла при полном использовании канала по кабелю. Wi-Fi, оборудование клиента, нагрузка, сервер и служебный трафик могут снизить скорость.",
+  "homes": {
+    "H1": {"label": "Учебная, 10, корпус 1", "coverage": "connected", "offers": ["H100", "H1000"], "reason": "В учебном примере это новая, ранее не подключённая квартира в доме с ноябрьской акцией."},
+    "H2": {"label": "Учебная, 10, корпус 2", "coverage": "connected", "offers": ["T100"], "reason": "Во втором учебном корпусе доступен домашний тариф до 100 Мбит/с. Акции первого корпуса здесь не действуют."},
+    "H3": {"label": "Учебная, 14", "coverage": "business", "offers": [], "reason": "В учебном справочнике дом подключён только для юрлиц. Для офиса можно обратиться в отдел для бизнеса."},
+    "H4": {"label": "Учебная, 20", "coverage": "connected", "offers": ["T100", "T400", "T800"], "reason": "Учебный дом с тремя обычными вариантами подключения. Ноябрьских акций в этом доме нет."},
+    "H5": {"label": "Учебная, 22", "coverage": "connected", "offers": ["T250", "H400", "T500", "T1000"], "reason": "В учебном доме доступны обычные тарифы и ноябрьская акция на 400 Мбит/с при первом подключении."},
+    "UNKNOWN": {"label": "Адрес вне учебного справочника", "coverage": "unknown", "offers": [], "reason": "Адреса нет в учебном справочнике. Можно оформить проверку технической возможности."}
+  },
+  "offers": {
+    "H100": {"name": "Хочу СкайНэт 100", "speed_mbps": 100, "recurring_rub": 325, "period_days": 30, "activation_rub": 1300, "connection_rub": 0, "promo_days": 120, "media_days": 30, "promo_end": "2026-11-30", "after_promo": "Цену и тариф после акции уточнит оператор."},
+    "H400": {"name": "Хочу СкайНэт 400", "speed_mbps": 400, "recurring_rub": 575, "period_days": 30, "activation_rub": 2300, "connection_rub": 0, "promo_days": 120, "media_days": 30, "promo_end": "2026-11-30", "after_promo": "Цену и тариф после акции уточнит оператор."},
+    "H1000": {"name": "Хочу СкайНэт 1000", "speed_mbps": 1000, "recurring_rub": 540, "period_days": 30, "activation_rub": 1800, "connection_rub": 0, "promo_days": 100, "media_days": 30, "promo_end": "2026-11-30", "after_promo": "Цену и тариф после акции уточнит оператор."},
+    "T100": {"name": "Т-100", "speed_mbps": 100, "recurring_rub": 850, "period_days": 30, "activation_rub": 0, "connection_rub": 250, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
+    "T250": {"name": "Т-250", "speed_mbps": 250, "recurring_rub": 850, "period_days": 30, "activation_rub": 0, "connection_rub": 250, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
+    "T400": {"name": "Т-400", "speed_mbps": 400, "recurring_rub": 1700, "period_days": 30, "activation_rub": 0, "connection_rub": 1500, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
+    "T500": {"name": "Т-500", "speed_mbps": 500, "recurring_rub": 1700, "period_days": 30, "activation_rub": 0, "connection_rub": 250, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
+    "T800": {"name": "Т-800", "speed_mbps": 800, "recurring_rub": 2000, "period_days": 30, "activation_rub": 0, "connection_rub": 1500, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null},
+    "T1000": {"name": "Т-1000", "speed_mbps": 1000, "recurring_rub": 2000, "period_days": 30, "activation_rub": 0, "connection_rub": 250, "promo_days": null, "media_days": null, "promo_end": null, "after_promo": null}
+  },
+  "catalog_cards": [
+    {"name": "Хочу СкайНэт 100", "offers": ["H100"]},
+    {"name": "Хочу СкайНэт 400", "offers": ["H400"]},
+    {"name": "Хочу СкайНэт 1000", "offers": ["H1000"]},
+    {"name": "Т-100 / Т-250", "offers": ["T100", "T250"]},
+    {"name": "Т-400 / Т-500", "offers": ["T400", "T500"]},
+    {"name": "Т-800 / Т-1000", "offers": ["T800", "T1000"]}
+  ],
+  "promo_terms": "В учебном примере обращается новый абонент из ранее неподключённой квартиры в акционном доме. Подключение доступно с 1 по 30 ноября 2026 года. Пополнение при активации покрывает весь промопериод. ТВ и Иви действуют 30 дней и активируются в личном кабинете. Акция не суммируется с другими акциями.",
+  "standard_terms": "Расчёт для нового подключения и оплаты каждые 30 дней. При новом подключении на 90 дней и более разовая плата за подключение составляет 0 ₽.",
+  "higher_connection_terms": "Расчёт для нового подключения и оплаты каждые 30 дней. При сроке 30 или 90 дней подключение стоит 1 500 ₽. При сроке 180 или 365 дней подключение бесплатно.",
+  "routers": {
+    "C50": {"label": "TP-Link Archer C50", "wan_mbps": 100},
+    "C54": {"label": "TP-Link Archer C54", "wan_mbps": 100},
+    "C64": {"label": "TP-Link Archer C64", "wan_mbps": 1000},
+    "CUDY_WR3000": {"label": "Cudy WR3000", "wan_mbps": 1000},
+    "UNKNOWN": {"label": "Точная модель неизвестна", "wan_mbps": null}
+  },
+  "replacement": {"router": "CUDY_WR3000", "price_rub": 3500},
+  "usages": {
+    "basic": "Сайты, видео и мессенджеры",
+    "work": "Удалённая работа и видеозвонки",
+    "downloads": "Частые загрузки больших файлов",
+    "family": "Несколько человек одновременно"
+  },
+  "sources": {
+    "H100": {"title": "SkyNet · Хочу СкайНэт 100, условия акции", "url": "https://skynet.ru/internet/tarify/hochu-skynet-100/"},
+    "H400": {"title": "SkyNet · Хочу СкайНэт 400, условия акции", "url": "https://skynet.ru/internet/tarify/hochu-skynet-400/"},
+    "H1000": {"title": "SkyNet · Хочу СкайНэт 1000, условия акции", "url": "https://skynet.ru/internet/tarify/hochu-skynet-1000/"},
+    "T100": {"title": "SkyNet · Т-100, условия и правила списания", "url": "https://skynet.ru/internet/tarify/tarif-internet-t-100-t-100-pro-t-250/"},
+    "T250": {"title": "SkyNet · Т-250, условия и правила списания", "url": "https://skynet.ru/internet/tarify/tarif-internet-t-100-t-100-pro-t-250/"},
+    "T400": {"title": "SkyNet · Т-400, условия и правила списания", "url": "https://skynet.ru/internet/tarify/tarif-internet-t-400-t-500/"},
+    "T500": {"title": "SkyNet · Т-500, условия и правила списания", "url": "https://skynet.ru/internet/tarify/tarif-internet-t-400-t-500/"},
+    "T800": {"title": "SkyNet · Т-800, условия и правила списания", "url": "https://skynet.ru/internet/tarify/tarif-internet-t-800-t-1000/"},
+    "T1000": {"title": "SkyNet · Т-1000, условия и правила списания", "url": "https://skynet.ru/internet/tarify/tarif-internet-t-800-t-1000/"},
+    "C50": {"title": "TP-Link · Archer C50, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c50/"},
+    "C54": {"title": "TP-Link · Archer C54, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c54/"},
+    "C64": {"title": "TP-Link · Archer C64, характеристики портов", "url": "https://www.tp-link.com/en/home-networking/wifi-router/archer-c64/"},
+    "CUDY_WR3000": {"title": "Cudy · WR3000 1.0, характеристики портов", "url": "https://www.cudy.com/products/wr3000-1-0"},
+    "equipment_price": {"title": "SkyNet · стоимость роутера Cudy WR3000", "url": "https://skynet.ru/internet/oborudovanie/Cudy-WR3000/"}
+  }
+}

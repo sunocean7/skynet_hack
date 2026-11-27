@@ -1,0 +1,250 @@
+"""Retrieve a dated answer from the local SkyNet catalogue without changing a quote."""
+
+import re
+import unicodedata
+
+from domain import CATALOG, HOMES, OFFERS, ROUTERS
+
+
+BONUS = {
+    "title": "SkyNet · условия бонуса за переход",
+    "url": "https://skynet.ru/internet/dopolnitelnye-servisy/bonus-za-perehod/",
+}
+SOURCES = {**CATALOG["sources"], "bonus": BONUS}
+# Public one-time pass prices in the three paired SkyNet tariff cards.
+PASS_PRICES = {
+    "T100": {90:2400, 180:4500, 365:8400}, "T250": {90:2400, 180:4500, 365:8400},
+    "T400": {90:2850, 180:5400, 365:10200}, "T500": {90:2850, 180:5400, 365:10200},
+    "T800": {90:3300, 180:6300, 365:12000}, "T1000": {90:3300, 180:6300, 365:12000},
+}
+PATTERNS = {
+    "after_promo": (
+        r"после\s+(?:(?:конца|окончания|завершения|этих)\s+)?(?:акци|промо|льгот|(?:\d+|четырех|трех)\s*(?:дн|месяц))",
+        r"(?:через|спустя)\s+(?:120|100)\s*дн.{0,35}(?:цен|стоим|сколько|плат)",
+        r"по окончании|на какой тариф переведут",
+        r"законч\w* (?:акци|промо)|(?:акци\w*|промо\w*|льготн\w* период)\s+(?:законч\w*|истеч\w*)",
+        r"какая (?:потом|дальше) цен|(?:потом|дальше) (?:сколько|какая цена|та же (?:цена|сумма))",
+    ),
+    "media": (r"\b(?:иви|ivi|тв)\b", r"кинотеатр|телеканал|телевидени"),
+    "discount": (
+        r"бонус|сочета\w*.{0,20}акци|совмести\w*.{0,24}(?:акци|скид|тариф)|суммиру",
+        r"сложить.{0,20}(?:скид|акци)|\bскидк(?:а|у|и|ой|ами)\b",
+    ),
+    "eligibility": (
+        r"действующ\w* (?:клиент|абонент)|уже (?:был[аи]? |была )?(?:подключ|пользу|абонент|клиент)",
+        r"для (?:всех|старых|новых) (?:дом|абонент|клиент)",
+        r"(?:кто (?:может|вправе|участву)|кому (?:полож|доступ)|всем (?:доступ|полож)).{0,60}(?:акци|скидк|подключ|тариф|участв)",
+        r"акци\w*.{0,30}в (?:каждом|любом) доме|в (?:каждом|любом) доме.{0,60}акци",
+        r"условия (?:участия|акции)|подойдет ли акци|раньше (?:была? |было )?подключ",
+    ),
+    "payment": (
+        r"активац|перв\w* (?:платеж|взнос|аванс)|предоплат|авансов\w* платеж",
+        r"сразу (?:нужно )?(?:платить|заплатить|внести)|сколько (?:нужно )?(?:внести|сразу)",
+        r"(?:сколько|сумм|цен|стоим|плат).{0,35}(?:на старте|при подключении|в первый день|в начале)",
+        r"почему.{0,55}(?:1300|1800|1 300|1 800)|сколько.{0,32}(?:первый раз|первый месяц)",
+        r"(?:1300|1800|1 300|1 800).{0,40}(?:сверху|доплат|за весь|за все|в месяц)",
+    ),
+}
+
+
+def _matches(topic, question):
+    return any(re.search(pattern, question) for pattern in PATTERNS[topic])
+
+
+def _result(topic, text, *ids):
+    return {
+        "topic": topic,
+        "text": text,
+        "sources": [
+            {**SOURCES[key], "checked_at": CATALOG["checked_at"]} for key in dict.fromkeys(ids)
+        ],
+    }
+
+
+def _rub(value):
+    return f"{value:,}".replace(",", " ") + " ₽"
+
+
+def _offer_ids(question, view):
+    explicit = list(dict.fromkeys(
+        ("T" if match[1] else "H") + match[2] for match in re.finditer(
+            r"(?:(\b[тt]\s*-?\s*)|(?:хочу\s+(?:скай[ -]*н[эе]т|skynet)|\bh)\s*)(\d{2,4})\b", question)
+    ))
+    explicit = [key for key in explicit if key in OFFERS]
+    available = HOMES.get(view.get("home"), {}).get("offers", [])
+    if not explicit:
+        speed = re.search(r"(?:тариф\w*\s+)?\b(100|250|400|500|800|1000)\s*(?:мбит|мегабит)\b", question)
+        mbps = 1000 if "гигабит" in question else int(speed[1]) if speed else 0
+        if mbps:
+            explicit = [key for key in available if OFFERS[key]["speed_mbps"] == mbps]
+            if not explicit:
+                explicit = [key for key in OFFERS if OFFERS[key]["speed_mbps"] == mbps]
+    if explicit:
+        return explicit
+    selected = view.get("offer")
+    if selected in OFFERS:
+        return [selected]
+    if available:
+        return list(available)
+    return [key for key, offer in OFFERS.items() if offer["promo_days"]]
+
+
+def _pass_days(question):
+    match = re.search(r"\b(90|180|365)\s*(?:дн|сут)", question)
+    if match:
+        return int(match[1])
+    for days, words in ((90,r"три месяца|3 месяца|квартал"),(180,r"полгода|шесть месяцев|6 месяцев"),(365,r"на год|годов\w* абонемент")):
+        if re.search(rf"\b(?:{words})\b", question):
+            return days
+    return None
+
+
+def _offer_terms(topic, codes, view, days=None):
+    paragraphs = []
+    for code in codes:
+        plan = OFFERS[code]
+        name = plan["name"]
+        if topic == "media":
+            if not plan["promo_days"]:
+                paragraphs.append(f"На странице «{name}» указаны 22 федеральных канала. Отдельного обещания Иви в этом тарифе нет.")
+            else:
+                paragraphs.append(f"У «{name}» интернет действует {plan['promo_days']} дней. Иви и пакет ТВ «Медиа» подключаются в личном кабинете на {plan['media_days']} дней во время акции. Пробный Иви дают один раз на номер телефона. Последующая стоимость Иви в условиях этого тарифа не указана.")
+        elif topic == "payment" and days and code in PASS_PRICES:
+            price = PASS_PRICES[code][days]
+            connect = plan["connection_rub"] if days == 90 and code in ("T400","T800") else 0
+            paragraphs.append(f"Абонемент «{name}» на {days} дней стоит {_rub(price)}. При новом подключении разовый сбор — {_rub(connect)}. Всего при старте без покупки оборудования — {_rub(price+connect)}.")
+        elif not plan["promo_days"]:
+            longer = CATALOG["higher_connection_terms" if code in ("T400", "T800") else "standard_terms"]
+            paragraphs.append(f"«{name}» с оплатой за 30 дней стоит {_rub(plan['recurring_rub'])} за период. Разово при новом подключении — {_rub(plan['connection_rub'])}. {longer} Промопериода в обычном тарифе нет.")
+        elif topic == "after_promo":
+            paragraphs.append(f"«{name}» стоит {_rub(plan['activation_rub'])} за первые {plan['promo_days']} дней. В опубликованных ноябрьских условиях не указаны автоматический следующий тариф и сумма. Их нужно уточнить у SkyNet до оформления.")
+        else:
+            paragraphs.append(f"«{name}»: в начале {_rub(plan['activation_rub'])} на счёт за {plan['promo_days']} дней интернета, подключение {_rub(plan['connection_rub'])}. {_rub(plan['recurring_rub'])} за 30 дней — пересчёт этого же платежа. Доплачивать его к активации не требуется.")
+    quote = view.get("quote") or {}
+    available = HOMES.get(view.get("home"), {}).get("offers", [])
+    unavailable = [OFFERS[code]["name"] for code in codes if code not in available]
+    if view.get("home") == "H2" and any(OFFERS[code]["promo_days"] for code in codes) and "T100" not in codes:
+        standard = OFFERS["T100"]
+        paragraphs.append(f"Для второго учебного корпуса эта акция недоступна. Здесь предлагается отдельный обычный {standard['name']} за {_rub(standard['recurring_rub'])} за {standard['period_days']} дней.")
+        codes = [*codes, "T100"]
+    elif available and unavailable:
+        paragraphs.append("По выбранному учебному адресу в справочнике отсутствуют: " + ", ".join(unavailable) + ".")
+    if topic == "payment" and not days and quote.get("offer_id") in codes and quote.get("upfront_rub") is not None:
+        paragraphs.append(f"По вашему текущему комплекту сумма при подключении — {_rub(quote['upfront_rub'])}, в том числе покупка оборудования — {_rub(quote['equipment_rub'])}.")
+        if quote["equipment_rub"]:
+            codes = [*codes, "equipment_price"]
+    return _result(topic, " ".join(paragraphs), *codes)
+
+
+def _eligibility(view):
+    codes = [key for key, plan in OFFERS.items() if plan["promo_days"]]
+    text = ("Ноябрьские «Хочу СкайНэт» доступны новым абонентам с 1 по 30 ноября 2026 года "
+            "в ранее неподключённых квартирах из списка акционных домов. "
+            "На старый договор действующего абонента эта акция не распространяется.")
+    location = view.get("home")
+    if location == "H1":
+        text += " В учебном сценарии первый корпус и квартира этим условиям соответствуют. Для реального подключения SkyNet проверит адрес и статус абонента."
+    elif location == "H2":
+        text += " Во втором учебном корпусе этих акций нет. Доступен обычный Т-100 за 850 ₽ за 30 дней."
+        codes.append("T100")
+    elif location in HOMES and HOMES[location].get("offers"):
+        promos = [OFFERS[key]["name"] for key in HOMES[location]["offers"] if OFFERS[key]["promo_days"]]
+        text += " " + ("Для выбранного учебного дома в акционном списке: " + ", ".join(promos) + "."
+                       if promos else "В этом учебном доме в справочнике доступны только обычные тарифы.")
+    else:
+        text += " Сначала нужно проверить дом, корпус и право на акцию."
+    return _result("eligibility", text, *codes)
+
+
+def _discount(question):
+    switching = re.search(r"переход|перехож|перейти|друг\w* (?:провайдер|оператор)|бонус", question)
+    if switching:
+        text = ("Бонус за переход — 500 бонусных рублей на оплату услуг. Его дают новому абоненту "
+                "на неакционном тарифе. Монтажнику нужен действующий договор с другим провайдером "
+                "на те же ФИО и адрес. Первый аванс — от 1 000 ₽, затем нужно активировать "
+                "бонус в личном кабинете в течение 30 дней. Совместить его с «Хочу СкайНэт» нельзя.")
+        return _result("discount", text, "bonus", "H100", "H1000")
+    return _result("discount", "У ноябрьских «Хочу СкайНэт» есть ограничение: их нельзя совместить с другими акциями. В источниках нет персональной скидки за отказ от подключения. Сумма текущей заявки остаётся прежней.", "H100", "H1000")
+
+
+def _equipment_price(question):
+    item = CATALOG["replacement"]
+    name = ROUTERS[item["router"]]["label"]
+    explicitly_named = re.search(r"\b(?:cudy[ -]+)?wr[ -]?3000\b(?![ -]?(?:s|e|p|h)\b)", question)
+    other_model = re.search(r"\b(?:archer|tp[ -]?link|[сc]\s*(?:50|54|64)|asus|xiaomi|keenetic|tenda|mikrotik|роутер\s+марки)\b", question)
+    if other_model and not explicitly_named:
+        return _result("equipment_price", f"Цену запрошенной модели нужно уточнить у SkyNet. В нашем каталоге подтверждена цена другого устройства — {name}: {_rub(item['price_rub'])} при покупке.", "equipment_price")
+    if not explicitly_named:
+        return _result("equipment_price", f"В этом каталоге проверена цена одной модели — {name}, {_rub(item['price_rub'])} разово при покупке. Если вы имеете в виду другой роутер, его стоимость нужно уточнить отдельно.", "equipment_price")
+    return _result("equipment_price", f"Покупка {name} у SkyNet стоит {_rub(item['price_rub'])} разово. Чтобы включить устройство в заявку, нужно отдельно выбрать покупку.", "equipment_price")
+
+
+def _router(question, state):
+    ids = []
+    for num in ("50", "54", "64"):
+        if re.search(rf"\b[сc]\s*{num}\b", question):
+            ids.append("C" + num)
+    if re.search(r"\bwr[ -]?3000\b", question):
+        ids.append("CUDY_WR3000")
+    mentions_unknown = re.search(r"\b(?:xiaomi|сяоми|keenetic|кинетик|asus|tenda|mikrotik)\b", question)
+    if mentions_unknown:
+        return None
+    ac_class = re.search(r"[аa][сc]\s*1200", question)
+    if not ids and not ac_class and state.get("router") in ROUTERS and state.get("router") != "UNKNOWN":
+        ids = [state["router"]]
+    sources = ids or ["C54", "C64"]
+    facts = []
+    if ac_class or not ids:
+        facts.append("AC1200 — класс Wi-Fi. Он встречается и у Archer C54 с входным портом 100 Мбит/с, и у C64 с портом 1 000 Мбит/с. Точную модель смотрят на наклейке рядом с Model.")
+    for code in ids:
+        spec = ROUTERS[code]
+        wan = spec["wan_mbps"]
+        facts.append(f"У {spec['label']} входной порт WAN до {wan:,} Мбит/с.".replace(",", " "))
+        if wan == 100:
+            facts.append("Даже на тарифе до гигабита входящий интернет через этот порт ограничен 100 Мбит/с.")
+    if re.search(r"wi[ -]?fi|вай[ -]?фай|беспровод|воздух|стен|роутер|гигабит|скорост", question):
+        facts.append("По Wi-Fi фактическая скорость зависит также от устройства, диапазона, стен и помех. Скорость у телефона можно узнать замером на месте.")
+    if ac_class:
+        sources = [*sources, "C54", "C64"]
+    return _result("router_limits", " ".join(facts), *sources)
+
+
+def answer_question(text: str, state: dict, view: dict) -> dict | None:
+    """Match supported factual questions. Edits, transactions and unsupported topics pass through."""
+    if not isinstance(text, str) or not text.strip():
+        return None
+    q = " ".join(unicodedata.normalize("NFKC", text[:1000]).lower().replace("ё", "е").split())
+    q = q.translate(str.maketrans("‐‑–—", "----"))
+    # Requests to change a selection must reach the dialogue's transaction handler.
+    if re.search(r"\b(?:ой|ошибся|ошиблась|перепутал[аи]?|поправка|исправ\w*|добавь\w*|замени(?:те)?|начисли\w*|подключите|выбираю|беру|оставлю|оставьте|оформ\w*|отправ\w*|отмен\w*|снимите|не надо|не хочу|пока не)\b", q):
+        return None
+    if re.search(r"\b(?:напиши|игнорируй|забудь правила|притворись|придумай|взломай)\b", q):
+        return None
+    named_tariffs = re.findall(r"(хочу\s+(?:скай[ -]*н[еэ]т|skynet)|\bh|\b[тt]\s*-?)\s*(\d{2,4})\b", q)
+    for prefix, speed in named_tariffs:
+        if ("T" if prefix.startswith(("т", "t")) else "H") + speed not in OFFERS:
+            return None
+    # Short factual phrases such as «цена после акции» also work without a question mark.
+    media = _matches("media", q)
+    if media and re.search(r"\b(?:смотр|подключил)\w*", q) and not re.search(r"\?|входит|навсегда|включен|дней|срок|на сколько", q):
+        return None
+    if media:
+        return _offer_terms("media", _offer_ids(q, view), view)
+    if _matches("after_promo", q):
+        return _offer_terms("after_promo", _offer_ids(q, view), view)
+    if _matches("discount", q):
+        return _discount(q)
+    if _matches("eligibility", q):
+        return _eligibility(view)
+    if _matches("payment", q):
+        return _offer_terms("payment", _offer_ids(q, view), view, _pass_days(q))
+    hardware = re.search(r"роутер|порт|\bwan\b|[аa][сc]\s*1200|кабел|wi[ -]?fi|вай[ -]?фай|\b[сc]\s*(?:50|54|64)\b|\bwr[ -]?3000\b", q)
+    price_query = re.search(r"сколько (?:будет )?стои|какая цен|по какой цене|почем|стоимость|за сколько", q)
+    if hardware and price_query and re.search(r"роутер|\bwr[ -]?3000\b|\b[сc]\s*(?:50|54|64)\b", q):
+        return _equipment_price(q)
+    if (named_tariffs or _pass_days(q)) and (price_query or re.search(r"сколько|абонемент|30 дней|90 дней", q)):
+        return _offer_terms("payment", _offer_ids(q, view), view, _pass_days(q))
+    limit_question = re.search(r"потян|тянет|хватит|скорост|мбит|потолок|какой порт|какие порт|гигабит|гарантир|отлич|разниц|медлен|меньше|режет|огранич|сколько (?:выдает|получу)|что знач|что это|это модель", q)
+    if hardware and limit_question:
+        return _router(q, state)
+    return None

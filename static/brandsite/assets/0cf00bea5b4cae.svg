@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Generator: Adobe Illustrator 26.0.3, SVG Export Plug-In . SVG Version: 6.00 Build 0)  -->
+<svg version="1.1" id="Layer_1" xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" x="0px" y="0px"
+	 width="64px" height="50px" viewBox="0 0 64 50" enable-background="new 0 0 64 50" xml:space="preserve">
+<g>
+	<linearGradient id="SVGID_1_" gradientUnits="userSpaceOnUse" x1="25" y1="26" x2="39.0001" y2="26">
+		<stop  offset="0" style="stop-color:#7FC220"/>
+		<stop  offset="1" style="stop-color:#8DD320"/>
+	</linearGradient>
+	<polygon fill="url(#SVGID_1_)" points="25,28 31.8,28 30,38 39,24 32.2,24 34,14 	"/>
+	
+		<linearGradient id="SVGID_00000074438643780828328660000001966001141313312654_" gradientUnits="userSpaceOnUse" x1="0" y1="48" x2="64" y2="48">
+		<stop  offset="0" style="stop-color:#7FC220"/>
+		<stop  offset="1" style="stop-color:#8DD320"/>
+	</linearGradient>
+	<path fill="url(#SVGID_00000074438643780828328660000001966001141313312654_)" d="M0,46v2c0,1.1,0.9,2,2,2h60c1.1,0,2-0.9,2-2v-2H0
+		z"/>
+	
+		<linearGradient id="SVGID_00000171691380769688307250000013716333617087556745_" gradientUnits="userSpaceOnUse" x1="1.951918e-05" y1="23.9022" x2="63.9993" y2="23.9022">
+		<stop  offset="0" style="stop-color:#7FC220"/>
+		<stop  offset="1" style="stop-color:#8DD320"/>
+	</linearGradient>
+	<path fill="url(#SVGID_00000171691380769688307250000013716333617087556745_)" d="M1.2,22.4L6,20.2V44h52V20.2l4.8,2.2l1-2.3
+		c0.3-0.8,0-1.7-0.7-2L58,15.8v0l-26-12l-26,12l0,0l-5.1,2.4c-0.8,0.3-1.1,1.2-0.7,2L1.2,22.4z M54,40H10V18.4L32,8.2l22,10.1V40z"
+		/>
+</g>
+</svg>

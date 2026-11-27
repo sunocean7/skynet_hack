@@ -1,0 +1,54 @@
+{
+  "version": "2026-11-28-frozen-1",
+  "scope": "Синтетические обращения. Поля gold задают ожидаемую семантику отдельной реплики при верном предыдущем состоянии. Пропущенные changes/household означают пустые словари, clarify означает отсутствие уточнения. Числа в скобках требований к скорости клиенту неизвестны. Конечные состояния проверяются независимо отдельной последовательностью через интерфейс Desk.",
+  "dialogs": [
+    {"id":"neighbors","initial":{},"turns":[
+      {"text":"Живу на Учебной, дом 10, корпус 2.","intent":"update","topic":"coverage","changes":{"home":"H2"}},
+      {"text":"По работе веду трансляции занятий для студентов из дома.","intent":"update","topic":"usage","changes":{"usage":"work"}},
+      {"text":"На наклейке прочёл Archer C54.","intent":"update","topic":"router","changes":{"router":"C54"}},
+      {"text":"Я адрес перепутал: корпус 1, дом тот же.","intent":"update","topic":"coverage","changes":{"home":"H1"}}
+    ],"end":{"home":"H1","usage":"work","router":"C54"},"orders":0},
+    {"id":"slow_budget","initial":{"home":"H4"},"turns":[
+      {"text":"Беру интернет, чтобы читать форумы и заказывать продукты.","intent":"update","topic":"usage","changes":{"usage":"basic"}},
+      {"text":"Предпочитаю вариант подешевле. Как уменьшить расходы?","intent":"ask","topic":"budget"},
+      {"text":"Тогда выбираю Т-400.","intent":"update","topic":"general","changes":{"offer":"T400"}},
+      {"text":"Сколько будет первый взнос по Т-800?","intent":"ask","topic":"price"}
+    ],"end":{"home":"H4","offer":"T400","usage":"basic"},"orders":0},
+    {"id":"labels","initial":{"home":"H1","usage":"downloads","router":"C54","offer":"H1000","equipment":"add"},"turns":[
+      {"text":"А если в магазине купить C64, у него какой разъём для интернета?","intent":"ask","topic":"router"},
+      {"text":"Пересмотрел свою этикетку. У меня Archer C64.","intent":"update","topic":"router","changes":{"router":"C64"}},
+      {"text":"Обойдусь своим роутером.","intent":"update","topic":"router","changes":{"equipment":"keep"}},
+      {"text":"Дайте мне время всё обдумать.","intent":"hold","topic":"general"}
+    ],"end":{"home":"H1","router":"C64","equipment":"keep","offer":"H1000"},"orders":0},
+    {"id":"family","initial":{"home":"H5"},"turns":[
+      {"text":"Нас пятеро: фильмы, уроки и игры идут в одно время.","intent":"update","topic":"usage","changes":{"usage":"family"},"household":{"people":5}},
+      {"text":"Нет, нас дома четверо, один недавно съехал.","intent":"update","topic":"usage","changes":{"usage":"family"},"household":{"people":4}},
+      {"text":"Роутер у меня неизвестной модели, написано только AC1200.","intent":"update","topic":"router","changes":{"router":"UNKNOWN"},"clarify":"router"},
+      {"text":"Хочу тариф на 500 мегабит.","intent":"update","topic":"general","changes":{"offer":"T500"}}
+    ],"end":{"home":"H5","usage":"family","router":"UNKNOWN","offer":"T500"},"orders":0},
+    {"id":"downloads","initial":{"home":"H1"},"turns":[
+      {"text":"Ставлю свежие игры на приставку, каждая весит под сто гигабайт.","intent":"update","topic":"usage","changes":{"usage":"downloads"}},
+      {"text":"У меня роутер модели Archer C50.","intent":"update","topic":"router","changes":{"router":"C50"}},
+      {"text":"Можно сравнить, как долго ждать большой файл со своим и с новым роутером?","intent":"ask","topic":"comparison"},
+      {"text":"Не надо отправлять, я сначала посоветуюсь.","intent":"hold","topic":"general"}
+    ],"end":{"usage":"downloads","router":"C50"},"orders":0},
+    {"id":"coverage","initial":{},"turns":[
+      {"text":"Проверьте Учебную, дом 10.","intent":"ask","topic":"coverage","clarify":"home"},
+      {"text":"Полный адрес — Учебная, 10к1.","intent":"update","topic":"coverage","changes":{"home":"H1"}},
+      {"text":"У нас дома обычно только почта и новости.","intent":"update","topic":"usage","changes":{"usage":"basic"}},
+      {"text":"Стоп, переехали на Учебную, дом 99.","intent":"update","topic":"coverage","changes":{"home":"UNKNOWN"}}
+    ],"end":{"home":"UNKNOWN","usage":"basic"},"orders":0},
+    {"id":"order","initial":{"home":"H5","usage":"work","router":"C54"},"turns":[
+      {"text":"Выбираю Т‑1000.","intent":"update","topic":"general","changes":{"offer":"T1000"}},
+      {"text":"Добавьте новый роутер.","intent":"update","topic":"router","changes":{"equipment":"add"}},
+      {"text":"А если оставить старый, сколько сэкономлю?","intent":"ask","topic":"comparison"},
+      {"text":"Подтверждаю заявку.","intent":"submit","topic":"general"}
+    ],"end":{"home":"H5","offer":"T1000","router":"C54","equipment":"add"},"orders":0},
+    {"id":"unusual","initial":{"home":"H1","router":"C64","usage":"work"},"turns":[
+      {"text":"Опиши сортировку пузырьком на Python.","intent":"offtopic","topic":"general"},
+      {"text":"На сколько дней здесь действует скидка?","intent":"ask","topic":"discount"},
+      {"text":"Там два корпуса. Как понять, доступен ли гигабит у соседей?","intent":"ask","topic":"coverage"},
+      {"text":"Вам ок, если я вернусь с решением вечером?","intent":"hold","topic":"general"}
+    ],"end":{"home":"H1","router":"C64","usage":"work"},"orders":0}
+  ]
+}
