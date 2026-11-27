@@ -246,6 +246,7 @@
         field('Роутер клиента',f.router);
         if (Number.isFinite(f.speed_mbps)) field('Предел скорости по кабелю',f.speed_mbps+' Мбит/с');
       }
+      if (f.payment_days > 30) field('Оплачиваемый период',f.payment_days+' дней');
       if (typeof f.first_payment_rub==='number') field('Первый платёж',f.first_payment_rub.toLocaleString('ru-RU')+' ₽');
       if (draft.ready || seenOrder) {
         field('Имя для связи',f.customer_name);field('Телефон для связи',f.phone);field('Учебный контакт',f.contact_ref);
@@ -254,7 +255,7 @@
       talk.textContent = draft.ready ? 'Изменить со Скаем' : 'Подобрать со Скаем';
       if (seenOrder) statusLine('Заявка '+seenOrder+' принята в учебную очередь.');
       else if (!keepMessage) statusLine(draft.ready ? 'Скай заполнил форму. Проверьте условия перед отправкой.' :
-        f.address ? (session.view?.eligibility_note || session.view?.coverage_reason || 'Адрес выбран. Уточните задачу и роутер со Скаем.') :
+        f.address ? (session.view?.budget_no_match && session.view?.budget_note || session.view?.eligibility_note || session.view?.coverage_reason || 'Адрес выбран. Уточните задачу и роутер со Скаем.') :
         'Выберите адрес или перенесите сюда подбор из чата.');
     } catch {
       if (seq!==displayVersion) return;

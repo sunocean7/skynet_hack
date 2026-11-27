@@ -27,6 +27,26 @@ CASES = (
     ("class-only", None, ("AC1200", "Dual Band Wireless Router")),
     ("ssid-only", None, ("Wireless settings", "SSID: Archer C64", "Ver: 2.0")),
     ("two-models", None, ("Model: Archer C54", "Model: Archer C64")),
+    ("mesh-cudy", "CUDY_M3000", ("Model: Cudy M3000", "Ver: 1.0")),
+    ("mesh-deco", "DECO_M4", ("Model: TP-Link Deco M4", "EU")),
+    ("legacy-tplink", "WR850N", ("Model: TL-WR850N", "Power: 9 V")),
+    ("legacy-v5", "WR740N", ("Model: TL-WR740N", "Ver: 5.0")),
+    ("legacy-other-revision", None, ("Model: TL-WR740N", "Ver: 6.0")),
+    ("similar-cudy", None, ("Model: Cudy M3000S",)),
+    ("similar-suffix", None, ("Model: Archer C54 PRO",)),
+    ("unknown-mesh-class", None, ("Mesh Wi-Fi", "AX3000",)),
+    ("mesh-without-revision", None, ("Model: Cudy M3000",)),
+    ("mesh-unknown-revision", None, ("Model: Deco M4", "Ver: 9.0")),
+    ("legacy-unknown-revision", None, ("Model: TL-WR850N", "Ver: 8.0")),
+    ("inline-region-revision", "C64", ("Model:Archer C64(US) Ver:1.0",)),
+    ("explicit-model-after-logo", "C50", ("TP-LINK   Model: Archer C50 |",)),
+    ("ssid-nested-model", None, ("SSID: Model: Archer C54",)),
+    ("password-nested-model", None, ("Password: Model: Archer C64",)),
+    ("ssid-wrapped-on-next-line", None, ("SSID:", "Archer C64")),
+    ("password-looks-like-version", None, ("Model: TL-WR740N", "Password: V5")),
+    ("unknown-suffix-with-version", None, ("Model: Archer C54 PRO  Ver:1.0",)),
+    ("two-models-one-unknown", None, ("Model: Archer C54", "Model: Archer C80",)),
+    ("two-hardware-versions", None, ("Model: TL-WR740N", "Ver: 5.0", "Ver: 6.0")),
 )
 
 
@@ -66,14 +86,16 @@ def run(browser, base_url, cases):
     panel = page.locator("#router-photo")
     status = panel.locator('[aria-live="polite"]')
     total = {"correct_model": 0, "correct_abstention": 0, "missed_known": 0, "wrong_model": 0, "runtime_error": 0}
+    results = []
     for name, expected, path in cases:
         panel.locator("input[type=file]").set_input_files(path)
         status.filter(has_text="Выделите строку с моделью").wait_for(timeout=8000)
         panel.get_by_role("button", name="Прочитать модель", exact=True).click()
         status.filter(has_text=re.compile("Похоже на|Не удалось уверенно|Локальное распознавание недоступно")).wait_for(timeout=42000)
         text = status.inner_text()
-        match = re.search(r"Archer (C50|C54|C64)|Cudy (WR3000)", text)
-        actual = (match[1] or "CUDY_WR3000") if match else None
+        models = {"Archer C50":"C50", "Archer C54":"C54", "Archer C64":"C64", "Cudy WR3000":"CUDY_WR3000",
+                  "Cudy M3000":"CUDY_M3000", "Deco M4":"DECO_M4", "TL-WR850N":"WR850N", "TL-WR740N":"WR740N"}
+        actual = next((code for label,code in models.items() if label in text), None)
         if "недоступно" in text:
             outcome = "runtime_error"
         elif actual and actual != expected:
@@ -85,6 +107,7 @@ def run(browser, base_url, cases):
         else:
             outcome = "correct_abstention"
         total[outcome] += 1
+        results.append({"case":name,"expected":expected,"found":actual,"outcome":outcome})
         print(f"{name:<20} expected={str(expected):<12} found={str(actual):<12} {outcome}", flush=True)
     during_ocr = len(writes)
     accepted_enum_only = False
@@ -104,12 +127,15 @@ def run(browser, base_url, cases):
     print(f"Summary: {total}; writes while selecting and reading: {during_ocr}; "
           f"confirmation POST contained only enum and revision: {accepted_enum_only}", flush=True)
     page.close()
-    return bool(during_ocr or not accepted_enum_only or total["wrong_model"] or total["runtime_error"] or total["missed_known"])
+    return {"cases":results, "outcomes":total, "writes_during_recognition":during_ocr,
+            "confirmation_contains_only_enum_and_revision":accepted_enum_only,
+            "passed":not (during_ocr or not accepted_enum_only or total["wrong_model"] or total["runtime_error"] or total["missed_known"])}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--browser", type=Path, help="Path to a Chrome / Edge executable")
+    parser.add_argument("--output", type=Path)
     args = parser.parse_args()
     with tempfile.TemporaryDirectory() as folder:
         temp = Path(folder)
@@ -123,13 +149,15 @@ def main():
                 with sync_playwright() as browser_tool:
                     browser = browser_tool.chromium.launch(executable_path=args.browser, headless=True)
                     try:
-                        failed = run(browser, f"http://127.0.0.1:{httpd.server_port}", samples)
+                        report = run(browser, f"http://127.0.0.1:{httpd.server_port}", samples)
                     finally:
                         browser.close()
             finally:
                 httpd.shutdown()
                 thread.join()
-    return int(failed)
+    if args.output:
+        args.output.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
+    return int(not report["passed"])
 
 
 if __name__ == "__main__":

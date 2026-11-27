@@ -1,0 +1,206 @@
+{
+  "cases": [
+    {
+      "case": "simple-c50",
+      "expected": "C50",
+      "found": "C50",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "simple-c54",
+      "expected": "C54",
+      "found": "C54",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "simple-cudy",
+      "expected": "CUDY_WR3000",
+      "found": "CUDY_WR3000",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "slanted-c64",
+      "expected": "C64",
+      "found": "C64",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "noisy-c54",
+      "expected": "C54",
+      "found": "C54",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "erased",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "unknown",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "class-only",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "ssid-only",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "two-models",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "mesh-cudy",
+      "expected": "CUDY_M3000",
+      "found": "CUDY_M3000",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "mesh-deco",
+      "expected": "DECO_M4",
+      "found": "DECO_M4",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "legacy-tplink",
+      "expected": "WR850N",
+      "found": "WR850N",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "legacy-v5",
+      "expected": "WR740N",
+      "found": "WR740N",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "legacy-other-revision",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "similar-cudy",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "similar-suffix",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "unknown-mesh-class",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "mesh-without-revision",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "mesh-unknown-revision",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "legacy-unknown-revision",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "inline-region-revision",
+      "expected": "C64",
+      "found": "C64",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "explicit-model-after-logo",
+      "expected": "C50",
+      "found": "C50",
+      "outcome": "correct_model"
+    },
+    {
+      "case": "ssid-nested-model",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "password-nested-model",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "ssid-wrapped-on-next-line",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "password-looks-like-version",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "unknown-suffix-with-version",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "two-models-one-unknown",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "two-hardware-versions",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "project-erased",
+      "expected": null,
+      "found": null,
+      "outcome": "correct_abstention"
+    },
+    {
+      "case": "project-clear",
+      "expected": "C64",
+      "found": "C64",
+      "outcome": "correct_model"
+    }
+  ],
+  "outcomes": {
+    "correct_model": 12,
+    "correct_abstention": 20,
+    "missed_known": 0,
+    "wrong_model": 0,
+    "runtime_error": 0
+  },
+  "writes_during_recognition": 0,
+  "confirmation_contains_only_enum_and_revision": true,
+  "passed": true
+}

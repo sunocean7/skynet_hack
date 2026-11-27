@@ -1,0 +1,43 @@
+SkyNet Signal · Команда #1HP · Учебная демонстрация
+
+Компоненты локальной сборки
+
+CPython 3.13.14, Windows embeddable package, x64
+https://www.python.org/ftp/python/3.13.14/python-3.13.14-embed-amd64.zip
+SHA-256 исходного архива 90b4e5b9898b72d744650524bff92377c367f44bd5fbd09e3148656c080ad907.
+Лицензии дистрибутива находятся в .runtime/python/LICENSE.txt.
+В python313._pth добавлен корень приложения для локального импорта модулей.
+
+Qwen2.5-1.5B-Instruct, автор Qwen Team, Apache License 2.0
+https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct
+Квантизация Q4_K_M — bartowski, версия 9eadc66189c7641e1ddd226b8267a9119b2ce2d4.
+https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF
+SHA-256 GGUF 1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370.
+Полный текст лицензии находится в Qwen-and-Apache-fonts.txt.
+
+llama.cpp, ggml и компоненты сервера, b12816
+https://github.com/ggml-org/llama.cpp/tree/b12816
+Уведомления upstream и встроенных компонентов находятся в llama.cpp-third-party.txt.
+Лицензия LLVM OpenMP для CPU-библиотеки официальной сборки находится в LLVM-OpenMP.txt.
+
+Распознавание наклейки роутера
+Tesseract.js 6.0.1, tesseract.js-core 6.1.2 — https://github.com/naptha/tesseract.js
+Исходные лицензии находятся рядом с файлами в .runtime/ocr.
+Уведомления сборок Webpack находятся рядом с tesseract.min.js и worker.min.js.
+Данные eng.traineddata из tesseract-ocr/tessdata_fast, версия 4.1.0.
+Лицензии данных и Leptonica находятся в OCR-data-and-Leptonica.txt.
+
+Шрифты интерфейса
+Inter — The Inter Project Authors, SIL Open Font License 1.1. См. static/Inter-OFL.txt.
+Rubik — Copyright 2015 The Rubik Project Authors, SIL Open Font License 1.1. См. Rubik-OFL.txt.
+Roboto Condensed Regular и Light — Copyright 2011 Google Inc. All Rights Reserved.
+Метаданные поставляемых TTF указывают Apache License 2.0. Полный текст находится
+в Qwen-and-Apache-fonts.txt.
+
+Графика и содержание ознакомительной копии сайта
+Логотипы, изображения страниц и тексты предложений SkyNet взяты с открытого сайта
+https://skynet.ru/ для демонстрации решения представителям компании на SkyNet Signal.
+Снимок страниц датирован 28 ноября 2026 года. Оригинальная страница доступна
+по ссылке в отметке учебного стенда. Для публикации брендированных материалов
+за пределами демонстрации следует согласовать использование с правообладателями.
+Адреса, контакты и заявки посетителей в прототипе вымышлены.

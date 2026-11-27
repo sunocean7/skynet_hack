@@ -112,6 +112,8 @@ class MessageRules(unittest.TestCase):
         for words, expected in (
             ("У меня Deco M4R", "DECO_M4"), ("На наклейке M3000 1.0", "CUDY_M3000"),
             ("У меня TL-WR740N V5.0","WR740N"), ("У меня TL-WR850N(EU) Ver:2.0", "WR850N"),
+            ("У меня TL-WR740N", "UNKNOWN"), ("У меня Cudy M3000", "UNKNOWN"),
+            ("На наклейке Cudy M3000 (1.0)", "CUDY_M3000"),
             ("У меня Cudy M3000 2.0","UNKNOWN"), ("На наклейке Deco M4S","UNKNOWN"),
             ("Роутера вообще нет","NONE"), ("Арендованный роутер C54 должен вернуть провайдеру","NONE"),
             ("У меня роутер в аренде", None), ("Я не должен вернуть роутер, он мой", None),

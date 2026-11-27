@@ -151,7 +151,7 @@ def _router(text):
         if len(models) > 1 and not _matches(r"\b(?:ошиб\w*|ой|перепута\w*|точнее|поправ\w*)\b", text):
             return "UNKNOWN", "router"
         m = positive[-1]
-        if m.lastgroup not in ROUTERS or not supported_revision(m, text):
+        if m.lastgroup not in ROUTERS or not supported_revision(m, text, owned=True):
             return "UNKNOWN", "router"
         return m.lastgroup, None
     if _matches(INFO_REQUEST, text) and not _matches(r"(?:у меня|на наклейке|установлен|модель роутера)", text):

@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import signal
 import socket
 import subprocess
 import sys
@@ -90,6 +91,26 @@ def get_json(url, timeout=3):
         return json.load(response)
 
 
+def stop_test_launcher(process):
+    if process.poll() is not None:
+        return
+    # A portable copy may start its own llama-server. Terminate only the test
+    # launcher's children. An already-running model on 18769 is outside this tree.
+    if os.name == "nt":
+        subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
+                       stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
+    else:
+        try:
+            os.killpg(process.pid, signal.SIGTERM)
+        except ProcessLookupError:
+            pass
+    try:
+        process.wait(timeout=10)
+    except subprocess.TimeoutExpired:
+        process.kill()
+        process.wait()
+
+
 @contextmanager
 def launch(root, temp_dir):
     with socket.socket() as probe:
@@ -99,7 +120,7 @@ def launch(root, temp_dir):
     log = temp_dir / "launcher.log"
     with log.open("w", encoding="utf-8") as stream:
         process = subprocess.Popen([sys.executable, "-u", "launch.py", "--port", str(port), "--db",
-                                    str(temp_dir / "visitors.sqlite3")], cwd=root,
+                                    str(temp_dir / "visitors.sqlite3")], cwd=root, start_new_session=os.name != "nt",
                                    stdout=stream, stderr=subprocess.STDOUT)
         try:
             until = time.monotonic() + 105
@@ -126,12 +147,7 @@ def launch(root, temp_dir):
             yield base, {"id": entry["id"], "parameters": meta["n_params"], "quantization": meta.get("ftype"),
                          "mode": "local", "proof": "launcher output and llama.cpp model metadata"}
         finally:
-            process.terminate()
-            try:
-                process.wait(timeout=10)
-            except subprocess.TimeoutExpired:
-                process.kill()
-                process.wait()
+            stop_test_launcher(process)
 
 
 def clean(text):
@@ -224,6 +240,9 @@ class Visitor:
         self.scope.locator("button.choice").filter(has=self.scope.get_by_text(name, exact=True)).click()
         self.ready()
 
+    def select(self, label, value):
+        self.scope.get_by_label(label, exact=True).select_option(str(value))
+
     def form(self):
         self.summary()
         self.scope.get_by_role("link",name=re.compile("Посмотреть заполненную форму")).click()
@@ -254,19 +273,23 @@ class Visitor:
         if any(el.is_visible() for el in self.scope.locator(selector).all()):
             raise AssertionError(f"Unexpected visible control {selector}")
 
-    def tickets(self, expected, *parts):
+    def inspect_tickets(self):
         status = self.context.new_page()
         try:
             status.goto(self.base + "/status")
             status.locator("#orders-list .order-card").first.wait_for(timeout=8000)
             cards = status.locator("#orders-list .order-card:not(.empty-order)")
             text = clean(status.locator("#orders-list").inner_text())
-            if cards.count() != expected:
-                raise AssertionError(f"Expected {expected} tickets, observed {cards.count()}: {text[:450]}")
-            matches(text,parts)
             return {"count": cards.count(), "screen": text[:700]}
         finally:
             status.close()
+
+    def tickets(self, expected, *parts):
+        observation = self.inspect_tickets()
+        if observation["count"] != expected:
+            raise AssertionError(f"Expected {expected} tickets, observed {observation}")
+        matches(observation["screen"],parts)
+        return observation
 
     def photo_example(self):
         self.scope.locator("#photo-details summary").click()
@@ -298,6 +321,22 @@ class Visitor:
         except Exception:
             return ""
 
+    def failure_context(self):
+        """Record the commercial consequence visible to the visitor, even if a step failed early."""
+        context = {"visible_screen": self.snapshot()}
+        try:
+            if self.in_chat:
+                options = self.scope.locator('details[data-disclosure="offers"][open] button.choice strong')
+                context["visible_offer_names"] = [item.inner_text() for item in options.all() if item.is_visible()]
+            else:
+                inputs = self.page.locator("#sky-application label:has(input[readonly])")
+                context["form"] = {label.inner_text(): label.locator("input").input_value()
+                                   for label in inputs.all() if label.is_visible()}
+            context["tickets"] = self.inspect_tickets()
+        except Exception as error:
+            context["diagnostic_error"] = str(error).split("Call log:")[0].strip()[:220]
+        return context
+
     def run(self, case):
         started = time.monotonic()
         failure = None
@@ -315,7 +354,7 @@ class Visitor:
                 raise AssertionError(f"Browser faults or unexpected hosts: {self.faults} {self.external}")
         except Exception as error:
             failure = {"step":step_number,"message":str(error).split("Call log:")[0].strip()[:650],
-                       "visible_at_failure":self.snapshot()}
+                       **self.failure_context()}
         return {"id":case["id"],"passed":failure is None,"seconds":round(time.monotonic()-started,2),
                 "observations":self.events,"language_traces":self.traces,"external_hosts":self.external,
                 "page_errors":self.faults,"failure":failure}
@@ -327,6 +366,8 @@ def main():
     parser.add_argument("--edge", help="Installed Edge or Chromium executable")
     parser.add_argument("--app-dir", type=Path, default=ROOT, help="Clean repository or prepared portable directory to launch")
     parser.add_argument("--suite", type=Path, default=SUITE)
+    parser.add_argument("--layout", choices=("mixed","phone","desktop"), default="mixed",
+                        help="Viewport coverage. The baseline and main replay use the same alternating mixed layout.")
     parser.add_argument("--output", type=Path, required=True, help="New result file, preserving any previous run")
     args = parser.parse_args()
     if args.output.exists():
@@ -344,7 +385,8 @@ def main():
     output = {"suite_sha256":sha256(args.suite),"canonical_suite_sha256":hashlib.sha256(canonical).hexdigest(),
               "runner_sha256":sha256(Path(__file__)),"application":portable_fingerprint(app_dir),
               "started_utc":datetime.now(timezone.utc).isoformat(timespec="seconds"),
-              "human_participants":0,"channel":"Edge UI; synthetic customer scripts; independent browser contexts",
+              "human_participants":0,"layout":args.layout,
+              "channel":"Edge UI; synthetic customer scripts; independent browser contexts",
               "results":[]}
     with tempfile.TemporaryDirectory(prefix="skynet-visitors-") as scratch:
         temp_dir = Path(scratch)
@@ -355,7 +397,8 @@ def main():
             output["browser_version"] = browser.version
             try:
                 for index,case in enumerate(cases):
-                    width,height = ((390,844) if index%2==0 else (1440,900))
+                    phone = args.layout=="phone" or (args.layout=="mixed" and index%2==0)
+                    width,height = (390,844) if phone else (1440,900)
                     context=browser.new_context(viewport={"width":width,"height":height},locale="ru-RU")
                     try:
                         result=Visitor(context,url).run(case)

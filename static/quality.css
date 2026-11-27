@@ -10,4 +10,16 @@
 .quality td,.quality th {padding:9px 5px;border-bottom:1px solid #dce4dc;vertical-align:top}
 .quality summary {cursor:pointer;font-weight:600;padding:8px 0}
 .quality code {overflow-wrap:anywhere}
+.quality .live-check {background:#f2f7ed;border:1px solid #c7d6c1;border-radius:18px;padding:20px clamp(14px,4vw,26px)}
+.live-check>p {margin:8px 0 14px}
+#start-check {border:0;border-radius:10px;background:#27562f;color:white;padding:11px 15px;font:inherit;font-weight:650;cursor:pointer}
+#start-check:disabled {opacity:.65;cursor:wait}
+#live-status:empty {display:none}
+#live-status {font-weight:650}
+.check-steps {list-style:none;padding:0;margin:10px 0 0}
+.check-steps li {padding:9px 0;border-top:1px solid #d2dece}
+.check-steps li.failure {border-left:3px solid #943815;padding-left:9px}
+.check-steps small {display:block;color:#435149}
+.check-steps p {margin:3px 0;font-size:14px}
+.quality .saved-title {margin-top:48px}
 @media(max-width:480px){.quality {width:calc(100% - 28px)}.quality nav{margin-bottom:32px}.quality td,.quality th {font-size:13px}.quality .intro{font-size:17px}}

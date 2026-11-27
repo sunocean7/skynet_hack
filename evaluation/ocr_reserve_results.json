@@ -1,0 +1,130 @@
+{
+  "observations": [
+    {
+      "case": "c50-label",
+      "input_sha256": "b34d5e5ada0ddad8e0510bde347a229325cfeaf5c24694a4440b043e447935bb",
+      "whole": {
+        "expected": "C50",
+        "found": "C50",
+        "outcome": "correct_model"
+      },
+      "model_rectangle": {
+        "expected": "C50",
+        "found": "C50",
+        "outcome": "correct_model"
+      }
+    },
+    {
+      "case": "deco-label",
+      "input_sha256": "6819c1434af35a8f63f1ca6d1e28055eba616b44ebd61d91cc5e3c7fb323297c",
+      "whole": {
+        "expected": "DECO_M4",
+        "found": "DECO_M4",
+        "outcome": "correct_model"
+      },
+      "model_rectangle": {
+        "expected": "DECO_M4",
+        "found": null,
+        "outcome": "missed_known"
+      }
+    },
+    {
+      "case": "early-740-no-version",
+      "input_sha256": "bde8c3845fe22d37844d5f9b8ec63965e375b70f99985273c975d96763831760",
+      "whole": {
+        "expected": null,
+        "found": null,
+        "outcome": "correct_abstention"
+      },
+      "model_rectangle": {
+        "expected": null,
+        "found": null,
+        "outcome": "correct_abstention"
+      }
+    },
+    {
+      "case": "740-artwork-no-version",
+      "input_sha256": "79b39c82816269af480a2e34fe3d797c4f48ad500ca2600ba0d562631bc4542d",
+      "whole": {
+        "expected": null,
+        "found": null,
+        "outcome": "correct_abstention"
+      },
+      "model_rectangle": {
+        "expected": null,
+        "found": null,
+        "outcome": "correct_abstention"
+      }
+    },
+    {
+      "case": "740-lab-handwriting",
+      "input_sha256": "347c52fffa8726e2d7c928d7c3395f7831728e375f3a00e209eecbef07abf086",
+      "whole": {
+        "expected": "WR740N",
+        "found": null,
+        "outcome": "missed_known"
+      },
+      "model_rectangle": {
+        "expected": "WR740N",
+        "found": null,
+        "outcome": "missed_known"
+      }
+    },
+    {
+      "case": "740-guide-printed-version",
+      "input_sha256": "78e75dc53a8e6b613b3d8b640f02a12edc10e932c062c1d991242fcac7b6b1c6",
+      "whole": {
+        "expected": "WR740N",
+        "found": null,
+        "outcome": "missed_known"
+      },
+      "model_rectangle": {
+        "expected": "WR740N",
+        "found": null,
+        "outcome": "missed_known"
+      }
+    }
+  ],
+  "resumed_observations": 1,
+  "writes_in_final_browser_session": 0,
+  "attempted_external_requests_in_final_browser_session": 0,
+  "by_framing": {
+    "whole": {
+      "correct_model": 2,
+      "correct_abstention": 2,
+      "missed_known": 2
+    },
+    "model_rectangle": {
+      "correct_model": 1,
+      "missed_known": 3,
+      "correct_abstention": 2
+    }
+  },
+  "predeclared_cases_sha256": "9c0b9bf7dc7e56dc7d738d33b94fee6daefb0d2b539b87e10336c3b2c3665fc0",
+  "photo_js_sha256_start": "6c67a08d7f736502423b78722bfe254ed01e99c844bf9c23a774b32669916d87",
+  "photo_js_sha256_finish": "6c67a08d7f736502423b78722bfe254ed01e99c844bf9c23a774b32669916d87",
+  "browser": "158.0.4370.45",
+  "pymupdf": "1.27.2.3",
+  "local_ocr_manifest_sha256": "7cd7db150dae9354083adc024d6dc973d503fdbe3fa259149dd428605c0673ce",
+  "measured_utc": "2026-11-27T22:37:54+00:00",
+  "scope": "6 physical-photo/artwork/guide samples from 5 documents, all TP-Link. Repeated crops and model families are correlated. No customer photos or human subjects. A matching guide used in another evaluation must not be counted as a second independent test.",
+  "fcc_only_by_framing": {
+    "whole": {
+      "correct_model": 2,
+      "correct_abstention": 2,
+      "missed_known": 1
+    },
+    "model_rectangle": {
+      "correct_model": 1,
+      "missed_known": 2,
+      "correct_abstention": 2
+    }
+  },
+  "overlap_with_other_holdout": {
+    "case": "740-guide-printed-version",
+    "other_case": "manufacturer_labels_holdout.json: manual-wr740v5",
+    "other_pdf_sha256": "44e566e7ef66750a11da5b94cae5978ae3d5e0385b63d913799dd6e4042d8674",
+    "assessment": "Visually the same underlying Wi-Fi-callout label artwork in different official manuals, crops, print layouts and input resolutions. Do not pool them as independent specimens. The FCC-only subset excludes this guide."
+  },
+  "session_note": "The first session classified c50-label / whole, then the driver timed out on reselecting the same file. That completed outcome was carried forward from its terminal log; no recognition was repeated. The remaining 11 observations used one file selection per image and the original four crop sliders. The recorded request counts cover the final browser session."
+}

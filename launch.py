@@ -2,6 +2,7 @@
 
 import argparse
 from contextlib import ExitStack
+import errno
 import hashlib
 import json
 import os
@@ -91,6 +92,34 @@ def available(base=ENGINE_URL, model_id="skynet-local"):
         return False
 
 
+def launch_id(args):
+    """Identify a running copy without exposing its filesystem or database paths."""
+    signature = hashlib.sha256()
+    settings = [str(ROOT), str(args.db.resolve()), args.profile, args.rules, args.engine_port, args.model_url]
+    signature.update(json.dumps(settings, ensure_ascii=False).encode("utf-8"))
+    runtime = [PILOT_FILE] if args.profile == "skynet" else [LLAMA, MODEL]
+    for path in [*runtime, ROOT / ".runtime" / "ocr" / "manifest.json"]:
+        if path.is_file():
+            metadata = path.stat()
+            signature.update(f"{path.name}:{metadata.st_size}:{metadata.st_mtime_ns}".encode())
+    files = [*ROOT.glob("*.py"), *ROOT.glob("*.json"), *(ROOT / "static").rglob("*")]
+    for path in sorted(p for p in files if p.is_file() and not p.name.startswith("evaluate_")):
+        signature.update(path.relative_to(ROOT).as_posix().encode("utf-8") + b"\0")
+        with path.open("rb") as stream:
+            signature.update(hashlib.file_digest(stream, "sha256").digest())
+    return signature.hexdigest()
+
+
+def running_copy(port, expected_id):
+    opener = build_opener(ProxyHandler({}), _NoRedirect())
+    try:
+        with opener.open(f"http://127.0.0.1:{port}/api/health", timeout=1) as response:
+            packet = json.load(response)
+        return packet.get("service") == "skynet-mascot" and packet.get("launch_id") == expected_id
+    except (URLError, OSError, ValueError, AttributeError):
+        return False
+
+
 def stop_process(process):
     if process.poll() is None:
         process.terminate()
@@ -101,14 +130,15 @@ def stop_process(process):
             process.wait()
 
 
-def try_local(stack):
-    if available():
+def try_local(stack, port=ENGINE_PORT):
+    base = f"http://127.0.0.1:{port}"
+    if available(base):
         return True
     if not (LLAMA.is_file() and MODEL.is_file()):
         return False
     log = stack.enter_context((MODELS / "server.log").open("wb"))
     process = subprocess.Popen([str(LLAMA), "-m", str(MODEL), "--host", "127.0.0.1",
-                                "--port", str(ENGINE_PORT), "-c", "2048", "-t", "3", "--parallel", "1",
+                                "--port", str(port), "-c", "2048", "-t", "3", "--parallel", "1",
                                 "--alias", "skynet-local", "--no-webui"],
                                cwd=LLAMA.parent, stdout=log, stderr=log,
                                creationflags=getattr(subprocess, "CREATE_NO_WINDOW", 0))
@@ -116,7 +146,7 @@ def try_local(stack):
     for _ in range(120):
         if process.poll() is not None:
             break
-        if available():
+        if available(base):
             return True
         time.sleep(.25)
     return False
@@ -158,10 +188,17 @@ def main():
     parser.add_argument("--llama-server", help="optional local GPU-enabled llama-server executable for the skynet profile")
     parser.add_argument("--rules", action="store_true", help="force the rules-only language mode")
     parser.add_argument("--port", type=int, default=8796)
+    parser.add_argument("--engine-port", type=int, default=ENGINE_PORT,
+                        help="localhost port of the laptop profile's local llama.cpp engine")
     parser.add_argument("--open", action="store_true", help="open the demo site in your browser")
     parser.add_argument("--db", type=Path, default=ROOT / ".runtime/signal-demo.sqlite3")
     args = parser.parse_args()
-    page = f"http://127.0.0.1:{args.port}/site"
+    if not 0 <= args.port <= 65535 or not 1 <= args.engine_port <= 65535:
+        parser.error("--port must be 0–65535, and --engine-port must be 1–65535.")
+    if args.profile == "laptop" and not args.rules and args.port == args.engine_port:
+        parser.error("The website and model need different loopback ports.")
+    if args.profile == "skynet" and args.engine_port != ENGINE_PORT:
+        parser.error("Use --model-url for the skynet profile. --engine-port selects the laptop engine.")
     if args.profile == "skynet" and args.rules:
         parser.error("the skynet profile requires a running Qwen3.8-27B")
     if args.profile == "skynet":
@@ -169,14 +206,6 @@ def main():
             model_list_url(args.model_url)
         except ValueError as exc:
             parser.error(str(exc))
-    if args.open and not args.prepare and args.profile == "laptop":
-        try:
-            with urlopen(f"http://127.0.0.1:{args.port}/api/health", timeout=1) as response:
-                if json.load(response).get("service") == "skynet-mascot":
-                    webbrowser.open(page)
-                    return
-        except (URLError, OSError, ValueError):
-            pass
     if args.prepare:
         prepare_ocr()
         if args.profile == "skynet":
@@ -185,6 +214,10 @@ def main():
             verified_download(PILOT_URL, PILOT_FILE, PILOT_HASH)
         else:
             install_local()
+    fingerprint = launch_id(args)
+    if args.open and args.port and not args.prepare and running_copy(args.port, fingerprint):
+        webbrowser.open(f"http://127.0.0.1:{args.port}/site")
+        return
     with ExitStack() as stack:
         if args.profile == "skynet":
             live = try_pilot(stack, args.model_url, args.llama_server or shutil.which("llama-server"))
@@ -192,12 +225,20 @@ def main():
                 raise SystemExit("Start a loopback engine serving Qwen/Qwen3.8-27B at --model-url, or run --profile skynet --prepare with a GPU-enabled llama-server on PATH.")
             os.environ.update(SKYNET_LOCAL_URL=args.model_url, SKYNET_LOCAL_MODEL=PILOT_MODEL_ID)
         else:
-            live = not args.rules and try_local(stack)
+            live = not args.rules and try_local(stack, args.engine_port)
             if live:
-                os.environ.update(SKYNET_LOCAL_URL=ENGINE_URL + "/v1", SKYNET_LOCAL_MODEL="skynet-local")
+                os.environ.update(SKYNET_LOCAL_URL=f"http://127.0.0.1:{args.engine_port}/v1", SKYNET_LOCAL_MODEL="skynet-local")
         os.environ["SKYNET_LANGUAGE"] = "local" if live else "rules"
-        app = stack.enter_context(make_server(args.port, args.db))
-        print(f"http://127.0.0.1:{app.server_port}/site  |  language={os.environ['SKYNET_LANGUAGE']}", flush=True)
+        try:
+            app = make_server(args.port, args.db)
+        except OSError as error:
+            if not args.open or (error.errno != errno.EADDRINUSE and getattr(error, "winerror", None) != 10048):
+                raise
+            app = make_server(0, args.db)
+        stack.enter_context(app)
+        app.launch_id = fingerprint
+        page = f"http://127.0.0.1:{app.server_port}/site"
+        print(f"{page}  |  language={os.environ['SKYNET_LANGUAGE']}", flush=True)
         if args.open:
             webbrowser.open(page)
         try:

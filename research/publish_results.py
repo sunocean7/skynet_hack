@@ -48,13 +48,21 @@ def main():
          "rows":speech, "note":"В каждой конфигурации 13 из 13 вопросов сохранили прежний выбор и после 32 из 32 реплик заявка без явного действия не создавалась. Ошибки понимания видны в полном выводе.",
          "command":"python evaluate_field.py --mode local"},
     ]
-    support_path = ROOT / "evaluation" / "support_validation.json"
-    if support_path.is_file():
-        report = read_json("evaluation/support_validation.json")
-        groups.append(report["public_summary"])
-    browser_path = ROOT / "evaluation" / "browser_public.json"
+    support = models["final_source_selection_Qwen2.5_1.5B"]["preregistered_reserve"]
+    groups.append({"title":"Новые вопросы по документам", "description":"Для проверки поиска и ответа зафиксированы 10 бытовых вопросов с подтверждёнными сведениями и два вопроса вне базы.",
+                   "rows":[row("Ответ содержит нужное объяснение до / после проверки предложений",f"{support['useful_before']}/10 → {support['useful_after']}/10"),row("Выбран нужный документ", f"{support['source_correct']}/10"),
+                           row("На вопрос вне справочника ответ не выдуман",f"{support['abstained'][0]}/{support['abstained'][1]}")],
+                   "command":"python evaluate_support.py --mode local --fixture evaluation/support_reserve.json",
+                   "note":"В одном случае человек спрашивал о замере скорости по кабелю, а бот объяснил, что кабель может ограничить скорость. Ссылка была по теме оборудования, но не решала задачу человека."})
+    browser_path = ROOT / "evaluation" / "browser_customers_verified.json"
     if browser_path.is_file():
-        groups.append(read_json("evaluation/browser_public.json"))
+        report = read_json("evaluation/browser_customers_verified.json")
+        original = read_json("evaluation/browser_customers_initial.json")
+        groups.insert(0, {"title":"Путь посетителя в настоящем браузере",
+                          "description":"Каждая история начинается с нового профиля Edge. Проверка пишет сообщения, нажимает кнопки, читает видимые данные формы, перезагружает страницу и проверяет статус. Сервер запускается из отдельной копии репозитория с пустой базой.",
+                          "rows":[row("До исправлений",f"{original['passed']}/{original['total']}"),row("После исправлений",f"{report['passed']}/{report['total']}"),row("Участники эксперимента","Автоматический браузер, 0 реальных клиентов")],
+                          "command":"python evaluate_browser.py --temporary-playwright --output browser-results.json",
+                          "note":"Первые два промаха: скрытый Т-1000 для подключённого дома и роутер с витрины, который попадал в заявку как собственный. Все исходные ожидания сохранились."})
     ocr_path = ROOT / "evaluation" / "ocr.json"
     if ocr_path.is_file():
         report = read_json("evaluation/ocr.json")
@@ -63,6 +71,22 @@ def main():
                        "rows":[row("Верно прочитанная модель",str(totals["correct_model"])),row("Верная просьба уточнить",str(totals["correct_abstention"])),row("Ошибочная модель",str(totals["wrong_model"])),row("Пропущенные читаемые модели",str(totals["missed_known"])),row("Сбои движка",str(totals["runtime_error"])),
                                row("Отправки данных при выборе и чтении фото",str(report["writes_during_recognition"]))],
                        "command":"python evaluate_ocr.py --browser <путь-к-браузеру>","note":"Это проверка известных типов этикеток. Для оценивания реальных фото пользователей нужна отдельная выборка с согласованными условиями обработки."})
+    payment = read_json("evaluation/payment-final.json")
+    groups.append({"title":"Бюджет и срок оплаты в браузере", "description":"Четыре истории от выбора условий до проверки формы или записи у оператора. Годовой абонемент учитывает всю предоплату. Для Т-400 и Т-500 проверены разные сборы за подключение при одном и том же сроке.",
+                   "rows":[row("Полностью прошли", f"{payment['passed']} из {payment['total']}")],
+                   "command":"python evaluate_browser.py --temporary-playwright --suite evaluation/payment_journeys.json --output payment-replay.json"})
+    initial = read_json("evaluation/manufacturer_labels_initial.json")["outcomes_by_framing"]["whole_label"]
+    tuned = read_json("evaluation/manufacturer_labels.json")["outcomes_by_framing"]["whole_label"]
+    reserve = read_json("evaluation/ocr_reserve_results.json")
+    fresh = reserve["fcc_only_by_framing"]["whole"]
+    groups.append({"title":"Как OCR читает настоящую маркировку", "description":"Использованы материалы производителей и сертификационных заявок. Это заводские макеты, иллюстрации и фотографии устройств. Распознавание выполнял тот же виджет, что открывается на сайте.",
+                   "rows":[row("Пять известных моделей, полный кадр до исправления", f"{initial.get('correct_model', 0)} из 5"),
+                           row("Те же пять после исправления", f"{tuned['correct_model']} из 5"),
+                           row("Две посторонние модели после исправления", f"{tuned['correct_abstention']} из 2 отправлены на уточнение"),
+                           row("Отдельный набор FCC, известные модели", f"{fresh['correct_model']} из 3"),
+                           row("Там же, неподтверждённые ревизии", f"{fresh['correct_abstention']} из 2 отправлены на уточнение")],
+                   "note":"Настройку проверяли повторно на первых пяти. Эталоны отдельного набора были записаны заранее. Иллюстрация, повторённая в двух инструкциях, исключена из цифр по FCC. Мелкая надпись на физическом Cudy осталась нечитаемой. Доля успеха на фотографиях клиентов неизвестна.",
+                   "command":"python evaluation/ocr_reserve.py --widget-sha " + reserve["photo_js_sha256_finish"] + " --output label-replay.json"})
     output = {"context":"Автоматические испытания 28 ноября 2026 года на ноутбуке с 8 ГБ памяти. Все клиентские сценарии вымышлены. В эксперименте с нашими ботами участвовало 0 реальных абонентов.", "groups":groups}
     (ROOT / "static" / "quality-results.json").write_text(json.dumps(output,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 

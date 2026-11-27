@@ -25,6 +25,8 @@
   }
   const topLine = slider('Сверху', 0);
   const bottomLine = slider('Снизу', 100);
+  const leftLine = slider('Слева', 0);
+  const rightLine = slider('Справа', 100);
   const run = el('button', 'Прочитать модель', { type: 'button', hidden: true });
   const cancel = el('button', 'Убрать фото', { type: 'button', hidden: true });
   const status = el('p', 'Изображение обрабатывается в этом браузере. Можно выбрать учебный пример.');
@@ -39,29 +41,62 @@
   const names = { C50:'TP-Link Archer C50', C54:'TP-Link Archer C54', C64:'TP-Link Archer C64', CUDY_WR3000:'Cudy WR3000',
     CUDY_M3000:'Cudy M3000 (1.0)', DECO_M4:'TP-Link Deco M4', WR850N:'TP-Link TL-WR850N', WR740N:'TP-Link TL-WR740N (V5)' };
 
-  function modelIn(text) {
-    const matches = new Set();
-    const normalized = text.normalize('NFKC').toUpperCase();
-    const lines = normalized.split(/[\r\n]+/);
-    const revision = normalized.match(/\b(?:VER(?:SION)?\.?\s*[:.]?\s*|V)(\d+(?:\.\d+)?)(?![.\d])/);
-    for (const line of lines) {
-      const prefix = /^\s*(?:(?:TP[ -]?LINK|CUDY)\s+)?MODEL(?:\s+(?:NO|NUMBER|NAME)\.?)?\s*[:;.-]?\s*/;
-      const withLabel = prefix.test(line);
-      const candidate = line.replace(prefix, '').trim();
-      if (!withLabel && !/^(?:(?:TP[ -]?LINK\s+)?ARCHER\s+C\s?(?:50|54|64)|CUDY\s+WR\s?3000)\s*(?:\(\w+\))?\s*$/.test(candidate)) continue;
-      const tp = /^(?:(?:TP[ -]?LINK\s+)?ARCHER[\s-]+)?C\s?(50|54|64)(?=$|\s|\()/.exec(candidate);
-      if (tp) matches.add('C' + tp[1]);
-      else if (/^(?:CUDY[\s-]+)?WR\s?3000(?=$|\s|\()/.test(candidate)) matches.add('CUDY_WR3000');
-      else if (/^(?:CUDY[\s-]+)?M\s?3000(?=$|\s|\()/.test(candidate)) {
-        if (revision && Number(revision[1]) !== 1) return null;
-        matches.add('CUDY_M3000');
-      }
-      else if (/^(?:TP[ -]?LINK\s+)?DECO[\s-]+M4R?(?=$|\s|\()/.test(candidate)) matches.add('DECO_M4');
-      else if (/^(?:TP[ -]?LINK\s+)?TL[\s-]?WR850N(?=$|\s|\()/.test(candidate)) matches.add('WR850N');
-      else if (/^(?:TP[ -]?LINK\s+)?TL[\s-]?WR740N(?=$|\s|\()/.test(candidate) && revision && Number(revision[1]) === 5) matches.add('WR740N');
-      else if (withLabel) return null;
+  const modelField = /\bMODEL(?:\s+(?:NO|NUMBER|NAME)\.?)?\s*[:;.-]?\s*/;
+  const privateField = /\b(?:SSID|PASSWORD|PASSW(?:OR)?D|PIN|NETWORK\s+KEY|WI-?FI\s+(?:NAME|KEY)|MAC|S\s*\/\s*N)\b/;
+  const nextField = /\s+(?=(?:VER(?:SION)?[.:]?\s*\d|V\d|POWER\s*[:.]|INPUT\s*[:.]|MADE\s+IN\b|SSID\s*[:.]|PASSWORD\s*[:.]|S\s*\/\s*N\s*:|MAC\s*[:.]|FCC\s+ID\b))/;
+
+  function catalogModel(value, revision) {
+    const candidate = value.trim().replace(/^[|\\_~"']+\s*|\s*[|\\_~"']+$/g, '').trim()
+      .replace(/\s*\((?:EU|US|RU|UK|UN|\d+\.\d+)\)\s*$/, '').trim();
+    const archer = /^(?:(?:TP[ -]?LINK\s+)?ARCHER[\s-]+)?C\s?(50|54|64)$/.exec(candidate);
+    if (archer) return 'C' + archer[1];
+    if (/^(?:CUDY[\s-]+)?WR\s?3000$/.test(candidate)) return 'CUDY_WR3000';
+    if (/^(?:CUDY[\s-]+)?M\s?3000$/.test(candidate) && revision === 1) return 'CUDY_M3000';
+    if (/^(?:TP[ -]?LINK\s+)?DECO[\s-]+M4R?$/.test(candidate) &&
+        (revision === null || [1, 2, 3, 4].includes(Math.floor(revision)))) return 'DECO_M4';
+    if (/^(?:TP[ -]?LINK\s+)?TL[\s-]?WR850N$/.test(candidate) &&
+        (revision === null || Math.floor(revision) === 2)) return 'WR850N';
+    if (/^(?:TP[ -]?LINK\s+)?TL[\s-]?WR740N$/.test(candidate) && revision === 5) return 'WR740N';
+    return null;
+  }
+
+  function readModel(data) {
+    const lines = (data.blocks || []).flatMap(block => block.paragraphs.flatMap(paragraph => paragraph.lines));
+    const normalized = lines.map(line => line.text.normalize('NFKC').toUpperCase().trim());
+    const versions = new Set();
+    for (const value of normalized) {
+      // A default password or network name containing "V5" is not a hardware version.
+      const safe = value.split(privateField, 1)[0];
+      const field = safe.match(/\bVER(?:SION)?\.?\s*[:.]?\s*(\d+(?:\.\d+)?)(?![.\d])/) ||
+        ((modelField.test(safe) || /^V\d/.test(safe)) && safe.match(/\bV(\d+(?:\.\d+)?)(?![.\d])/)) ||
+        safe.match(/\b(?:M\s?3000|TL[\s-]?WR740N)\s+\((\d+\.\d+)\)/);
+      if (field) versions.add(Number(field[1]));
     }
-    return matches.size === 1 ? [...matches][0] : null;
+    if (versions.size > 1) return { model: null, blocked: true };
+    const revision = versions.size ? [...versions][0] : null;
+    const seen = new Set();
+    let strong = false;
+    let precedingPrivateField = false;
+    for (const line of lines) {
+      const value = line.text.normalize('NFKC').toUpperCase().trim();
+      const field = modelField.exec(value);
+      const privatePrefix = privateField.test(field ? value.slice(0, field.index) : value);
+      const bare = !field && !privatePrefix && !precedingPrivateField &&
+        /^(?:(?:TP[ -]?LINK\s+)?(?:ARCHER\s+C|DECO[\s-]+M|TL[\s-]?WR)|CUDY\s+(?:WR|M))/.test(value);
+      precedingPrivateField = privatePrefix;
+      if ((!field || privatePrefix) && !bare) continue;
+      const after = field ? value.slice(field.index + field[0].length) : value;
+      // A frame edge can become a pipe or slash. Letters and SKU suffixes must still match exactly.
+      const model = catalogModel(after.split(nextField, 1)[0], revision);
+      if (model) {
+        seen.add(model);
+        if (line.confidence >= 65) strong = true;
+      } else if (field && line.confidence >= 65) {
+        // A second explicit but unsupported model (or revision) must prevent guessing.
+        return { model: null, blocked: true };
+      }
+    }
+    return { model: strong && seen.size === 1 ? [...seen][0] : null, blocked: seen.size > 1 };
   }
   function runtime() {
     if (!library) {
@@ -95,24 +130,32 @@
     preview.height = Math.max(1, Math.round(source.height * scale));
     const ctx = preview.getContext('2d');
     ctx.drawImage(source, 0, 0, preview.width, preview.height);
-    const y = preview.height * Number(topLine.value) / 100;
-    const bottom = preview.height * Number(bottomLine.value) / 100;
+    const bounds = selection(preview.width, preview.height);
     ctx.fillStyle = 'rgba(12,35,31,0.63)';
-    ctx.fillRect(0, 0, preview.width, y);
-    ctx.fillRect(0, bottom, preview.width, preview.height - bottom);
+    ctx.beginPath();
+    ctx.rect(0, 0, preview.width, preview.height);
+    ctx.rect(bounds.x, bounds.y, bounds.width, bounds.height);
+    ctx.fill('evenodd');
     ctx.strokeStyle = '#6be9a1';
     ctx.lineWidth = 2;
-    ctx.strokeRect(1, y + 1, preview.width - 2, Math.max(1, bottom - y - 2));
+    ctx.strokeRect(bounds.x + 1, bounds.y + 1, Math.max(1, bounds.width - 2), Math.max(1, bounds.height - 2));
+  }
+  function selection(width, height) {
+    const x = Math.floor(width * Number(leftLine.value) / 100);
+    const y = Math.floor(height * Number(topLine.value) / 100);
+    return { x, y, width: Math.max(1, Math.round(width * Number(rightLine.value) / 100) - x),
+      height: Math.max(1, Math.round(height * Number(bottomLine.value) / 100) - y) };
   }
   function changeCrop(event) {
-    let top = Number(topLine.value), bottom = Number(bottomLine.value);
-    if (bottom - top < 4) {
-      if (event.target === topLine) topLine.value = Math.max(0, bottom - 4);
-      else bottomLine.value = Math.min(100, top + 4);
+    const vertical = event.target === topLine || event.target === bottomLine;
+    const [start, end] = vertical ? [topLine, bottomLine] : [leftLine, rightLine];
+    if (Number(end.value) - Number(start.value) < 4) {
+      if (event.target === start) start.value = Math.max(0, Number(end.value) - 4);
+      else end.value = Math.min(100, Number(start.value) + 4);
     }
     detected = null; controls(); draw();
   }
-  topLine.oninput = bottomLine.oninput = changeCrop;
+  for (const range of [topLine, bottomLine, leftLine, rightLine]) range.oninput = changeCrop;
   async function loadPhoto(getBlob) {
     const id = ++currentId;
     release(); detected = null; pending = false; controls();
@@ -122,9 +165,9 @@
       const bitmap = await createImageBitmap(blob, { imageOrientation: 'from-image' });
       if (id !== currentId) { bitmap.close(); return; }
       source = bitmap;
-      topLine.value = 0; bottomLine.value = 100;
+      topLine.value = 0; bottomLine.value = 100; leftLine.value = 0; rightLine.value = 100;
       draw(); controls();
-      status.textContent = 'Выделите строку с моделью и нажмите «Прочитать модель».';
+      status.textContent = 'Нажмите «Прочитать модель». Выделите строку с моделью, если полную наклейку прочитать не удалось.';
     } catch {
       if (id === currentId) status.textContent = 'Не удалось открыть изображение. Подойдёт JPG, PNG или WebP до 15 МБ. Модель также можно выбрать вручную.';
     }
@@ -156,13 +199,13 @@
     status.textContent = 'Читаю надпись на этом устройстве…';
     let worker, deadline, expired = false;
     try {
-      const y = Math.floor(source.height * Number(topLine.value) / 100);
-      const sh = Math.max(1, Math.round(source.height * Number(bottomLine.value) / 100) - y);
-      const scale = Math.min(2, 1600 / source.width, 1000 / sh);
+      const bounds = selection(source.width, source.height);
+      const scale = Math.min(2, 1600 / bounds.width, 1000 / bounds.height);
       const canvas = el('canvas', '');
-      canvas.width = Math.max(1, Math.round(source.width * scale));
-      canvas.height = Math.max(1, Math.round(sh * scale));
-      canvas.getContext('2d').drawImage(source, 0, y, source.width, sh, 0, 0, canvas.width, canvas.height);
+      canvas.width = Math.max(1, Math.round(bounds.width * scale));
+      canvas.height = Math.max(1, Math.round(bounds.height * scale));
+      canvas.getContext('2d').drawImage(source, bounds.x, bounds.y, bounds.width, bounds.height,
+        0, 0, canvas.width, canvas.height);
       // A separate timeout also resolves worker bootstrap failures in older browsers.
       const recognize = async () => {
         const api = await runtime();
@@ -170,10 +213,17 @@
         worker = await api.createWorker('eng', 1, { workerPath:'/ocr-assets/worker.min.js',
           corePath:'/ocr-assets', langPath:'/ocr-assets', workerBlobURL:false, errorHandler: () => {} });
         if (id !== currentId || expired) { await worker.terminate(); return; }
-        await worker.setParameters({ tessedit_pageseg_mode: canvas.width / canvas.height > 3.5 ? '7' : '6' });
-        const {data} = await worker.recognize(canvas);
-        if (id !== currentId || expired) return;
-        detected = data.confidence >= 65 ? modelIn(data.text) : null;
+        // Trust the confidence of the model line. Barcodes and certification marks degrade the page average.
+        const singleLine = canvas.width / canvas.height > 8;
+        const modes = singleLine ? ['7'] : ['6', canvas.width / canvas.height > 3 ? '7' : '11'];
+        for (const mode of modes) {
+          await worker.setParameters({ tessedit_pageseg_mode: mode });
+          const {data} = await worker.recognize(canvas, {}, { blocks: true });
+          if (id !== currentId || expired) return;
+          const reading = readModel(data);
+          detected = reading.model;
+          if (detected || reading.blocked) break;
+        }
         if (detected) {
           status.textContent = 'Похоже на ' + names[detected] + '. Сверьте с наклейкой.';
           accept.textContent = 'Подтвердить ' + names[detected];

@@ -8,6 +8,7 @@
   <link rel="stylesheet" href="/static/styles.css">
   <script src="/static/app.js" defer></script>
   <script src="/static/photo.js" defer></script>
+  <script src="/static/voice.js" defer></script>
 </head>
 <body>
   <a href="#main" class="skip-link">К содержанию</a>
@@ -47,12 +48,17 @@
           </header>
           <div class="chat-content">
             <div id="messages" class="messages" aria-label="Сообщения" role="log" aria-live="polite" aria-relevant="additions"></div>
+            <div id="reply-audio" class="reply-audio" hidden>
+              <button id="listen-reply" type="button" class="text-action" aria-describedby="reply-audio-status">Прослушать ответ</button>
+              <span id="reply-audio-status" role="status"></span>
+            </div>
             <div id="product-context" hidden></div>
             <section id="step-panel" class="step-panel" aria-label="Варианты ответа"></section>
           </div>
           <div class="message-controls">
             <details id="photo-details" class="photo-wrap">
               <summary><span class="camera-mark" aria-hidden="true"></span> Прочитать наклейку роутера</summary>
+              <p class="helper">Для первого чтения оставьте наклейку целиком в рамке. Если модель не определилась, приблизьте строку Model вместе с Ver. или напишите название в чат.</p>
               <div id="router-photo"></div>
             </details>
             <form id="chat-form">
@@ -75,7 +81,7 @@
         <button id="refresh-orders" type="button" class="text-action"><span aria-hidden="true">↻</span> Обновить</button>
       </div>
       <section id="metrics" class="metrics panel" aria-labelledby="metrics-title" hidden>
-        <div><h2 id="metrics-title">Воронка стенда</h2><p id="metrics-note" class="helper">Учебные сессии.</p></div>
+        <div><h2 id="metrics-title">Воронка стенда</h2><p id="metrics-note" class="helper">Учебные сессии.</p><a href="/quality" class="text-action">Как проверяли консультанта</a></div>
         <dl id="metrics-values" class="metric-grid"></dl>
       </section>
       <div id="orders-list" class="orders-list"></div>

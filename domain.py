@@ -2,6 +2,7 @@
 
 import json
 from pathlib import Path
+import billing
 
 
 CATALOG = json.loads(Path(__file__).with_name("catalog.json").read_text(encoding="utf-8"))
@@ -22,22 +23,36 @@ def _enum(values, key, choices):
     return value if isinstance(value, str) and value in choices else None
 
 
-def _available(home, allow_promos):
+def _terms(code, days):
+    plan = OFFERS[code]
+    if days != 30:
+        return billing.pass_cost(code, days, plan["connection_rub"])
+    return {"payment_days":plan["promo_days"] or 30,
+            "prepayment_rub":plan["activation_rub"] if plan["promo_days"] else plan["recurring_rub"],
+            "recurring_rub":plan["recurring_rub"], "connection_rub":plan["connection_rub"]}
+
+
+def _available(home, allow_promos, cap=None, days=30):
     return [key for key in HOMES.get(home, {}).get("offers", [])
-            if allow_promos or not OFFERS[key]["promo_days"]]
+            if (not OFFERS[key]["promo_days"] or allow_promos is True
+                or isinstance(allow_promos, frozenset) and key in allow_promos)
+            and (cost := _terms(key, days)) and (cap is None or cost["recurring_rub"] <= cap)]
 
 
 def _start_price(offer):
+    if "prepayment_rub" in offer:
+        return offer["prepayment_rub"] + offer["connection_rub"]
     payment = offer["activation_rub"] if offer["promo_days"] else offer["recurring_rub"]
     return payment + offer["connection_rub"]
 
 
 def _ranked_offers(state, allow_promos=True):
-    options = _available(state["home"], allow_promos)
+    days = state.get("billing_days", 30)
+    options = _available(state["home"], allow_promos, state.get("monthly_budget_rub"), days)
     if len(options) <= 1:
         return options
     by_speed = sorted(options, key=lambda code: OFFERS[code]["speed_mbps"])
-    basic = min(by_speed, key=lambda code: _start_price(OFFERS[code]))
+    basic = min(by_speed, key=lambda code: _start_price(_terms(code, days)))
     selected = state["offer"]
     if selected not in options:
         if state["usage"] == "downloads":
@@ -74,16 +89,48 @@ def apply_changes(state: dict, changes: dict, *, allow_promos=True) -> dict:
     changes = changes if isinstance(changes, dict) else {}
     allowed_facts = {"home": HOMES, "router": ROUTERS, "usage": USAGES}
     old = {key: _enum(previous, key, allowed) for key, allowed in allowed_facts.items()}
-    old["offer"] = _enum(previous, "offer", _available(old["home"], allow_promos))
+    prior_cap = previous.get("monthly_budget_rub")
+    if type(prior_cap) is int and 0 <= prior_cap <= 999999:
+        old["monthly_budget_rub"] = prior_cap
+    old_days = previous.get("billing_days", 30)
+    if type(old_days) is int and old_days in billing.ADVERTISED_MONTHS and previous.get("offer") in billing.PASS_PRICES:
+        old["billing_days"] = old_days
+    old["offer"] = _enum(previous, "offer", _available(old["home"], allow_promos, old.get("monthly_budget_rub"), old.get("billing_days",30)))
     result = initial_state()
+    cap = changes.get("monthly_budget_rub", old.get("monthly_budget_rub"))
+    if type(cap) is int and 0 <= cap <= 999999:
+        result["monthly_budget_rub"] = cap
     for key, allowed in allowed_facts.items():
         result[key] = _enum(changes, key, allowed) or old[key]
 
-    allowed_offers = _available(result["home"], allow_promos)
+    if "billing_days" in changes and (type(changes["billing_days"]) is not int or changes["billing_days"] not in billing.TERMS):
+        raise billing.SelectionError("Выберите 30, 90, 180 или 365 дней.")
+    requested_days = changes.get("billing_days")
+    same_home = result["home"] == old["home"]
+    same_offer = "offer" not in changes or changes["offer"] == old["offer"]
+    cap = result.get("monthly_budget_rub")
+    active = changes.get("offer")
+    if requested_days is not None and not active and same_home:
+        active = _selected_offer(old, allow_promos)
+    if requested_days == 30 and OFFERS.get(active, {}).get("promo_days"):
+        raise billing.SelectionError("У акции фиксированный срок. Для ежемесячной оплаты выберите обычный Т-тариф.")
+    if requested_days in billing.ADVERTISED_MONTHS:
+        eligible = _available(result["home"], allow_promos, cap, requested_days)
+        if not active and len(eligible) == 1:
+            active = eligible[0]
+        if not active or active not in eligible:
+            raise billing.SelectionError("Для такого абонемента выберите обычный Т-тариф по адресу в пределах указанного бюджета. Акционные предложения имеют собственный срок.")
+        result["billing_days"] = requested_days
+        result["offer"] = active
+    elif requested_days is None and same_home and same_offer and "billing_days" in old:
+        if old["offer"] in _available(result["home"], allow_promos, cap, old["billing_days"]):
+            result["billing_days"] = old["billing_days"]
+
+    allowed_offers = _available(result["home"], allow_promos, cap, result.get("billing_days",30))
     requested = _enum(changes, "offer", allowed_offers)
-    result["offer"] = requested or old["offer"]
+    result["offer"] = result["offer"] or requested or _enum(old, "offer", allowed_offers)
     # Treat a move to a different home as a fresh quote, even if offers overlap.
-    if result["home"] != old["home"]:
+    if not same_home and requested_days not in billing.ADVERTISED_MONTHS:
         result["offer"] = requested
 
     equipment = _enum(changes, "equipment", ("keep", "add"))
@@ -103,7 +150,7 @@ def _reason(offer_id, usage):
         return (f"До {speed} Мбит/с для одновременных звонков и больших загрузок. "
                 "Проверьте предел порта своего роутера в сравнении.")
     if speed == 250:
-        return "До 250 Мбит/с для повседневных задач и видеозвонков. Оплата за 30 дней."
+        return "До 250 Мбит/с для повседневных задач и видеозвонков."
     if usage == "family":
         return "Доступный по цене вариант. Несколько человек делят 100 Мбит/с, крупные загрузки во время звонка стоит ограничить."
     if usage == "downloads":
@@ -183,7 +230,7 @@ def _base_quote(state, home, offer):
         "usage": state["usage"], "usage_label": USAGES.get(state["usage"]),
         "router_id": state["router"], "router_label": ROUTERS.get(state["router"], {}).get("label"),
         **{key: offer[key] if offer else None for key in financial},
-        "equipment": None, "equipment_label": None, "equipment_rub": None,
+        "equipment": None, "equipment_label": None, "equipment_rub": None, "payment_days":None, "prepayment_rub":None,
         "upfront_rub": None, "wan_mbps": None, "limit_mbps": None, "terms": None,
     }
 
@@ -193,8 +240,10 @@ def view(state: dict, *, allow_promos=True) -> dict:
     state = apply_changes(state, {}, allow_promos=allow_promos)
     home = HOMES.get(state["home"], {})
     router = ROUTERS.get(state["router"], {})
+    days = state.get("billing_days", 30)
+    cap = state.get("monthly_budget_rub")
     offers = [
-        {"id": code, **OFFERS[code], "reason": _reason(code, state["usage"])}
+        {"id": code, **OFFERS[code], **_terms(code,days), "reason": _reason(code, state["usage"])}
         for code in _ranked_offers(state, allow_promos)
     ]
     selected = _selected_offer(state, allow_promos)
@@ -212,13 +261,17 @@ def view(state: dict, *, allow_promos=True) -> dict:
     elif offer:
         quote = _base_quote(state, home, offer)
         selected_gear = next(item for item in comparison if item["equipment"] == state["equipment"])
-        if offer["promo_days"]:
+        if days > 30:
+            terms = (f"Абонемент на {days} дней оплачивается целиком при подключении. "
+                     "Указанная месячная ставка — эквивалент этого платежа.")
+        elif offer["promo_days"]:
             terms = CATALOG["promo_terms"]
         elif offer["id"] in ("T400", "T800"):
             terms = CATALOG["higher_connection_terms"]
         else:
             terms = CATALOG["standard_terms"]
         quote.update({
+            "payment_days":offer["payment_days"], "prepayment_rub":offer["prepayment_rub"],
             "equipment": selected_gear["equipment"], "equipment_label": selected_gear["label"],
             "equipment_rub": selected_gear["equipment_rub"], "agreed_router_id": selected_gear["router_id"],
             "agreed_router_label": selected_gear["router_label"], "wan_mbps": selected_gear["wan_mbps"],
@@ -241,12 +294,44 @@ def view(state: dict, *, allow_promos=True) -> dict:
     ]
     if quote:
         quote["evidence"] = [dict(item) for item in evidence]
+    budget_note = None
+    available = _available(state["home"], allow_promos, cap, days)
+    unrestricted = _available(state["home"], allow_promos)
+    payment_options = []
+    for code in unrestricted:
+        if code not in billing.PASS_PRICES:
+            continue
+        for term in billing.TERMS:
+            cost = _terms(code, term)
+            payment_options.append({"offer_id":code, "offer_label":OFFERS[code]["name"], **cost,
+                                    "upfront_without_equipment_rub":cost["prepayment_rub"] + cost["connection_rub"],
+                                    "within_budget":cap is None or cost["recurring_rub"] <= cap,
+                                    "selected":code == selected and term == days})
+    budget_no_match = cap is not None and bool(unrestricted) and not available
+    if cap is not None:
+        budget_note = f"Ваш предел — {cap:,} ₽ за 30 дней.".replace(",", " ")
+        if budget_no_match:
+            low_code = min(unrestricted, key=lambda key: OFFERS[key]["recurring_rub"])
+            cheapest = OFFERS[low_code]
+            evidence.append({**CATALOG["sources"][low_code], "checked_at":CATALOG["checked_at"]})
+            low = f"{cheapest['recurring_rub']:,}".replace(",", " ")
+            budget_note += f" При оплате за 30 дней подходящих вариантов по этому адресу нет. Самый доступный — «{cheapest['name']}» за {low} ₽. Можно отдельно сравнить абонементы с предоплатой или изменить предел."
+        elif quote and quote.get("kind") == "connection":
+            quote["monthly_budget_rub"] = cap
+            period = f"{quote['recurring_rub']:,}".replace(",", " ")
+            first = f"{quote['upfront_rub']:,}".replace(",", " ")
+            budget_note += f" «{quote['offer_label']}» — {period} ₽ в месяц в пересчёте. Платёж при подключении с выбранным оборудованием — {first} ₽."
+            if days > 30:
+                budget_note += f" В эту сумму входит абонемент на {days} дней."
+            if quote["promo_days"]:
+                budget_note += f" Эта ставка действует во время акции, {quote['promo_days']} дней. Дальнейшую цену нужно уточнить."
     return {
         **state, "offer": selected, "coverage": coverage, "home_label": home.get("label"),
         "coverage_reason": home.get("reason"), "coverage_note": CATALOG["coverage_note"],
         "router_label": router.get("label"), "router_wan_mbps": router.get("wan_mbps"),
         "usage_label": USAGES.get(state["usage"]), "offers": offers,
-        "available_offer_ids": _available(state["home"], allow_promos), "comparison": comparison,
+        "available_offer_ids": available, "comparison": comparison, "budget_note": budget_note, "budget_no_match": budget_no_match,
+        "billing_options":payment_options,
         "comparison_note": CATALOG["estimate_note"], "plan_comparison": _plan_comparison(state, offers),
         "quote": quote, "ready": ready,
         "order_kind": quote["kind"] if quote else None, "evidence": evidence,

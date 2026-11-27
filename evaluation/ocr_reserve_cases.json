@@ -1,0 +1,38 @@
+{
+  "protocol": "Source-disjoint reserve frozen before any OCR. Read expectations from visible label only. Never infer a revision from a file name, filing ID or filing title. The same source pixels go through the browser twice: entire input, then a human-defined rectangle. Both frames are correlated. No model changes or second guesses after the freeze.",
+  "coordinates": "Page is one-based. page_box_pt is in displayed PDF points (top-left, right and bottom excluded), including the PDF's own rotation. Rasterize at 4 pixels per point with PyMuPDF, crop, then rotate the result clockwise when specified. widget_xyxy_pct is the left/top/right/bottom sliders (percent of that upright input). No retyping, enhancement or clean-up.",
+  "sources": {
+    "c50v2": {
+      "exhibit": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=2957882",
+      "pdf": "https://fccid.io/TE7C50V2/Label/Label-2957882.pdf",
+      "sha256": "d30d76807394b8ae9b2c6ce5da06a0fecaf1f9b571d216e0de92a166b4522c6c"
+    },
+    "decov2": {
+      "exhibit": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=5858276",
+      "pdf": "https://fccid.io/2AXJ4M4V2/Label/Label-5858276.pdf",
+      "sha256": "1c6fc8f5bd13eb9a21c23d060ae2981da2b179f6cefa09200bf2056ac4b3009b"
+    },
+    "legacy-early": {
+      "exhibit": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=1196131",
+      "pdf": "https://fccid.io/TE7WR740N/Label/Label-1196131.pdf",
+      "sha256": "7b905c7d6399734b791d8193f7f7bb02d2900230eaefcefb0406db4b416b3243"
+    },
+    "legacy-v5": {
+      "exhibit": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=2483648",
+      "pdf": "https://fccid.io/TE7WR741NXV5/Label/Label-2483648.pdf",
+      "sha256": "aa858720b58f90ac79b60a8fa55e55054eb40ede67daaadff58328bdc768f5c0"
+    },
+    "guide740": {
+      "pdf": "https://static.tp-link.com/resources/document/TL-WR741ND_V5_QIG.pdf",
+      "sha256": "28e885a1ef9dd1ff6dc379bfb8afaba79d50a7df17260c75c60bacd90ea53d02"
+    }
+  },
+  "cases": [
+    {"key":"c50-label","source":"c50v2","page":1,"page_box_pt":[96,150,311,277],"widget_xyxy_pct":[4,18,33,26],"expected":"C50","visible":"Archer C50 field on the dark label. Version 2.0 on the white factory sticker."},
+    {"key":"deco-label","source":"decov2","page":1,"page_box_pt":[323,198,541,295],"widget_xyxy_pct":[17,50,48,57],"expected":"DECO_M4","visible":"Deco M4R(US), Ver 2.0 on the small white factory sticker."},
+    {"key":"early-740-no-version","source":"legacy-early","page":1,"page_box_pt":[102,191,378,313],"widget_xyxy_pct":[5,31,34,40],"expected":null,"visible":"TL-WR740N, no printed revision or filled version sticker. Only V5 is supported."},
+    {"key":"740-artwork-no-version","source":"legacy-v5","page":1,"page_box_pt":[176,455,301,667],"rotate_clockwise":90,"widget_xyxy_pct":[7,23,42,31],"expected":null,"visible":"TL-WR740N, blank space for the version sticker. Filing metadata and regulatory ID do not establish the visible customer unit revision."},
+    {"key":"740-lab-handwriting","source":"legacy-v5","page":2,"page_box_pt":[62,0,782,471],"widget_xyxy_pct":[42,33,62,43],"expected":"WR740N","visible":"Real unit underside. Small handwritten model line reads TL-WR740N(UN)5.0. No Latin Model heading, low native resolution."},
+    {"key":"740-guide-printed-version","source":"guide740","page":1,"page_box_pt":[632,716,787,808],"widget_xyxy_pct":[44,38,90,45],"expected":"WR740N","visible":"Manufacturer guide shows TL-WR740N and Ver 5.0 on the same line of the white sticker. The blue Wi-Fi callout lower down is not the model."}
+  ]
+}

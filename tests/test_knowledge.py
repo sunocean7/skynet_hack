@@ -97,7 +97,7 @@ class KnowledgeTests(unittest.TestCase):
                 answer = self.ask(question)
                 for fragment in expected:
                     self.assertIn(fragment, answer["text"])
-        for question in ("Какие порты у Cudy M3000 v9?", "Какие порты у Cudy M3000S?"):
+        for question in ("Какие порты у Cudy M3000 v9?", "Какие порты у Cudy M3000S?", "Какие порты у Deco E4?"):
             unknown = self.ask(question)
             self.assertEqual(unknown["topic"], "unverified_device")
             self.assertNotIn("C54", unknown["text"])

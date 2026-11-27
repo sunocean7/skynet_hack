@@ -7,6 +7,7 @@ import mimetypes
 import os
 import re
 import secrets
+import socket
 import sqlite3
 import threading
 import time
@@ -20,15 +21,19 @@ from urllib.parse import urlsplit, unquote, parse_qs
 
 import domain
 import knowledge
+import budget
+import billing
+import installation
 import language
 import casework
 import grounding
+import self_check
 from site_routes import snapshot_path
 
 
 ROOT = Path(__file__).resolve().parent
 HELLO = "Привет! Я Скай. Помогу подобрать домашний интернет и проверить, какую скорость поддержит ваш роутер. С какого учебного адреса начнём?"
-FIELDS = {"home", "router", "usage", "equipment", "offer"}
+FIELDS = {"home", "router", "usage", "equipment", "offer", "billing_days"}
 
 
 def cash(value):
@@ -106,15 +111,35 @@ def update_eligibility(context, state, text):
         context.pop("previously_connected", None)
 
 
+def promotion_policy(state, context):
+    if context.get("existing_customer") or state.get("home") in context.get("previously_connected", []):
+        return False
+    day = context.get("installation_window")
+    if day:
+        return frozenset(key for key, plan in domain.OFFERS.items() if plan["promo_days"] and installation.eligible(day, plan))
+    return True
+
+
 def enrich_view(state, context, pending):
     home_id = state.get("home")
-    allow_promos = not (context.get("existing_customer") or home_id in context.get("previously_connected", []))
+    allow_promos = promotion_policy(state, context)
     view = domain.view(state, allow_promos=allow_promos)
+    window = context.get("installation_window")
+    if window:
+        label = installation.label(window)
+        view["requested_connection_window"] = window
+        view["schedule_note"] = f"Запрошенная дата подключения — {label}." if len(window) == 10 else f"Запрошенный месяц подключения — {label}."
+        expired = [k for k in domain.HOMES.get(home_id, {}).get("offers", []) if not installation.eligible(window, domain.OFFERS[k])]
+        if expired:
+            view["schedule_note"] += " Ноябрьская акция не действует на этот срок. Обычные условия зависят от выбранного дома."
+            view["evidence"].append({**domain.CATALOG["sources"][expired[0]], "checked_at":domain.CATALOG["checked_at"]})
+        if view.get("quote"):
+            view["quote"]["requested_connection_window"] = window
     if home_id and os.environ.get("SKYNET_COVERAGE_STATUS") == "unavailable":
         # A failed directory lookup is never evidence that a home has no coverage.
         view.update(coverage="unavailable", coverage_reason="Сейчас справочник покрытия недоступен. Расчёт сохранён. Повторите проверку после восстановления связи.",
                     offers=[], available_offer_ids=[], offer=None, comparison=[], plan_comparison=None, quote=None,
-                    ready=False, order_kind=None, evidence=[])
+                    ready=False, order_kind=None, evidence=[], budget_no_match=False, budget_note=None, billing_options=[])
     household = context.get("household", {})
     parts = []
     for key, label in [("people", "Человек дома"), ("simultaneous_calls", "Одновременных звонков")]:
@@ -134,8 +159,9 @@ def enrich_view(state, context, pending):
             view["quote"]["address_ref"] = context["address_ref"]
         else:
             view["ready"] = False
-    if view["coverage"] != "unavailable" and not allow_promos and any(domain.OFFERS[code]["promo_days"] for code in domain.HOMES.get(home_id, {}).get("offers", [])):
-        view["eligibility_note"] = ("Для указанного случая доступны обычные условия. Адресные акции исключены." if view["offers"] else
+    if view["coverage"] != "unavailable" and allow_promos is False and any(domain.OFFERS[code]["promo_days"] for code in domain.HOMES.get(home_id, {}).get("offers", [])):
+        has_standard = any(not domain.OFFERS[key]["promo_days"] for key in domain.HOMES.get(home_id, {}).get("offers", []))
+        view["eligibility_note"] = ("Для указанного случая доступны обычные условия. Адресные акции исключены." if has_standard else
                                     "У акций этого учебного дома есть условие первого подключения. Обычный тариф по этому адресу должен подтвердить оператор.")
     if pending:
         view["ready"] = False
@@ -145,7 +171,8 @@ def enrich_view(state, context, pending):
 def action_text(changes, view):
     labels = {"home": view.get("home_label"), "router": view.get("router_label"),
               "usage": view.get("usage_label"), "offer": domain.OFFERS.get(changes.get("offer"), {}).get("name"),
-              "equipment": {"keep": "Оставить свой роутер", "add": "Купить новый роутер"}.get(changes.get("equipment"))}
+              "equipment": {"keep": "Оставить свой роутер", "add": "Купить новый роутер"}.get(changes.get("equipment")),
+              "billing_days": f"Оплата за {changes.get('billing_days')} дней"}
     return ". ".join(str(labels[key]) for key in changes if labels.get(key))
 
 
@@ -158,6 +185,8 @@ def summarize_change(before, after):
     if old and new:
         if old.get("offer_id") != new.get("offer_id"):
             items.append(f"Тариф · {old.get('offer_label')} → {new.get('offer_label')}")
+        if old.get("payment_days") and new.get("payment_days") and old["payment_days"] != new["payment_days"]:
+            items.append(f"Срок оплаты · {old['payment_days']} дней → {new['payment_days']} дней")
         for key, label in [("equipment_rub", "Оборудование"), ("activation_rub", "Активация"), ("recurring_rub", "За 30 дней")]:
             a, b = old.get(key), new.get(key)
             if isinstance(a, int) and isinstance(b, int) and a != b:
@@ -178,6 +207,8 @@ def reply(parsed, view):
         return "Уточните корпус. В демонстрационном справочнике у дома 10 на Учебной есть корпуса 1 и 2, а доступные условия у них разные."
     if clarify == "router" or (topic == "router" and view.get("router") in (None, "UNKNOWN")):
         return "Посмотрите снизу на наклейку и найдите слово Model или «Модель». Можно выбрать фото в разделе «Прочитать наклейку». Достаточно названия модели, пароль Wi-Fi не нужен."
+    if view.get("budget_note") and (view.get("budget_no_match") or parsed.get("budget_requested")):
+        return view["budget_note"]
     if view.get("eligibility_note") and not view.get("offers"):
         return view["eligibility_note"]
     if intent == "submit":
@@ -407,6 +438,29 @@ class Desk:
                 if not changes and parsed.get("intent") == "update":
                     parsed["intent"] = "ask"
             resolve_stated_context(parsed, asserted if asserted is not None else text)
+            if parsed["intent"] not in ("offtopic", "hold"):
+                statement = text if asserted is None else asserted
+                term = billing.requested_term(statement)
+                if term:
+                    parsed.setdefault("changes", {})["billing_days"] = term
+                    parsed["intent"] = "update"
+                elif asserted is not None and not cited and billing.mentioned_term(text.casefold()) and re.search(r"\bесли\b|абонемент", text, re.I):
+                    parsed["term_preview"] = billing.mentioned_term(text.casefold())
+                date_request = installation.requested(text, domain.CATALOG["checked_at"], bool(current["view"].get("requested_connection_window")))
+                if date_request:
+                    date_assertion = installation.requested(statement, domain.CATALOG["checked_at"], bool(current["view"].get("requested_connection_window")))
+                    if date_assertion and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
+                        parsed["installation_window"] = date_assertion
+                    else:
+                        parsed["schedule_preview"] = date_request
+                limit = budget.parse(text)
+                if limit:
+                    if budget.parse(statement) and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
+                        parsed.setdefault("changes", {}).update(limit)
+                        parsed["budget_requested"] = True
+                        parsed["intent"] = "update"
+                    else:
+                        parsed["budget_preview"] = limit
         elif operation == "action":
             changes = body.get("changes")
             if "address_fixture" in body:
@@ -424,7 +478,8 @@ class Desk:
                     raise Problem(422, "У дома 10 несколько корпусов. Укажите корпус.")
             choices = {**language.FIELDS, "home": domain.HOMES, "offer": domain.OFFERS}
             if (not isinstance(changes, dict) or not changes or not set(changes) <= FIELDS
-                    or any(not isinstance(value, str) or value not in choices[key] for key, value in changes.items())):
+                    or any(not isinstance(value, str) or value not in choices[key] for key, value in changes.items() if key != "billing_days")
+                    or ("billing_days" in changes and (type(changes["billing_days"]) is not int or changes["billing_days"] not in billing.TERMS))):
                 raise Problem(400, "Эта комбинация полей и значений недоступна.")
             parsed = {"changes": changes, "intent": "update", "topic": "general"}
         with self.lock, closing(self.connect()) as db, db:
@@ -468,20 +523,28 @@ class Desk:
                 if created:
                     self.append(chat, "assistant", f"Обращение {ref} принято. Специалист увидит выбранные условия и тему «{casework.REASONS[reason]}». Статус доступен в разделе «Мои обращения».")
             elif operation in ("message", "action"):
-                try:
-                    next_state = domain.apply_changes(state.copy(), parsed.get("changes") or {})
-                except (TypeError, ValueError, KeyError):
-                    raise Problem(400, "Проверьте выбранные условия.")
                 changes = parsed.get("changes") or {}
                 updated_pending = [field for field in pending if field not in changes]
                 unresolved = parsed.get("clarify")
                 if unresolved in ("home", "router") and unresolved not in updated_pending:
                     updated_pending.append(unresolved)
                 next_context = copy.deepcopy(context)
+                if parsed.get("installation_window"):
+                    next_context["installation_window"] = parsed["installation_window"]
                 factual = (text if asserted is None else asserted).casefold().replace("ё", "е")
-                update_eligibility(next_context, next_state, factual or ("выбор дома" if "home" in changes else ""))
-                if next_context.get("existing_customer") or next_state["home"] in next_context.get("previously_connected", []):
-                    next_state = domain.apply_changes(state, changes, allow_promos=False)
+                prospective = {**state, **changes}
+                update_eligibility(next_context, prospective, factual or ("выбор дома" if "home" in changes else ""))
+                promo_policy = promotion_policy(prospective, next_context)
+                try:
+                    next_state = domain.apply_changes(state, changes, allow_promos=promo_policy)
+                except billing.SelectionError as exc:
+                    if operation == "action":
+                        raise Problem(422, str(exc))
+                    parsed["billing_error"] = str(exc)
+                    changes = {k:v for k,v in changes.items() if k not in ("offer","billing_days")}
+                    next_state = domain.apply_changes(state, changes, allow_promos=promo_policy)
+                except (TypeError, ValueError, KeyError):
+                    raise Problem(400, "Проверьте выбранные условия.")
                 if "home" in changes:
                     next_context.pop("address_ref", None)
                     next_context.pop("address_label", None)
@@ -522,10 +585,56 @@ class Desk:
                               "Могу передать вопрос специалисту. ")
                     self.append(chat, "assistant", answer + "Перед отправкой посмотрите сводку по вашему подбору.",
                                 handoff_reason=parsed["handoff"])
+                elif parsed.get("billing_error"):
+                    self.append(chat, "assistant", parsed["billing_error"])
+                elif "billing_days" in changes:
+                    quote = after.get("quote") or {}
+                    if quote.get("offer_id"):
+                        self.append(chat, "assistant", f"Для «{quote['offer_label']}» выбрана оплата за {quote['payment_days']} дней. "
+                                    f"Предоплата — {cash(quote['prepayment_rub'])}, подключение — {cash(quote['connection_rub'])}, "
+                                    f"оборудование — {cash(quote['equipment_rub'])}. Всего при подключении — {cash(quote['upfront_rub'])}.",
+                                    quote["evidence"])
+                    else:
+                        self.append(chat, "assistant", after.get("budget_note") or "Длинный абонемент снят. Выберите подходящий тариф.")
+                elif parsed.get("term_preview"):
+                    period = parsed["term_preview"]
+                    options = [opt for opt in after["billing_options"] if opt["payment_days"] == period and opt["within_budget"]]
+                    if any(opt["offer_id"] == after["offer"] for opt in options):
+                        options = [opt for opt in options if opt["offer_id"] == after["offer"]]
+                    rows = [f"«{opt['offer_label']}» — {cash(opt['prepayment_rub'])} за {period} дней, подключение {cash(opt['connection_rub'])}" for opt in options]
+                    answer = ". ".join(rows) if rows else "Для этого дома и бюджета подходящего варианта на такой срок нет."
+                    self.append(chat, "assistant", answer + " Текущий выбор сохранён.", after.get("evidence"))
+                elif parsed.get("schedule_preview") or parsed.get("installation_window"):
+                    preview = (enrich_view(next_state, {**next_context, "installation_window":parsed["schedule_preview"]}, updated_pending)
+                               if parsed.get("schedule_preview") else after)
+                    note = preview.get("schedule_note") or ""
+                    if preview.get("budget_note"):
+                        note += " " + preview["budget_note"]
+                    if parsed.get("schedule_preview"):
+                        note += " Текущий выбор сохранён."
+                    self.append(chat, "assistant", note, preview.get("evidence"))
+                elif "budget_preview" in parsed:
+                    preview = enrich_view(domain.apply_changes(next_state, parsed["budget_preview"]), next_context, updated_pending)
+                    answer = preview["budget_note"] or "Без лимита покажу доступные по адресу тарифы."
+                    self.append(chat, "assistant", answer + " Текущий выбор сохранён.", preview.get("evidence"))
+                elif parsed.get("budget_requested") and after.get("monthly_budget_rub") is None:
+                    self.append(chat, "assistant", "Снял ограничение по ежемесячной оплате. Доступные варианты пересчитаны по вашему адресу.")
+                elif parsed.get("budget_requested") and after.get("budget_note"):
+                    self.append(chat, "assistant", after["budget_note"], after.get("evidence"))
                 elif cited and parsed.get("intent") not in ("hold", "submit") and not parsed.get("clarify"):
-                    self.append(chat, "assistant", cited["text"], cited["sources"], cited.get("trace"))
+                    explanation = cited["text"]
+                    if after.get("budget_no_match") and not before.get("budget_no_match"):
+                        explanation += " " + after["budget_note"]
+                    self.append(chat, "assistant", explanation, cited["sources"], cited.get("trace"))
                 else:
                     self.append(chat, "assistant", reply(parsed, after))
+                old_term = state.get("billing_days")
+                if old_term in billing.ADVERTISED_MONTHS and not next_state.get("billing_days") and "billing_days" not in changes:
+                    new_term = (after.get("quote") or {}).get("payment_days")
+                    notice = f"Прежний абонемент на {old_term} дней снят."
+                    if new_term:
+                        notice += f" Срок оплаты в новом расчёте — {new_term} дней."
+                    self.append(chat, "assistant", notice)
             else:
                 raise Problem(404, "Маршрут не найден.")
         return self.read(sid)
@@ -533,15 +642,22 @@ class Desk:
 
 class Handler(BaseHTTPRequestHandler):
     server_version = "SkyDesk/1"
+    protocol_version = "HTTP/1.1"
+    timeout = 20
 
     def log_message(self, *_):
         pass
 
-    def send_bytes(self, status, data, mime):
+    def send_bytes(self, status, data, mime, etag=None):
         self.send_response(status)
+        if status >= 400 and self.command == "POST":
+            self.close_connection = True
+            self.send_header("Connection", "close")
         self.send_header("Content-Type", mime)
         self.send_header("Content-Length", str(len(data)))
         self.send_header("Cache-Control", "no-store" if mime.startswith("application/json") else "no-cache")
+        if etag:
+            self.send_header("ETag", etag)
         self.send_header("X-Content-Type-Options", "nosniff")
         self.send_header("Referrer-Policy", "no-referrer")
         self.send_header("Content-Security-Policy", "default-src 'self'; script-src 'self' 'wasm-unsafe-eval'; "
@@ -584,7 +700,7 @@ class Handler(BaseHTTPRequestHandler):
                 return self.send_json(200, casework.form_packet(desk.read(sid)))
             return self.send_json(200, desk.read(sid) if path.endswith("session") else desk.orders(sid))
         if path == "/api/health":
-            return self.send_json(200, {"service": "skynet-mascot", "status": "ok", "ocr_ready": (ROOT / ".runtime/ocr/eng.traineddata.gz").is_file()})
+            return self.send_json(200, {"service": "skynet-mascot", "status": "ok", "launch_id": getattr(self.server, "launch_id", None), "ocr_ready": (ROOT / ".runtime/ocr/eng.traineddata.gz").is_file()})
         if path == "/api/metrics":
             return self.send_json(200, self.server.desk.metrics())
         if path == "/api/review-metrics":
@@ -610,16 +726,25 @@ class Handler(BaseHTTPRequestHandler):
         if not file.is_relative_to(folder.resolve()) or not file.is_file():
             return self.send_json(404, {"error": "Файл не найден."})
         mime = {".js": "text/javascript", ".wasm": "application/wasm", ".gz": "application/gzip"}.get(file.suffix) or mimetypes.guess_type(file.name)[0] or "application/octet-stream"
-        self.send_bytes(200, file.read_bytes(), mime)
+        stamp = file.stat()
+        etag = f'W/"{stamp.st_mtime_ns:x}-{stamp.st_size:x}"'
+        validators = {item.strip() for item in self.headers.get("If-None-Match", "").split(",")}
+        if etag in validators or "*" in validators:
+            self.send_response(304)
+            self.send_header("ETag", etag)
+            self.send_header("Cache-Control", "no-cache")
+            self.end_headers()
+            return
+        self.send_bytes(200, file.read_bytes(), mime, etag=etag)
 
     def do_POST(self):
         try:
             path = urlsplit(self.path).path
-            if path not in ("/api/message", "/api/action", "/api/confirm", "/api/reset", "/api/handoff", "/api/status"):
+            if path not in ("/api/message", "/api/action", "/api/confirm", "/api/reset", "/api/handoff", "/api/status", "/api/self-check"):
                 raise Problem(404, "Маршрут не найден.")
             origin = self.headers.get("Origin")
             host = self.headers.get("Host", "")
-            if origin and origin != "http://" + host:
+            if (origin is not None or path == "/api/self-check") and origin != "http://" + host:
                 raise Problem(403, "Запрос с другого сайта.")
             if self.headers.get_content_type() != "application/json":
                 raise Problem(415, "Нужен формат JSON.")
@@ -629,6 +754,16 @@ class Handler(BaseHTTPRequestHandler):
             body = json.loads(self.rfile.read(length))
             if not isinstance(body, dict):
                 raise ValueError()
+            if path == "/api/self-check":
+                if body:
+                    raise Problem(400, "Проверка использует встроенный сценарий без параметров.")
+                if not self.server.self_check_lock.acquire(blocking=False):
+                    raise Problem(409, "На этом сервере уже идёт проверка. Попробуйте ещё раз после её завершения.")
+                try:
+                    result = self_check.run(Desk)
+                finally:
+                    self.server.self_check_lock.release()
+                return self.send_json(200, result)
             result = (self.server.desk.set_status(self.sid(), body) if path == "/api/status" else
                       self.server.desk.mutate(self.sid(), path.split("/")[-1], body))
             self.send_json(200, result)
@@ -638,9 +773,23 @@ class Handler(BaseHTTPRequestHandler):
             self.send_json(HTTPStatus.BAD_REQUEST, {"error": "Проверьте формат запроса."})
 
 
+class LocalHTTPServer(ThreadingHTTPServer):
+    # The mirrored site loads many short-lived assets when a visitor refreshes a page.
+    request_queue_size = 128
+
+    if hasattr(socket, "SO_EXCLUSIVEADDRUSE"):
+        allow_reuse_address = False
+
+        def server_bind(self):
+            # Windows SO_REUSEADDR lets two distinct demos accept the same port.
+            self.socket.setsockopt(socket.SOL_SOCKET, socket.SO_EXCLUSIVEADDRUSE, 1)
+            super().server_bind()
+
+
 def make_server(port, database):
-    httpd = ThreadingHTTPServer(("127.0.0.1", port), Handler)
+    httpd = LocalHTTPServer(("127.0.0.1", port), Handler)
     httpd.desk = Desk(database)
+    httpd.self_check_lock = threading.Lock()
     return httpd
 
 

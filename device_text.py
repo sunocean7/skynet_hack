@@ -14,15 +14,19 @@ DEVICE_PATTERN = re.compile(
     }.items()) + r")(?!\w|[\-‐‑][a-z0-9])", re.IGNORECASE
 )
 REVISIONS = {"CUDY_M3000":{"1"}, "WR740N":{"5"}, "WR850N":{"2"}, "DECO_M4":{"1","2","3","4"}}
-REVISION = re.compile(r"^[\s,;]*(?:\([a-z]{2}\)\s*)?(?:(?:v(?:er(?:sion)?)?\.?|вер(?:сия|сии)?\.?|рев(?:изия|изии)?\.?)"
+REVISION = re.compile(r"^[\s,;]*(?:\([a-z]{2}\)\s*)?\(?(?:(?:v(?:er(?:sion)?)?\.?|вер(?:сия|сии)?\.?|рев(?:изия|изии)?\.?)"
                       r"\s*[:№]?\s*(\d{1,2})(?:[.,]\d+)?|(\d{1,2})\.\d+)\b", re.IGNORECASE)
-NAMED_VARIANT = re.compile(r"\b(?:(?:deco|деко|cudy|archer)\s+)?(?:wr|tl[-\s]?wr|m|ax|[сc])\s*[-\s]?\d+[a-zа-я0-9-]*\b", re.IGNORECASE)
+NAMED_VARIANT = re.compile(r"\b(?:(?:deco|деко|cudy|archer)\s+[a-zа-я]{0,10}|wr|tl[-\s]?wr|m|ax|[сc])"
+                           r"\s*[-\s]?\d+[a-zа-я0-9-]*\b", re.IGNORECASE)
 
 
-def supported_revision(match, text):
+def supported_revision(match, text, *, owned=False):
     allowed = REVISIONS.get(match.lastgroup)
     revision = REVISION.search(text[match.end():])
-    return not allowed or not revision or (revision[1] or revision[2]) in allowed
+    if not revision:
+        # A shop can quote its exact SKU. A customer's similarly named unit may be older.
+        return not (owned and match.lastgroup in {"CUDY_M3000", "WR740N"})
+    return not allowed or (revision[1] or revision[2]) in allowed
 
 
 def unmatched_device(text, matches):

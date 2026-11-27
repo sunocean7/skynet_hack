@@ -1,0 +1,926 @@
+{
+  "schema_version": 1,
+  "run_utc": "2026-11-27T22:31:01+00:00",
+  "scope": "Convenience sample of manufacturer-published labels and original applicant FCC exhibits. This is not field accuracy. Seven distinct devices; repeated framings of one device are correlated.",
+  "acquisition": "FCC links identify original exhibits. Because direct FCC binary delivery was inaccessible in this environment, identical-title applicant exhibit PDFs were downloaded from the linked public FCC filing mirror. The two FAQ images are from manufacturer CDNs. No customer images. No source image or raw OCR text in this report.",
+  "framing": "whole_label is a source-file crop of the label (or full published FAQ image). widget_band changes only the two existing vertical-crop sliders. tight_camera_framing additionally brings the printed model line into the camera frame, simulated by a tighter source-file crop; it does not demonstrate horizontal cropping in the product. Coordinates use top-left origin, half-open rectangles. Extracted PDF photograph uses native pixels; label artwork rasterized at 7 px/point without retyping, sharpening or generative enhancement. widget_rectangle selects the original model region using four available sliders in the widget; its input hash is identical to whole_label.",
+  "entry": "/site/ → Спросить Ская → iframe «Чат со Скаем» → OCR upload, normal sliders and button «Прочитать модель»; confirmations were not clicked. Isolated loopback demo server with temporary DB and local OCR assets. All detections are suggestions before confirmation.",
+  "browser": {
+    "name": "Microsoft Edge headless",
+    "version": "158.0.4370.45"
+  },
+  "implementation": {
+    "photo_js_sha256": "6c67a08d7f736502423b78722bfe254ed01e99c844bf9c23a774b32669916d87",
+    "ocr_manifest_sha256": "7cd7db150dae9354083adc024d6dc973d503fdbe3fa259149dd428605c0673ce",
+    "wasm_js_sha256": "9d7c43fb206dc9f48475228b46bf35f888fa9e6259da2e67d5a75c77049f2dc7",
+    "eng_data_sha256": "384e37bf0f5ddcc4a1e24802322a837e0b5692e18150e6078ff1d4379b191f98"
+  },
+  "outcomes_by_framing": {
+    "whole_label": {
+      "correct_model": 4,
+      "missed_known": 1,
+      "correct_abstention": 2
+    },
+    "widget_band": {
+      "missed_known": 5,
+      "correct_abstention": 2
+    },
+    "tight_camera_framing": {
+      "correct_model": 3,
+      "missed_known": 2
+    },
+    "widget_rectangle": {
+      "correct_model": 3,
+      "missed_known": 2
+    }
+  },
+  "sources": [
+    {
+      "id": "c50",
+      "manufacturer": "TP-Link",
+      "model_as_printed": "Archer C50",
+      "expected_catalog_id": "C50",
+      "kind": "FCC applicant label artwork",
+      "source_page_url": "https://fccid.io/TE7C50V3/Label/Archer-C50-Label-Location-FCC-3464378",
+      "original_fcc_url": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=3464378",
+      "asset_url": "https://fccid.io/TE7C50V3/Label/Archer-C50-Label-Location-FCC-3464378.pdf",
+      "asset_sha256": "8b55f5529fb59e97ae2c8aba39beaa5b5752567a4ba4b7b20391a4f0dfe608e3",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "866d10710e531094617b24010d7059280fecdf73a4566c6e609acf21777b77f6",
+          "input_size_pixels": [
+            1792,
+            924
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              119,
+              122,
+              375,
+              254
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "C50",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C50. Сверьте с наклейкой.",
+          "elapsed_ms": 2517,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_band",
+          "input_sha256": "866d10710e531094617b24010d7059280fecdf73a4566c6e609acf21777b77f6",
+          "input_size_pixels": [
+            1792,
+            924
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              119,
+              122,
+              375,
+              254
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            9,
+            17
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 882,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "tight_camera_framing",
+          "input_sha256": "53cae88405b6ccd2f09315534995177a39a1e0577eab41e2f8b92cbd8569022e",
+          "input_size_pixels": [
+            518,
+            91
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              291,
+              134,
+              365,
+              147
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "C50",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C50. Сверьте с наклейкой.",
+          "elapsed_ms": 367,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_rectangle",
+          "input_sha256": "866d10710e531094617b24010d7059280fecdf73a4566c6e609acf21777b77f6",
+          "input_size_pixels": [
+            1792,
+            924
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              119,
+              122,
+              375,
+              254
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            9,
+            19
+          ],
+          "widget_crop_left_right_percent": [
+            67,
+            96
+          ],
+          "actual_catalog_id": "C50",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C50. Сверьте с наклейкой.",
+          "elapsed_ms": 378,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    },
+    {
+      "id": "c54",
+      "manufacturer": "TP-Link",
+      "model_as_printed": "Archer C54",
+      "expected_catalog_id": "C54",
+      "kind": "FCC applicant label artwork",
+      "source_page_url": "https://fccid.io/2AXJ4C54/Label/Confidential-Label-Archer-C54-5848126",
+      "original_fcc_url": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=5848126",
+      "asset_url": "https://fccid.io/2AXJ4C54/Label/Confidential-Label-Archer-C54-5848126.pdf",
+      "asset_sha256": "1cd44e40216269a5842087a92ac16b175f1db8f8ff13702d5f9eda261f545842",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "cbc0fd546341ca998a8b4f8f89e3e85f334cfdb0282750ac7e129eb906c9dd1d",
+          "input_size_pixels": [
+            1232,
+            714
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              158,
+              143,
+              334,
+              245
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "C54",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C54. Сверьте с наклейкой.",
+          "elapsed_ms": 1398,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_band",
+          "input_sha256": "cbc0fd546341ca998a8b4f8f89e3e85f334cfdb0282750ac7e129eb906c9dd1d",
+          "input_size_pixels": [
+            1232,
+            714
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              158,
+              143,
+              334,
+              245
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            13,
+            23
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 896,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "tight_camera_framing",
+          "input_sha256": "1e97fb67c24aa97ec700e5ad10f24d678b2698f3e96b4efa9457d4a5bb5086b0",
+          "input_size_pixels": [
+            315,
+            70
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              276,
+              156,
+              321,
+              166
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 877,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_rectangle",
+          "input_sha256": "cbc0fd546341ca998a8b4f8f89e3e85f334cfdb0282750ac7e129eb906c9dd1d",
+          "input_size_pixels": [
+            1232,
+            714
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              158,
+              143,
+              334,
+              245
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            13,
+            23
+          ],
+          "widget_crop_left_right_percent": [
+            67,
+            93
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 878,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    },
+    {
+      "id": "c64",
+      "manufacturer": "TP-Link",
+      "model_as_printed": "Archer C64",
+      "expected_catalog_id": "C64",
+      "kind": "FCC applicant label artwork",
+      "source_page_url": "https://fccid.io/2AXJ4C64/Label/4-Label-and-location-5212384",
+      "original_fcc_url": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=5212384",
+      "asset_url": "https://fccid.io/2AXJ4C64/Label/4-Label-and-location-5212384.pdf",
+      "asset_sha256": "c18d57460d336b8cc89f4545e165cb75431373549a65dc5e1b46cfd0a39ee3b1",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "5576bc6c0b38816a3d0b0b8595bcc880d07ce5b810561fdd0a0ccfc1ba8a2a20",
+          "input_size_pixels": [
+            1232,
+            714
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              158,
+              143,
+              334,
+              245
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "C64",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C64. Сверьте с наклейкой.",
+          "elapsed_ms": 1390,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_band",
+          "input_sha256": "5576bc6c0b38816a3d0b0b8595bcc880d07ce5b810561fdd0a0ccfc1ba8a2a20",
+          "input_size_pixels": [
+            1232,
+            714
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              158,
+              143,
+              334,
+              245
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            12,
+            22
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 380,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "tight_camera_framing",
+          "input_sha256": "640fea9c19883b169c8af815164273d3bdf5e6a2bf326ef024d4802cfe91c770",
+          "input_size_pixels": [
+            315,
+            70
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              276,
+              155,
+              321,
+              165
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "C64",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C64. Сверьте с наклейкой.",
+          "elapsed_ms": 379,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_rectangle",
+          "input_sha256": "5576bc6c0b38816a3d0b0b8595bcc880d07ce5b810561fdd0a0ccfc1ba8a2a20",
+          "input_size_pixels": [
+            1232,
+            714
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              158,
+              143,
+              334,
+              245
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            12,
+            22
+          ],
+          "widget_crop_left_right_percent": [
+            67,
+            93
+          ],
+          "actual_catalog_id": "C64",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C64. Сверьте с наклейкой.",
+          "elapsed_ms": 880,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    },
+    {
+      "id": "deco",
+      "manufacturer": "TP-Link",
+      "model_as_printed": "Deco M4R",
+      "expected_catalog_id": "DECO_M4",
+      "kind": "FCC applicant label artwork",
+      "source_page_url": "https://fccid.io/TE7M4R/Label/13-Label-and-location-4040963",
+      "original_fcc_url": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=4040963",
+      "asset_url": "https://fccid.io/TE7M4R/Label/13-Label-and-location-4040963.pdf",
+      "asset_sha256": "17aa14b6fdd61b0906253d1b22d13332415547770f2d0b4f29c28ab760653436",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "c8830d5ed4a222903c0d9a6417a4b17eba32f0b6a18fb002d9e199bf4994ab28",
+          "input_size_pixels": [
+            1484,
+            679
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              324,
+              197,
+              536,
+              294
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "DECO_M4",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Deco M4. Сверьте с наклейкой.",
+          "elapsed_ms": 887,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_band",
+          "input_sha256": "c8830d5ed4a222903c0d9a6417a4b17eba32f0b6a18fb002d9e199bf4994ab28",
+          "input_size_pixels": [
+            1484,
+            679
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              324,
+              197,
+              536,
+              294
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            36,
+            45
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 880,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "tight_camera_framing",
+          "input_sha256": "e59650eb31411a98615a234b7e05c445cf8251f48d56f501be5c011ea26a601a",
+          "input_size_pixels": [
+            266,
+            56
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              370,
+              232,
+              408,
+              240
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "DECO_M4",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Deco M4. Сверьте с наклейкой.",
+          "elapsed_ms": 878,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_rectangle",
+          "input_sha256": "c8830d5ed4a222903c0d9a6417a4b17eba32f0b6a18fb002d9e199bf4994ab28",
+          "input_size_pixels": [
+            1484,
+            679
+          ],
+          "projection": {
+            "page_1based": 1,
+            "pdf_points_xyxy": [
+              324,
+              197,
+              536,
+              294
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            36,
+            44
+          ],
+          "widget_crop_left_right_percent": [
+            22,
+            40
+          ],
+          "actual_catalog_id": "DECO_M4",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Deco M4. Сверьте с наклейкой.",
+          "elapsed_ms": 417,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    },
+    {
+      "id": "wr3000-external",
+      "manufacturer": "Cudy",
+      "model_as_printed": "WR3000",
+      "expected_catalog_id": "CUDY_WR3000",
+      "kind": "FCC external test-unit photograph",
+      "source_page_url": "https://fccid.io/2APRGRT02/External-Photos/External-photos-6580974",
+      "original_fcc_url": "https://apps.fcc.gov/eas/GetApplicationAttachment.html?id=6580974",
+      "asset_url": "https://fccid.io/2APRGRT02/External-Photos/External-photos-6580974.pdf",
+      "asset_sha256": "55a2a33b5ffe0f4ace5452dd6aa3e3b8e221b246f2bedead66d1480a74b227cc",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "e42c9272c4c31b156cc11f045bf896f97c4d1a71aedced56c75b9fa259c4c3dc",
+          "input_size_pixels": [
+            163,
+            142
+          ],
+          "projection": {
+            "page_1based": 2,
+            "pdf_image_xref": 43,
+            "native_image_pixels_wh": [
+              1072,
+              806
+            ],
+            "pixels_xyxy": [
+              443,
+              312,
+              606,
+              454
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 886,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_band",
+          "input_sha256": "e42c9272c4c31b156cc11f045bf896f97c4d1a71aedced56c75b9fa259c4c3dc",
+          "input_size_pixels": [
+            163,
+            142
+          ],
+          "projection": {
+            "page_1based": 2,
+            "pdf_image_xref": 43,
+            "native_image_pixels_wh": [
+              1072,
+              806
+            ],
+            "pixels_xyxy": [
+              443,
+              312,
+              606,
+              454
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            14,
+            23
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 367,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "tight_camera_framing",
+          "input_sha256": "a22a6b986b5bcb076467118b931cc8029da332b3ec9e14d1e6fd066dc38416bd",
+          "input_size_pixels": [
+            60,
+            14
+          ],
+          "projection": {
+            "page_1based": 2,
+            "pdf_image_xref": 43,
+            "native_image_pixels_wh": [
+              1072,
+              806
+            ],
+            "pixels_xyxy": [
+              445,
+              332,
+              505,
+              346
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 369,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_rectangle",
+          "input_sha256": "e42c9272c4c31b156cc11f045bf896f97c4d1a71aedced56c75b9fa259c4c3dc",
+          "input_size_pixels": [
+            163,
+            142
+          ],
+          "projection": {
+            "page_1based": 2,
+            "pdf_image_xref": 43,
+            "native_image_pixels_wh": [
+              1072,
+              806
+            ],
+            "pixels_xyxy": [
+              443,
+              312,
+              606,
+              454
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            14,
+            24
+          ],
+          "widget_crop_left_right_percent": [
+            1,
+            38
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 380,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    },
+    {
+      "id": "wr1200",
+      "manufacturer": "Cudy",
+      "model_as_printed": "WR1200",
+      "expected_catalog_id": null,
+      "kind": "Official download-center example label artwork",
+      "source_page_url": "https://www.cudy.com/pages/download-center/search",
+      "asset_url": "https://www.cudy.com/cdn/shop/files/Label_Example.png?v=1715523747",
+      "asset_sha256": "e3d97371ee774730f9bf1854157a9cac215143a535ceaff8474bf82e3db7f65a",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "01ca20ab05f45ef890cf679a102258ce2c7e8ac0f374cd08a94336a9f7f4afec",
+          "input_size_pixels": [
+            405,
+            180
+          ],
+          "projection": {
+            "native_image_pixels_wh": [
+              405,
+              180
+            ],
+            "pixels_xyxy": [
+              0,
+              0,
+              405,
+              180
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "correct_abstention",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 891,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_band",
+          "input_sha256": "01ca20ab05f45ef890cf679a102258ce2c7e8ac0f374cd08a94336a9f7f4afec",
+          "input_size_pixels": [
+            405,
+            180
+          ],
+          "projection": {
+            "native_image_pixels_wh": [
+              405,
+              180
+            ],
+            "pixels_xyxy": [
+              0,
+              0,
+              405,
+              180
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            18,
+            33
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "correct_abstention",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 401,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    },
+    {
+      "id": "a7",
+      "manufacturer": "TP-Link",
+      "model_as_printed": "Archer A7",
+      "expected_catalog_id": null,
+      "kind": "Official support FAQ test/example photograph",
+      "source_page_url": "https://www.tp-link.com/us/support/faq/3096/",
+      "asset_url": "https://static.tp-link.com/image-20210624170828-2_1624525852207j.jpeg",
+      "note": "Ground truth uses the printed Model line in the photograph. The prose in Method 2 calls its example Archer C7.",
+      "asset_sha256": "a80d87b63c16f24e39412f7be87375ef397a56bcadcb31bac6b5ebf1d17c1def",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "12e245224c89855ae75c2ada8b8ca5fd0b22160e74b3e06154a93630871241df",
+          "input_size_pixels": [
+            1270,
+            790
+          ],
+          "projection": {
+            "native_image_pixels_wh": [
+              1270,
+              790
+            ],
+            "pixels_xyxy": [
+              0,
+              0,
+              1270,
+              790
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "correct_abstention",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 1419,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        },
+        {
+          "framing": "widget_band",
+          "input_sha256": "12e245224c89855ae75c2ada8b8ca5fd0b22160e74b3e06154a93630871241df",
+          "input_size_pixels": [
+            1270,
+            790
+          ],
+          "projection": {
+            "native_image_pixels_wh": [
+              1270,
+              790
+            ],
+            "pixels_xyxy": [
+              0,
+              0,
+              1270,
+              790
+            ]
+          },
+          "widget_crop_top_bottom_percent": [
+            19,
+            27
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "correct_abstention",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 377,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    }
+  ],
+  "stage": "Technical retest after tuning on these same labels; independent first-run results remain intact in manufacturer_labels_initial.json.",
+  "network": {
+    "non_get_requests_during_recognition": 0,
+    "external_http_requests_during_recognition": 0
+  }
+}

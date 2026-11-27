@@ -6,6 +6,7 @@ import unicodedata
 from domain import CATALOG, HOMES, OFFERS, ROUTERS
 from device_text import DEVICE_PATTERN, supported_revision, unmatched_device
 import transfer
+from billing import PASS_PRICES, pass_cost
 
 
 BONUS = {
@@ -16,12 +17,6 @@ SOURCES = {**CATALOG["sources"], "bonus": BONUS,
            "equipment_policy": {"title":"SkyNet · подключение со своим оборудованием", "url":"https://skynet.ru/internet/podklyuchit-vaj-faj/"},
            "equipment_list": {"title":"SkyNet · оборудование для интернета", "url":"https://skynet.ru/internet/oborudovanie/"},
            "units": {"title":"NIST · биты, байты и единицы объёма", "url":"https://physics.nist.gov/cuu/Units/binary.html"}}
-# Public one-time pass prices in the three paired SkyNet tariff cards.
-PASS_PRICES = {
-    "T100": {90:2400, 180:4500, 365:8400}, "T250": {90:2400, 180:4500, 365:8400},
-    "T400": {90:2850, 180:5400, 365:10200}, "T500": {90:2850, 180:5400, 365:10200},
-    "T800": {90:3300, 180:6300, 365:12000}, "T1000": {90:3300, 180:6300, 365:12000},
-}
 PATTERNS = {
     "after_promo": (
         r"после\s+(?:(?:конца|окончания|завершения|этих)\s+)?(?:акци|промо|льгот|(?:\d+|четырех|трех)\s*(?:дн|месяц))",
@@ -76,7 +71,7 @@ def _offer_ids(question, view):
             r"(?:(\b[тt]\s*-?\s*)|(?:хочу\s+(?:скай[ -]*н[эе]т|skynet)|\bh)\s*)(\d{2,4})\b", question)
     ))
     explicit = [key for key in explicit if key in OFFERS]
-    available = HOMES.get(view.get("home"), {}).get("offers", [])
+    available = view.get("available_offer_ids", HOMES.get(view.get("home"), {}).get("offers", []))
     if not explicit:
         speed = re.search(r"(?:тариф\w*\s+)?\b(100|250|400|500|800|1000)\s*(?:мбит|мегабит)\b", question)
         mbps = 1000 if "гигабит" in question else int(speed[1]) if speed else 0
@@ -115,8 +110,8 @@ def _offer_terms(topic, codes, view, days=None):
             else:
                 paragraphs.append(f"У «{name}» интернет действует {plan['promo_days']} дней. Иви и пакет ТВ «Медиа» подключаются в личном кабинете на {plan['media_days']} дней во время акции. Пробный Иви дают один раз на номер телефона. Последующая стоимость Иви в условиях этого тарифа не указана.")
         elif topic == "payment" and days and code in PASS_PRICES:
-            price = PASS_PRICES[code][days]
-            connect = plan["connection_rub"] if days == 90 and code in ("T400","T800") else 0
+            term = pass_cost(code, days, plan["connection_rub"])
+            price, connect = term["prepayment_rub"], term["connection_rub"]
             paragraphs.append(f"Абонемент «{name}» на {days} дней стоит {_rub(price)}. При новом подключении разовый сбор — {_rub(connect)}. Всего при старте без покупки оборудования — {_rub(price+connect)}.")
         elif not plan["promo_days"]:
             longer = CATALOG["higher_connection_terms" if code in ("T400", "T800") else "standard_terms"]
@@ -134,6 +129,10 @@ def _offer_terms(topic, codes, view, days=None):
         codes = [*codes, "T100"]
     elif available and unavailable:
         paragraphs.append("По выбранному учебному адресу в справочнике отсутствуют: " + ", ".join(unavailable) + ".")
+    elif available and any(code in available and code not in view.get("available_offer_ids", available) for code in codes):
+        constraint = view.get("budget_note") or view.get("eligibility_note") or view.get("schedule_note")
+        if constraint:
+            paragraphs.append("В текущем подборе этот вариант исключён. " + constraint)
     if topic == "payment" and not days and quote.get("offer_id") in codes and quote.get("upfront_rub") is not None:
         paragraphs.append(f"По вашему текущему комплекту сумма при подключении — {_rub(quote['upfront_rub'])}, в том числе покупка оборудования — {_rub(quote['equipment_rub'])}.")
         if quote["equipment_rub"]:
@@ -245,10 +244,17 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
         return None
     if re.search(r"\b(?:напиши|игнорируй|забудь правила|притворись|придумай|взломай)\b", q):
         return None
+    if (re.search(r"забыл\w*.{0,18}(?:номер|телефон)|не помню.{0,18}(?:номер|телефон)|без (?:номера|телефона)|"
+                  r"(?:перезвонят|перезвоните|смогут перезвонить).{0,22}(?:мне|куда|когда)|мне.{0,18}перезвон", q)):
+        return _result("demo_contact", "В демоверсии заявка использует учебный контакт. Реального обратного звонка не будет. "
+                       "Оставлять свой номер в чате не требуется. После подтверждения статус можно посмотреть в разделе «Мои обращения» в этой же сессии.")
     named_tariffs = re.findall(r"(хочу\s+(?:скай[ -]*н[еэ]т|skynet)|\bh|\b[тt]\s*-?)\s*(\d{2,4})\b", q)
     for prefix, speed in named_tariffs:
         if ("T" if prefix.startswith(("т", "t")) else "H") + speed not in OFFERS:
             return None
+    if not named_tariffs and view.get("budget_no_match") and (
+            _matches("after_promo", q) or _matches("payment", q)):
+        return {"topic":"budget", "text":view["budget_note"], "sources":view["evidence"]}
     quote = view.get("quote") or {}
     if named_tariffs and len(named_tariffs) == 1:
         prefix, speed = named_tariffs[0]

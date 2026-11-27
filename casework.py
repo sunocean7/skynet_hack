@@ -57,7 +57,8 @@ def form_packet(session):
     quote = view.get("quote") or {}
     form = {**GUEST, "address": view.get("home_label"), "tariff": quote.get("offer_label"),
             "equipment": quote.get("equipment_label"), "first_payment_rub": quote.get("upfront_rub"),
-            "router": view.get("router_label"), "speed_mbps": quote.get("limit_mbps")}
+            "router": view.get("router_label"), "speed_mbps": quote.get("limit_mbps"),
+            "payment_days":quote.get("payment_days"), "prepayment_rub":quote.get("prepayment_rub")}
     return {"revision": session["revision"], "kind": view.get("order_kind"),
             "ready": view["ready"], "form": form, "order": session["order"]}
 
@@ -68,7 +69,10 @@ def brief(view, reason):
             "usage_label": view.get("usage_label"), "household": view.get("household"),
             "router_label": view.get("router_label"), "offer_label": quote.get("offer_label"),
             "upfront_rub": quote.get("upfront_rub"), "eligibility": view.get("eligibility_note"),
-            "coverage": view.get("coverage"), "contact_ref": GUEST["contact_ref"]}
+            "coverage": view.get("coverage"), "contact_ref": GUEST["contact_ref"],
+            "monthly_budget_rub": view.get("monthly_budget_rub"), "budget_note": view.get("budget_note"),
+            "requested_connection_window":view.get("requested_connection_window"), "payment_days":quote.get("payment_days"),
+            "prepayment_rub":quote.get("prepayment_rub"), "connection_rub":quote.get("connection_rub"), "equipment_rub":quote.get("equipment_rub")}
 
 
 def handoff(db, sid, rev, view, reason):

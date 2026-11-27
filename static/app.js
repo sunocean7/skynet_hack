@@ -243,8 +243,9 @@ function day(date) {
 function offerSection(view) {
   const container = section("Доступные тарифы");
   for (const offer of view.offers) {
-    const caption = "До " + amount.format(offer.speed_mbps) + " Мбит/с · " +
-      money(offer.recurring_rub) + (offer.promo_days ? " в пересчёте за " : " за ") + offer.period_days + " дней";
+    const period = !offer.promo_days && offer.payment_days > 30 ? " в месяц при оплате за " + offer.payment_days + " дней" :
+      (offer.promo_days ? " в пересчёте за " : " за ") + offer.period_days + " дней";
+    const caption = "До " + amount.format(offer.speed_mbps) + " Мбит/с · " + money(offer.recurring_rub) + period;
     const option = choice(offer.name, caption, view.offer === offer.id, () => change("offer", offer.id));
     option.title = offer.reason || "";
     container.append(option);
@@ -326,6 +327,8 @@ function quoteSection(quote) {
   const list = node("dl", "costs");
   if (quote.promo_days) {
     row(list, "На баланс за " + quote.promo_days + " дней", money(quote.activation_rub));
+  } else if (quote.payment_days > 30) {
+    row(list, "Абонемент на " + quote.payment_days + " дней", money(quote.prepayment_rub));
   } else {
     row(list, "Первый платёж за " + quote.period_days + " дней", money(quote.recurring_rub));
   }
@@ -425,6 +428,56 @@ function sameSpeedSaving(view) {
   return box;
 }
 
+function billingSection(view) {
+  const options = view.billing_options || [];
+  if (!options.length) return null;
+  const body = node("div", "billing-preview");
+  const plan = node("select"), term = node("select");
+  for (const [title, control] of [["Тариф для сравнения", plan], ["Срок оплаты", term]]) {
+    const label = node("label", "review-field", title);
+    control.setAttribute("aria-label", title);
+    label.append(control);
+    body.append(label);
+  }
+  const unique = new Map(options.map(option => [option.offer_id, option.offer_label]));
+  for (const [id, label] of unique) plan.add(new Option(label, id));
+  const cheapest = options.filter(o => o.within_budget).sort((a,b) => a.upfront_without_equipment_rub - b.upfront_without_equipment_rub)[0];
+  const initial = options.find(o => o.selected) || cheapest || options[0];
+  plan.value = initial.offer_id;
+  const price = node("p", "");
+  price.setAttribute("aria-live", "polite");
+  const apply = actionButton("Применить к подбору", "chip", () => mutate("/api/action", {
+    changes: {offer: plan.value, billing_days: Number(term.value)},
+  }));
+  apply.dataset.write = "";
+  function showPrice() {
+    const selected = options.find(o => o.offer_id === plan.value && o.payment_days === Number(term.value));
+    if (!selected) return;
+    const details = selected.payment_days === 30 ? "Оплата каждые 30 дней." :
+      "Весь абонемент оплачивается сразу. На странице тарифа это " + money(selected.recurring_rub) + " в месяц.";
+    price.textContent = details + " Интернет — " + money(selected.prepayment_rub) + ", подключение — " +
+      money(selected.connection_rub) + ". До покупки оборудования на старте «" + selected.offer_label + "» — " +
+      money(selected.upfront_without_equipment_rub) + "." + (selected.within_budget ? "" : " Ставка выше вашего месячного бюджета.");
+    apply.dataset.unavailable = String(selected.selected || !selected.within_budget);
+    apply.disabled = busy || apply.dataset.unavailable === "true";
+    apply.textContent = selected.selected ? "Уже в подборе" : "Применить к подбору";
+  }
+  function showTerms(preferred) {
+    const choices = options.filter(o => o.offer_id === plan.value);
+    term.replaceChildren(...choices.map(o => new Option(o.payment_days + " дней", o.payment_days)));
+    const candidate = choices.find(o => o.payment_days === preferred) || choices.find(o => o.within_budget) || choices[0];
+    term.value = String(candidate.payment_days);
+    showPrice();
+  }
+  plan.onchange = () => showTerms(Number(term.value));
+  term.onchange = showPrice;
+  showTerms(initial.payment_days);
+  body.append(price, apply);
+  const box = fold("Сравнить сроки оплаты", body, "billing");
+  if (view.budget_no_match && cheapest) box.open = true;
+  return box;
+}
+
 function compareHomes(view) {
   const body = node("div", "home-comparison");
   const select = node("select");
@@ -502,6 +555,12 @@ function drawSummary(view) {
     unknown: "Покрытие дома пока неизвестно", no_offers: "В корпусе нет доступных тарифов", unavailable: "Справочник временно недоступен",
   }[view.coverage];
   if (coverageText && !view.ready) container.append(node("p", "status-line", coverageText));
+  if (view.budget_note) {
+    const budget = section(view.budget_no_match ? "В бюджете пока нет предложений" : "Ваш бюджет");
+    budget.append(node("p", "helper", view.budget_note));
+    container.append(budget);
+  }
+  if (view.schedule_note) container.append(node("p", "status-line", view.schedule_note));
   if (view.eligibility_note) {
     const eligibility = section("Условия акции для этой квартиры");
     eligibility.append(node("p", "helper", view.eligibility_note));
@@ -520,6 +579,8 @@ function drawSummary(view) {
     container.append(info);
   }
   if (view.quote?.kind === "connection") container.append(quoteSection(view.quote));
+  const billing = billingSection(view);
+  if (billing) container.append(billing);
   const saving = sameSpeedSaving(view);
   if (saving) container.append(saving);
   const changes = session.change_summary || [];
@@ -535,7 +596,7 @@ function drawSummary(view) {
     const offers = offerSection(view);
     if (view.ready && view.offer) {
       offers.querySelector("h3").remove();
-      container.append(fold("Тариф · " + view.quote.offer_label, offers, "offers"));
+      container.append(fold("Сменить тариф · сейчас " + view.quote.offer_label, offers, "offers"));
     } else container.append(offers);
   }
   if (view.comparison?.length) container.append(gearSection(view));
@@ -555,7 +616,9 @@ function drawSummary(view) {
     container.append(form);
   }
   container.append(contactSection(view));
-  for (const detail of container.querySelectorAll("details")) detail.open = opened.has(detail.dataset.disclosure);
+  for (const detail of container.querySelectorAll("details")) {
+    if (opened.has(detail.dataset.disclosure)) detail.open = true;
+  }
   if (focused && byId(focused)) byId(focused).focus({ preventScroll: true });
 }
 
@@ -591,8 +654,12 @@ function operatorCard(order) {
   row(list, "Условия дома", quote.household);
   row(list, "Учебный контакт", quote.contact_ref);
   row(list, "Тариф", quote.offer_label);
+  if (!quote.promo_days && quote.payment_days > 30) {
+    row(list, "Абонемент", quote.payment_days + " дней · " + money(quote.prepayment_rub));
+  }
   if (isAmount(quote.recurring_rub)) row(list,
-    (quote.promo_days ? "В пересчёте за " : "За ") + quote.period_days + " дней", money(quote.recurring_rub));
+    !quote.promo_days && quote.payment_days > 30 ? "Цена за месяц по карточке" :
+      (quote.promo_days ? "В пересчёте за " : "За ") + quote.period_days + " дней", money(quote.recurring_rub));
   row(list, "Роутер клиента", quote.router_label);
   row(list, "Оборудование", quote.equipment_label);
   if (quote.equipment_requires_review) row(list, "Проверка модели", "Нужно уточнение у клиента");

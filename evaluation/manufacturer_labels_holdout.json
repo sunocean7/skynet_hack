@@ -1,0 +1,119 @@
+{
+  "schema_version": 1,
+  "run_utc": "2026-11-27T22:30:10+00:00",
+  "scope": "Two held-out manufacturer illustrations, both supported models. One distinct C50 label generation plus legacy WR740N V5 hardware revision.",
+  "acquisition": "Both original quick-installation manuals downloaded directly from TP-Link static CDN. No source image or raw OCR text in this report.",
+  "framing": "Crop of the complete label illustration on page 2, coordinates in PDF points with top-left origin, rendered at 7 px/point without enhancement, retyping, or horizontal/vertical selection inside the widget.",
+  "entry": "/site/ → Спросить Ская → iframe «Чат со Скаем» → OCR upload, normal sliders and button «Прочитать модель»; confirmations were not clicked. Isolated loopback demo server with temporary DB and local OCR assets. All detections are suggestions before confirmation.",
+  "browser": {
+    "name": "Microsoft Edge headless",
+    "version": "158.0.4370.45"
+  },
+  "implementation": {
+    "photo_js_sha256": "6c67a08d7f736502423b78722bfe254ed01e99c844bf9c23a774b32669916d87",
+    "ocr_manifest_sha256": "7cd7db150dae9354083adc024d6dc973d503fdbe3fa259149dd428605c0673ce",
+    "wasm_js_sha256": "9d7c43fb206dc9f48475228b46bf35f888fa9e6259da2e67d5a75c77049f2dc7",
+    "eng_data_sha256": "384e37bf0f5ddcc4a1e24802322a837e0b5692e18150e6078ff1d4379b191f98"
+  },
+  "outcomes_by_framing": {
+    "whole_label": {
+      "correct_model": 1,
+      "missed_known": 1
+    }
+  },
+  "sources": [
+    {
+      "id": "manual-c50",
+      "manufacturer": "TP-Link",
+      "model_as_printed": "C50 (Ver:1.0)",
+      "expected_catalog_id": "C50",
+      "kind": "Original manufacturer quick-installation manual, vector label illustration",
+      "source_page_url": "https://static.tp-link.com/res/down/doc/Archer_C50_V1_QIG.pdf#page=2",
+      "asset_url": "https://static.tp-link.com/res/down/doc/Archer_C50_V1_QIG.pdf",
+      "asset_sha256": "0620cda19fe025f7fcecbae6b6e1b7344ae41effeaf689163cbbcf575df0efef",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "2ef0f7ca48f3180e40f8d96d6d8d15ab6128a7df425272abd7fca196dac1d5e3",
+          "input_size_pixels": [
+            1316,
+            784
+          ],
+          "projection": {
+            "page_1based": 2,
+            "pdf_points_xyxy": [
+              230,
+              263,
+              418,
+              375
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": "C50",
+          "outcome": "correct_model",
+          "ui_text": "Похоже на TP-Link Archer C50. Сверьте с наклейкой.",
+          "elapsed_ms": 1465,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    },
+    {
+      "id": "manual-wr740v5",
+      "manufacturer": "TP-Link",
+      "model_as_printed": "TL-WR740N (Ver:5.0)",
+      "expected_catalog_id": "WR740N",
+      "kind": "Original manufacturer quick-installation manual, label illustration",
+      "source_page_url": "https://static.tp-link.com/resources/document/TL-WR740N_V5_QIG.pdf#page=2",
+      "asset_url": "https://static.tp-link.com/resources/document/TL-WR740N_V5_QIG.pdf",
+      "asset_sha256": "44e566e7ef66750a11da5b94cae5978ae3d5e0385b63d913799dd6e4042d8674",
+      "observations": [
+        {
+          "framing": "whole_label",
+          "input_sha256": "4187472017ffae108684e3688d6b6abceed3cfd0de5425911251533de1f73e44",
+          "input_size_pixels": [
+            1456,
+            833
+          ],
+          "projection": {
+            "page_1based": 2,
+            "pdf_points_xyxy": [
+              116,
+              262,
+              324,
+              381
+            ],
+            "pixels_per_point": 7
+          },
+          "widget_crop_top_bottom_percent": [
+            0,
+            100
+          ],
+          "widget_crop_left_right_percent": [
+            0,
+            100
+          ],
+          "actual_catalog_id": null,
+          "outcome": "missed_known",
+          "ui_text": "Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.",
+          "elapsed_ms": 1425,
+          "non_get_request_count": 0,
+          "external_http_request_count": 0
+        }
+      ]
+    }
+  ],
+  "stage": "First-run additional holdout. No OCR run, tuning nor post hoc cropping on these two labels before this frozen version. Each full label was located visually in the official PDF and rendered once. Expected SKUs were recorded before evaluation. Two illustrations are not an estimate of field-photo accuracy.",
+  "network": {
+    "non_get_requests_during_recognition": 0,
+    "external_http_requests_during_recognition": 0
+  }
+}
