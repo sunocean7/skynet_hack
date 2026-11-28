@@ -124,7 +124,10 @@ def enrich_view(state, context, pending):
             view["quote"]["requested_connection_window"] = window
     if home_id and os.environ.get("SKYNET_COVERAGE_STATUS") == "unavailable":
         # A failed directory lookup is never evidence that a home has no coverage.
-        view.update(coverage="unavailable", coverage_reason="Сейчас справочник покрытия недоступен. Расчёт сохранён. Повторите проверку после восстановления связи.",
+        if home_id == "UNKNOWN" and context.get("address_label"):
+            view["home_label"] = context["address_label"]
+        view["requested_offer_label"] = domain.OFFERS.get(state.get("offer"), {}).get("name")
+        view.update(coverage="unavailable", coverage_reason="Справочник покрытия временно недоступен. Выбранные условия сохранены. Можно передать их специалисту для проверки адреса.",
                     offers=[], available_offer_ids=[], offer=None, comparison=[], plan_comparison=None, quote=None,
                     ready=False, order_kind=None, evidence=[], budget_no_match=False, budget_note=None, billing_options=[])
     household = context.get("household", {})
@@ -173,6 +176,13 @@ def summarize_change(before, after):
             items.append(f"{label} · {before[key]} → {after.get(key) or 'уточняется'}")
     old, new = before.get("quote"), after.get("quote")
     if old and new:
+        if (old.get("equipment") == "add" and new.get("equipment") == "keep"
+                and old.get("router_id") != new.get("router_id") and new.get("limit_mbps")
+                and new["limit_mbps"] >= new["speed_mbps"] and before["ready"] and after["ready"]
+                and all(old.get(k) == new.get(k) for k in ("home_id", "offer_id", "payment_days"))
+                and old["upfront_rub"] - new["upfront_rub"] == old["equipment_rub"] > 0):
+            items.insert(0, f"Ваш роутер подходит. Покупка за {cash(old['equipment_rub'])} больше не нужна. "
+                         f"Первый платёж: {cash(old['upfront_rub'])} → {cash(new['upfront_rub'])}.")
         if old.get("offer_id") != new.get("offer_id"):
             items.append(f"Тариф · {old.get('offer_label')} → {new.get('offer_label')}")
         if old.get("payment_days") and new.get("payment_days") and old["payment_days"] != new["payment_days"]:
@@ -190,6 +200,8 @@ def reply(parsed, view, *, ask_user_count=False):
     intent, topic, clarify = (parsed.get(key) for key in ("intent", "topic", "clarify"))
     quote = view.get("quote") or {}
     if intent == "hold":
+        if topic == "browsing":
+            return "Конечно. Посмотрите в своём темпе. Если понадобится объяснить цену или проверить роутер, я здесь."
         return "Хорошо, приостановил оформление. Ваши уточнения остались в расчёте. Чтобы передать его оператору, потребуется ваше подтверждение."
     if view.get("optical_terminal") == "missing" and intent == "submit":
         return optics.MISSING_NOTE
@@ -334,6 +346,7 @@ class Desk:
             chat = self.chat(sid)
             pending = json.loads(row["pending"])
             view = enrich_view(state, json.loads(row["context"]), pending)
+            view["open_consultations"] = casework.open_consultations(db, sid)
             return {"revision": row["rev"], "state": state, "view": view, "pending_clarification": next(iter(pending), None),
                     "messages": copy.deepcopy(chat["messages"]), "order": order,
                     "mode": chat["mode"], "change_summary": list(chat["changes"])}
@@ -407,7 +420,7 @@ class Desk:
         if operation != "reset" or "revision" in body:
             self.check_revision(body.get("revision"), rev)
         text, parsed, cited, asserted, address_fixture = "", {}, None, None, None
-        terminal_report = None
+        terminal_report = handoff_receipt = None
         if operation == "message":
             text = body.get("text")
             if not isinstance(text, str) or not 0 < len(text.strip()) <= 1200:
@@ -443,12 +456,16 @@ class Desk:
                 parsed = {"changes": {}, "intent": "update", "topic": "usage", "engine": "rules",
                           "household": {"simultaneous_users": short_count}}
             else:
-                parsed = (language.interpret_facts(text, current["state"]) if asserted or (cited and asserted == "")
-                          else language.interpret(text, current["state"]))
-            if re.search(r"\b(?:хочу уйти|хочу отключиться|хочу расторгнуть|перехожу к другому провайдеру)\b", text, re.I):
+                catalog_lookup = cited and (asserted == "" or cited["topic"] == "lowest_payment")
+                interpret = language.interpret_facts if asserted or catalog_lookup else language.interpret
+                parsed = interpret(text, current["state"])
+            operator_request = casework.requested_operator(text)
+            if operator_request is False:
+                parsed.pop("handoff", None)
+            elif re.search(r"(?<!не )\b(?:хочу уйти|хочу отключиться|хочу расторгнуть|перехожу к другому провайдеру)\b", text, re.I):
                 parsed["handoff"] = "account"
-            elif re.search(r"\b(?:позовите|позови|соедините|соедини|хочу (?:поговорить|связаться))\s+(?:меня\s+)?(?:с\s+)?(?:живым\s+)?(?:оператор\w*|специалист\w*)", text, re.I):
-                parsed["handoff"] = "tariff"
+            elif operator_request:
+                parsed["handoff"] = casework.suggested_reason(current["view"])
             if parsed["intent"] not in ("submit", "hold") and (cited or grounding.question_only(text)):
                 cited = grounding.grounded_reply(text, current["state"], current["view"], cited)
             if asserted is not None and parsed["intent"] != "offtopic":
@@ -547,6 +564,8 @@ class Desk:
                     if not quote:
                         raise Problem(422, "Нет подтверждённого расчёта.")
                     receipt = "SK-" + secrets.token_hex(4).upper()
+                    if view["order_kind"] == "coverage":
+                        quote = {**quote, "next_step": casework.next_step(view, "coverage")}
                     stamp = datetime.now(timezone.utc).isoformat(timespec="seconds")
                     db.execute("INSERT INTO orders VALUES(?,?,?,?,?,?)",
                                (receipt, sid, rev, view["order_kind"], json.dumps(quote, ensure_ascii=False), stamp))
@@ -559,9 +578,14 @@ class Desk:
                 if not isinstance(reason, str) or reason not in casework.REASONS:
                     raise Problem(400, "Выберите тему обращения.")
                 view = enrich_view(state, context, pending)
-                ref, created = casework.handoff(db, sid, rev, view, reason)
-                if created:
+                ref, change = casework.handoff(db, sid, rev, view, reason)
+                status_row = db.execute("SELECT status FROM ticket_status WHERE sid=? AND ref=?", (sid, ref)).fetchone()
+                status = status_row["status"] if status_row else "received"
+                handoff_receipt = {"id": ref, "reason": reason, "status": status, "status_label": casework.STATUSES[status]}
+                if change == "created":
                     self.append(chat, "assistant", f"Обращение {ref} принято. Специалист увидит выбранные условия и тему «{casework.REASONS[reason]}». Статус доступен в разделе «Мои обращения».")
+                elif change == "updated":
+                    self.append(chat, "assistant", f"Обновил сведения в обращении {ref}. Номер сохранился.")
             elif operation in ("message", "action"):
                 changes = parsed.get("changes") or {}
                 updated_pending = [field for field in pending if field not in changes]
@@ -624,11 +648,14 @@ class Desk:
                     if chosen:
                         self.append(chat, "user", chosen)
                 if parsed.get("handoff") and parsed.get("intent") != "hold":
-                    individual = parsed["handoff"] == "account"
-                    answer = ("Индивидуальные условия проверит специалист. Какую скидку он сможет предложить, пока неизвестно. " if individual else
-                              "Могу передать вопрос специалисту. ")
-                    self.append(chat, "assistant", answer + "Перед отправкой посмотрите сводку по вашему подбору.",
-                                handoff_reason=parsed["handoff"])
+                    reason = parsed["handoff"]
+                    active = casework.open_consultations(db, sid).get(reason)
+                    if active:
+                        self.append(chat, "assistant", f"Ваше обращение {active['id']} уже у специалиста. Статус «{active['status_label']}».", trace={"mode": "ticket-status"})
+                    else:
+                        answer = ("Индивидуальные условия уточнит специалист. " if reason == "account" else "")
+                        self.append(chat, "assistant", answer + "Могу передать вопрос оператору вместе с вашим подбором.",
+                                    handoff_reason=reason)
                 elif terminal_report and after.get("optical_terminal"):
                     self.append(chat, "assistant", after["optical_note"], handoff_reason="equipment" if terminal_report == "missing" else None)
                 elif parsed.get("billing_error"):
@@ -668,6 +695,9 @@ class Desk:
                 elif parsed.get("budget_requested") and after.get("budget_note"):
                     self.append(chat, "assistant", after["budget_note"], after.get("evidence"))
                 elif cited and parsed.get("intent") not in ("hold", "submit") and not parsed.get("clarify"):
+                    if cited["topic"] == "lowest_payment":
+                        # The same message can establish a home or change eligibility.
+                        cited.update(knowledge.lowest_starting_payment(after))
                     explanation = cited["text"]
                     if after.get("budget_no_match") and not before.get("budget_no_match"):
                         explanation += " " + after["budget_note"]
@@ -688,7 +718,10 @@ class Desk:
                     self.append(chat, "assistant", notice)
             else:
                 raise Problem(404, "Маршрут не найден.")
-        return self.read(sid)
+        result = self.read(sid)
+        if handoff_receipt:
+            result["handoff"] = handoff_receipt
+        return result
 
 
 class Handler(BaseHTTPRequestHandler):

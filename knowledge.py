@@ -70,6 +70,24 @@ def _rub(value):
     return f"{value:,}".replace(",", " ") + " ₽"
 
 
+def lowest_starting_payment(view):
+    """Compare the currently eligible offers at the visitor's chosen payment term."""
+    if not view.get("offers"):
+        note = view.get("budget_note") or view.get("eligibility_note") or view.get("coverage_reason")
+        if not view.get("home"):
+            note = "Тарифы зависят от дома. Выберите учебную улицу, дом и корпус — покажу доступный вариант с минимальным первым платежом."
+        return _result("lowest_payment", note or "По этому адресу пока нет подтверждённого предложения.")
+    offer = min(view["offers"], key=lambda plan: plan["prepayment_rub"] + plan["connection_rub"])
+    total = offer["prepayment_rub"] + offer["connection_rub"]
+    answer = (f"Из доступных по этому адресу меньше всего при подключении стоит «{offer['name']}»: "
+              f"{_rub(total)} без покупки роутера. ")
+    if offer["promo_days"]:
+        answer += f"В сумму входят первые {offer['promo_days']} дней. Цену после акции SkyNet уточняет отдельно."
+    else:
+        answer += f"Оплата за {offer['payment_days']} дней — {_rub(offer['prepayment_rub'])}, разовое подключение — {_rub(offer['connection_rub'])}."
+    return _result("lowest_payment", answer, offer["id"])
+
+
 def regional_reference(text, previous=None):
     """Price/presence enquiry only; keep the two clarifications separate from the customer address."""
     q = " ".join(text.casefold().replace("ё", "е").split())
@@ -196,6 +214,15 @@ def _offer_terms(topic, codes, view, days=None):
         paragraphs.append(f"По вашему текущему комплекту сумма при подключении — {_rub(quote['upfront_rub'])}, в том числе покупка оборудования — {_rub(quote['equipment_rub'])}.")
         if quote["equipment_rub"]:
             codes = [*codes, "equipment_price"]
+    if topic == "after_promo" and any(OFFERS[key]["promo_days"] for key in codes):
+        alternatives = [key for key in view.get("available_offer_ids", []) if not OFFERS[key]["promo_days"] and key not in codes]
+        if alternatives:
+            key = min(alternatives, key=lambda item: OFFERS[item]["recurring_rub"])
+            regular = OFFERS[key]
+            paragraphs.append(f"Если важна заранее известная цена, по вашему дому доступен обычный "
+                              f"«{regular['name']}» за {_rub(regular['recurring_rub'])} за 30 дней, "
+                              f"подключение — {_rub(regular['connection_rub'])}.")
+            codes = [*codes, key]
     return _result(topic, " ".join(paragraphs), *codes)
 
 
@@ -360,6 +387,11 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
         return _eligibility(view)
     if _matches("payment", q):
         return _offer_terms("payment", _offer_ids(q, view), view, _pass_days(q))
+    if (re.search(r"сам\w* (?:дешев\w*|недорог\w*|доступн\w*)(?:\s+(?:тариф|вариант|интернет))?\b|"
+                  r"\bподешевле\b|(?:у конкурента|у другого провайдера).{0,45}дешевле|"
+                  r"(?:тариф|интернет|вариант)\w*.{0,15}(?:дешевле|подешевле)", q)
+            and not re.search(r"роутер|маршрутизатор|оборудован|аренд|ремонт", q)):
+        return lowest_starting_payment(view)
     if re.search(r"роутер|маршрутизатор|оборудован", q):
         buying_specs = re.search(r"минимальн\w*\s+(?:характеристик|параметр|требован)|"
                                  r"(?:характеристик|параметр|требован)\w*.{0,35}(?:для тарифа|при (?:покупке|выборе)|искать|должен иметь)|"

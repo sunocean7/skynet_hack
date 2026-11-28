@@ -102,6 +102,16 @@ function change(key, value) {
   return mutate("/api/action", { changes: { [key]: value } });
 }
 
+function openSummaryField(id) {
+  if (embedded) window.dispatchEvent(new Event("sky:show-summary"));
+  const control = byId(id);
+  if (!control) return;
+  const details = control.closest("details");
+  if (details) details.open = true;
+  control.focus({preventScroll:true});
+  control.scrollIntoView({block:"center"});
+}
+
 window.acceptRouterPhotoModel = function (code) {
   if (!Object.hasOwn(choices.router, code)) return Promise.resolve(false);
   return change("router", code);
@@ -145,9 +155,11 @@ function drawMessages(messages) {
         const panel = document.querySelector('[data-disclosure="handoff"]');
         if (panel) {
           panel.open = true;
-          panel.querySelector("select").value = msg.handoff_reason;
+          const select = panel.querySelector("select");
+          select.value = msg.handoff_reason;
+          select.dispatchEvent(new Event("change"));
           panel.scrollIntoView({block:"center"});
-          panel.querySelector("select").focus({preventScroll:true});
+          select.focus({preventScroll:true});
         }
       });
       bubble.append(review);
@@ -161,6 +173,45 @@ function drawMessages(messages) {
 function drawStep(view) {
   const container = byId("step-panel");
   container.replaceChildren();
+  byId("operator-help").hidden = view.coverage === "unavailable";
+  if (session.order) {
+    container.append(displayReceipt(session.order));
+    return;
+  }
+  if (view.coverage === "unavailable") {
+    container.append(coverageHandoff(view));
+    return;
+  }
+  const facts = [
+    ["home", "Адрес", view.home && view.home_label],
+    ["budget", "Бюджет", isAmount(view.monthly_budget_rub) && "до " + money(view.monthly_budget_rub) + "/мес."],
+    ["router", "Роутер", view.coverage === "connected" && view.router && view.router_label],
+  ].filter(([, , value]) => value);
+  if (facts.length > 1) {
+    const chips = node("div", "known-facts");
+    for (const [key, label, value] of facts) {
+      const edit = actionButton(value, "fact-link", () => openSummaryField("pick-" + key));
+      edit.setAttribute("aria-label", "Изменить поле «" + label + "»: " + value);
+      chips.append(edit);
+    }
+    container.append(chips);
+  }
+  if (view.ready) {
+    const panel = node("div", "chat-quote");
+    const quote = view.quote;
+    if (view.order_kind === "connection") {
+      panel.append(node("strong", "", quote.offer_label),
+        node("p", "", quote.equipment_label + " · Первый платёж " + money(quote.upfront_rub)),
+        node("small", "helper", paymentSchedule(quote)));
+    } else {
+      panel.append(node("strong", "", "Проверка покрытия"), node("p", "", view.home_label));
+    }
+    const change = session.change_summary?.[0];
+    if (change) panel.append(node("p", "quote-change", change));
+    panel.append(confirmButton(view, "chat-confirm"));
+    container.append(panel);
+    return;
+  }
   let field, title;
   if (session.pending_clarification === "home") {
     field = "home"; title = "Уточните дом и корпус";
@@ -178,7 +229,7 @@ function drawStep(view) {
     container.append(node("span", "step-title", "Оформить проверку по учебному адресу"), chip);
     return;
   } else {
-    const jump = node("a", "jump-summary", session.order ? "Посмотреть заявку ↓" : "Посмотреть условия ↓");
+    const jump = node("a", "jump-summary", "Посмотреть условия");
     jump.href = "#summary-card";
     container.append(jump);
     return;
@@ -210,6 +261,32 @@ function fieldSelect(key, label, value, placeholderText = "Выберите…")
   });
   field.append(caption, select);
   return field;
+}
+
+function budgetField(value) {
+  const form = node("form", "field budget-field");
+  const label = node("label", "", "Бюджет, ₽/мес.");
+  label.htmlFor = "pick-budget";
+  const input = node("input");
+  input.type = "number";
+  input.id = label.htmlFor;
+  input.min = "0";
+  input.max = "999999";
+  input.inputMode = "numeric";
+  input.placeholder = "Без лимита";
+  input.value = value;
+  input.dataset.write = "";
+  const apply = node("button", "chip", "Сохранить");
+  apply.type = "submit";
+  apply.dataset.write = "";
+  form.append(label, input, apply);
+  form.onsubmit = async event => {
+    event.preventDefault();
+    if (input.value !== "" && input.valueAsNumber === value) return;
+    await mutate("/api/message", {text: input.value === "" ? "Убери ограничение по бюджету" :
+      "Мой бюджет " + input.valueAsNumber + " рублей в месяц"});
+  };
+  return form;
 }
 
 function section(title) {
@@ -321,6 +398,12 @@ function fold(label, body, key) {
   return details;
 }
 
+function paymentSchedule(quote) {
+  if (quote.promo_days) return "Акция на " + quote.promo_days + " дней. " + (quote.after_promo || "");
+  if (quote.payment_days > 30) return "Абонемент на " + quote.payment_days + " дней с полной предоплатой.";
+  return "Далее — " + money(quote.recurring_rub) + " за " + quote.period_days + " дней.";
+}
+
 function quoteSection(quote) {
   const pendingTerminal = quote.optical_terminal === "missing";
   const container = section(pendingTerminal ? "Предварительный расчёт" : "Первый платёж");
@@ -336,7 +419,7 @@ function quoteSection(quote) {
   }
   row(list, "Подключение", money(quote.connection_rub));
   row(list, "Оборудование", money(quote.equipment_rub));
-  container.append(total);
+  container.append(total, node("p", "helper", paymentSchedule(quote)));
   const costs = fold("Из чего складывается сумма", list, "costs");
   container.append(costs);
   if (quote.promo_end || quote.after_promo || quote.terms) {
@@ -377,13 +460,29 @@ function evidenceSection(items) {
 
 function displayReceipt(order) {
   const block = node("div", "receipt");
-  block.append(node("strong", "", "Принято в учебную очередь"), node("p", "", "Номер обращения " + order.id));
-  const link = node("a", "", "Открыть у оператора →");
+  block.append(node("strong", "", order.status_label || "Принято в учебную очередь"), node("p", "", "Номер обращения " + order.id));
+  const link = node("a", "", "Посмотреть статус обращения");
   link.href = "/status";
-  link.textContent = "Посмотреть статус обращения →";
   if (embedded) link.target = "_top";
   block.append(link);
   return block;
+}
+
+function coverageHandoff(view) {
+  const ticket = view.open_consultations?.coverage;
+  if (ticket) return displayReceipt(ticket);
+  const send = actionButton("Передать на проверку оператору", "primary",
+    () => mutate("/api/handoff", {reason:"coverage"}));
+  send.dataset.write = "";
+  return send;
+}
+
+function confirmButton(view, id) {
+  const label = view.order_kind === "coverage" ? "Отправить запрос на проверку" : "Отправить заявку";
+  const send = actionButton(label, "primary", () => mutate("/api/confirm", {}));
+  send.id = id;
+  send.dataset.write = "";
+  return send;
 }
 
 function planComparison(result) {
@@ -519,20 +618,36 @@ function contactSection(view) {
   const body = node("div", "handoff-details");
   const label = node("label", "", "Тема обращения");
   const select = node("select");
+  select.id = "handoff-reason";
   select.setAttribute("aria-label", "Тема обращения");
   for (const [id, text] of Object.entries(handoffReasons)) select.add(new Option(text, id));
   select.value = ["unknown","no_offers","unavailable"].includes(view.coverage) ? "coverage" : view.eligibility_note ? "account" : "tariff";
   if (view.optical_terminal === "missing") select.value = "equipment";
+  if (session.handoff?.reason) select.value = session.handoff.reason;
   label.append(select);
   const details = [view.home_label, view.household || view.usage_label, view.router_label, view.quote?.offer_label];
   const matched = details.filter(Boolean).join(" · ");
-  const submit = actionButton("Передать сводку оператору", "chip", () => mutate("/api/handoff", { reason: select.value }));
+  const submit = actionButton("Передать сводку оператору", "chip", async () => {
+    if (await mutate("/api/handoff", { reason: select.value }) && session.handoff) {
+      notice("Обращение " + session.handoff.id + " · " + session.handoff.status_label);
+    }
+  });
   submit.dataset.write = "";
+  const receipt = node("p", "helper");
+  function showTicket() {
+    const open = view.open_consultations?.[select.value];
+    receipt.hidden = !open;
+    receipt.textContent = open ? "Обращение " + open.id + " · " + open.status_label : "";
+    submit.hidden = Boolean(open && open.revision === session.revision);
+    submit.textContent = open ? "Обновить сводку в обращении" : "Передать сводку оператору";
+  }
+  select.addEventListener("change", showTicket);
+  showTicket();
   const statusLink = node("a", "case-link", "Мои обращения и статус");
   statusLink.href = "/status";
   if (embedded) statusLink.target = "_top";
   body.append(label, node("p", "helper", matched || "Специалист получит тему обращения и учебный контакт."),
-    submit, statusLink);
+    receipt, submit, statusLink);
   return fold("Помощь оператора", body, "handoff");
 }
 
@@ -544,13 +659,14 @@ function drawSummary(view) {
   const needsDemoAddress = view.coverage === "unknown" && !view.ready && !view.quote?.address_ref;
   fields.append(needsDemoAddress ? fieldSelect("home", "Адрес", null, "Адрес вне справочника") :
     fieldSelect("home", "Адрес", view.home));
+  if (isAmount(view.monthly_budget_rub)) fields.append(budgetField(view.monthly_budget_rub));
   if (view.coverage === "connected" || view.coverage === "pending") {
     fields.append(fieldSelect("usage", "Для чего", view.usage), fieldSelect("router", "Роутер", view.router));
   }
   container.replaceChildren();
   if (view.ready && view.quote?.kind === "connection") {
     container.append(node("p", "home-caption", view.home_label),
-      fold("Изменить адрес, сценарий или роутер", fields, "fields"));
+      fold("Изменить данные подбора", fields, "fields"));
   } else container.append(fields);
   if (view.quote?.household) container.append(node("p", "status-line", view.quote.household));
   const coverageText = {
@@ -583,6 +699,9 @@ function drawSummary(view) {
     container.append(info);
   }
   if (view.quote?.kind === "connection") container.append(quoteSection(view.quote));
+  if (session.order) container.append(displayReceipt(session.order));
+  else if (view.coverage === "unavailable") container.append(coverageHandoff(view));
+  else if (view.ready) container.append(confirmButton(view, "confirm-order"));
   const billing = billingSection(view);
   if (billing) container.append(billing);
   const saving = sameSpeedSaving(view);
@@ -607,13 +726,7 @@ function drawSummary(view) {
   if (view.plan_comparison?.rows?.length === 2) container.append(planComparison(view.plan_comparison));
   if (view.home) container.append(compareHomes(view));
   if (view.evidence?.length) container.append(evidenceSection(view.evidence));
-  if (session.order) container.append(displayReceipt(session.order));
-  else if (view.ready) {
-    const label = view.order_kind === "coverage" ? "Отправить запрос на проверку" : "Подтвердить и отправить заявку";
-    const send = actionButton(label, "primary", () => mutate("/api/confirm", {}));
-    send.id = "confirm-order";
-    send.dataset.write = "";
-    container.append(send);
+  if (view.ready && !session.order) {
     const form = node("a", "case-link form-link", "Посмотреть заполненную форму на сайте →");
     form.href = "/site/order/";
     if (embedded) form.target = "_top";
@@ -653,12 +766,14 @@ function operatorCard(order) {
     order.kind === "consultation" ? quote.reason || "Консультация" : "Заявка на подключение";
   card.append(node("h2", "", title), node("p", "case-state", order.status_label || "Принято"));
   card.append(node("p", "order-meta", "Обращение " + order.id));
+  if (quote.next_step) card.append(node("p", "helper", quote.next_step));
   const list = node("dl", "costs");
   row(list, "Адрес", quote.home_label);
   row(list, "Сценарий", quote.usage_label);
   row(list, "Условия дома", quote.household);
   row(list, "Учебный контакт", quote.contact_ref);
   row(list, "Тариф", quote.offer_label);
+  if (quote.requested_offer_label && !quote.offer_label) row(list, "Хочет подключить · уточнить доступность", quote.requested_offer_label);
   if (!quote.promo_days && quote.payment_days > 30) {
     row(list, "Абонемент", quote.payment_days + " дней · " + money(quote.prepayment_rub));
   }
@@ -746,11 +861,12 @@ function drawMetrics(metrics) {
     cell.append(node("dt", "", label), node("dd", "", isAmount(metrics[key]) ? amount.format(metrics[key]) : "—"));
     list.append(cell);
   }
-  let note = "Учебные сессии.";
+  let note = window.skyJury ? "Подборы в этой вкладке." : "Подборы на учебном стенде.";
   if (metrics.started > 0 && isAmount(metrics.connections) && metrics.connections <= metrics.started) {
-    note += " До заявки на подключение дошли " + metrics.connections + " из " + metrics.started +
-      " (" + amount.format(100 * metrics.connections / metrics.started) + " %).";
+    note += " Подтвердили заявку на подключение: " + metrics.connections + " из " + metrics.started +
+      " начатых подборов (" + amount.format(100 * metrics.connections / metrics.started) + " %).";
   }
+  note += " Подбор начинается с первой реплики или выбора. Запросы покрытия и консультации считаются отдельно от подключений.";
   byId("metrics-note").textContent = note;
   byId("metrics").hidden = false;
 }
@@ -770,6 +886,7 @@ async function start() {
     return;
   }
   const input = byId("message-input");
+  byId("operator-help").addEventListener("click", () => openSummaryField("handoff-reason"));
   if (embedded) {
     document.body.classList.add("embedded");
     const tabs = node("nav", "embed-tabs");

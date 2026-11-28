@@ -21,7 +21,7 @@ FIELDS = {
     "offer": tuple(OFFERS),
 }
 INTENTS = ("update", "ask", "hold", "submit", "help", "offtopic")
-TOPICS = ("budget", "price", "router", "comparison", "discount", "coverage", "usage", "general")
+TOPICS = ("budget", "price", "router", "comparison", "discount", "coverage", "usage", "browsing", "general")
 
 # Synthetic examples for the local replay suite.
 DEMO_MESSAGES = {
@@ -389,6 +389,9 @@ TOPIC_PATTERNS = (
 
 def _rules(text, state):
     t = _normalize(text)
+    if re.fullmatch(r"(?:спасибо[,!]?\s*)?(?:я\s+)?(?:пока\s+)?(?:просто\s+)?"
+                    r"(?:присматриваюсь|прицениваюсь|смотрю(?:\s+(?:тарифы|варианты))?)[.! ]*", t):
+        return {"changes": {}, "intent": "hold", "topic": "browsing", "engine": "rules"}
     facts = re.sub(r"\bесли\b[^.!?;]*", " ", t)
     home, home_question = _home(facts, state)
     router, router_question = _router(facts)
@@ -536,6 +539,8 @@ def interpret_facts(text: str, state: dict) -> dict:
 def interpret(text: str, state: dict) -> dict:
     """Interpret, never execute. Real customer messages stay local in every mode."""
     result = interpret_facts(text, state)
+    if result["topic"] == "browsing":
+        return result
     mode = os.environ.get("SKYNET_LANGUAGE", "rules").lower().strip()
     if mode not in ("local", "ollama") or not text.strip():
         return result

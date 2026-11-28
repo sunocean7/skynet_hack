@@ -102,6 +102,18 @@ summary::-webkit-details-marker { display: none; }
 .send span { font: 24px/1 Arial, sans-serif; }
 .send:disabled { opacity: .55; }
 .data-note { margin-top: 7px; font-size: 11px; color: var(--muted); line-height: 1.35; }
+.chat-footer { display:flex; align-items:baseline; justify-content:space-between; gap:10px; }
+.footer-link, .fact-link { background:transparent; border:0; font:inherit; color:var(--forest); cursor:pointer; }
+.footer-link { padding:6px 0; font-size:13px; text-decoration:underline; text-underline-offset:3px; }
+.known-facts { display:flex; flex-wrap:wrap; gap:4px 8px; margin-bottom:8px; }
+.fact-link { padding:4px 7px; border:1px solid var(--line); border-radius:6px; font-size:12px; text-align:start; }
+.fact-link:hover, .fact-link:focus-visible { border-color:var(--forest); }
+.chat-quote { padding:10px 12px; background:var(--mist); border-radius:12px; font-size:14px; line-height:1.4; }
+.chat-quote p { margin:3px 0 0; }
+.chat-quote .primary { margin-top:8px; }
+.chat-quote .quote-change { color:var(--forest); margin-top:7px; font-weight:600; }
+.field.budget-field { grid-template-columns:minmax(62px, auto) minmax(3.5em, 1fr) auto; }
+.budget-field input { width:100%; min-width:0; padding:7px 8px; border:1px solid var(--line); border-radius:8px; }
 .summary { padding: 23px clamp(16px, 2.1vw, 28px); }
 .summary-head { display: flex; align-items: center; gap: 10px; }
 .summary-head h2 { font-size: 25px; letter-spacing: -.05em; line-height: 1.2; }

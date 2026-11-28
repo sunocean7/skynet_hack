@@ -69,6 +69,32 @@ class CustomerJourneys(unittest.TestCase):
     def test_tv_for_another_offer_does_not_move_current_order(self):
         self.assert_read_only_answer("А Иви и ТВ входят в Хочу СкайНет 100 навсегда?", "30 дней", "hochu-skynet-100/")
 
+    def test_browsing_and_cheaper_competitor_do_not_submit_or_switch_the_order(self):
+        previous = self.current["view"]["quote"]
+        answer = self.say("Я пока просто смотрю.")["messages"][-1]
+        self.assertIn("в своём темпе", answer["text"])
+        self.assertNotIn("оператор", answer["text"].lower())
+        self.assertEqual(self.current["view"]["quote"], previous)
+        self.assert_read_only_answer("У конкурента дешевле, оператор мне не нужен.", "1 300 ₽", "hochu-skynet-100/")
+        self.assertNotIn("handoff_reason", self.current["messages"][-1])
+        self.assertEqual(self.get("tickets")["tickets"], [])
+
+    def test_cheapest_answer_uses_the_home_supplied_in_this_message(self):
+        result = self.say("Учебная 10 корпус 2. Хочется вариант подешевле.")
+        self.assertEqual(result["view"]["home"], "H2")
+        text = result["messages"][-1]["text"]
+        self.assertIn("Т-100", text)
+        self.assertIn("1 100 ₽", text)
+        self.assertIn("250 ₽", text)
+
+    def test_promo_question_gives_only_an_eligible_regular_alternative(self):
+        self.update("action", changes={"home":"H5","offer":"H400"})
+        self.assert_read_only_answer("Какая цена после акции?", "Т-250", "hochu-skynet-400/")
+        self.assertIn("850 ₽", self.current["messages"][-1]["text"])
+
+    def test_gaming_question_does_not_sell_speed_as_a_ping_guarantee(self):
+        self.assert_read_only_answer("А у меня в игре не будет лагать?", "пинг", "wired-vs-wifi")
+
     def test_future_price_for_named_offer_does_not_select_it(self):
         self.assert_read_only_answer("Хочу СкайНэт 100: какая цена после акции?", "120 дней", "hochu-skynet-100/")
 
@@ -108,6 +134,9 @@ class CustomerJourneys(unittest.TestCase):
         corrected = self.say("Ой, на наклейке C64. Свой оставлю. Сколько теперь?")
         self.assertEqual(corrected["view"]["quote"]["upfront_rub"], 1800)
         self.assertEqual(corrected["view"]["quote"]["equipment_rub"], 0)
+        reason = " ".join(corrected["change_summary"][0].split())
+        self.assertIn("Покупка за 3 500 ₽ больше не нужна", reason)
+        self.assertIn("5 300 ₽ → 1 800 ₽", reason)
         self.assertEqual(self.get("orders")["orders"], [])
         self.say("Да, подтверждаю.")
         self.assertEqual(self.get("orders")["orders"], [])

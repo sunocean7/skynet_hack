@@ -67,11 +67,55 @@ def form_packet(session):
             "ready": view["ready"], "form": form, "order": session["order"]}
 
 
+def requested_operator(text):
+    """Offer handoff only for a request. Mentioning a human in a question is insufficient."""
+    words = " ".join(text.casefold().replace("ё", "е").split())
+    person = r"(?:оператор|специалист|сотрудник|человек)\w*"
+    if re.search(rf"\b(?:без\s+(?:живого\s+)?{person}|не\s+(?:соединя\w*|передава\w*|зови\w*|хочу|надо|нужен).{{0,26}}{person}|{person}.{{0,14}}\bне (?:нуж\w*|надо|хочу))", words):
+        return False
+    direct = re.fullmatch(rf"(?:жив\w+\s+)?{person}(?:[,\s]+пожалуйста)?[.!?]*", words)
+    request = re.search(rf"\b(?:позови(?:те)?|соедини(?:те)?|свяжи(?:те)?|переключи(?:те)?|переведи(?:те)?|передай(?:те)?|передать|"
+                        rf"хочу (?:поговорить|связаться)|можно(?: поговорить)?|нужен)\s+"
+                        rf"(?:(?:меня|вопрос|на|с|к|жив\w+|пожалуйста)\s+){{0,4}}{person}\b", words)
+    return True if direct or request else None
+
+
+def suggested_reason(view):
+    if view["coverage"] in ("unknown", "unavailable", "no_offers", "business"):
+        return "coverage"
+    if view.get("optical_terminal") == "missing" or view.get("router") == "UNKNOWN":
+        return "equipment"
+    return "account" if view.get("eligibility_note") else "tariff"
+
+
+def next_step(view, reason):
+    if reason == "coverage":
+        if view["coverage"] == "unavailable":
+            return "Проверить покрытие и доступные тарифы по адресу, когда заработает справочник. Сообщить результат гостю."
+        if view["coverage"] == "business":
+            return "Уточнить условия подключения для бизнеса по этому адресу."
+        return "Уточнить дом и корпус, проверить возможность подключения и сообщить доступные условия."
+    if reason == "equipment":
+        if view.get("optical_terminal") == "missing":
+            return "Уточнить стоимость оптического терминала и подключения, затем пересчитать первый платёж."
+        return "Уточнить модель роутера гостя и проверить, ограничивает ли она скорость выбранного тарифа."
+    if reason == "account":
+        return "Проверить персональные условия абонента и согласовать предложение с гостем."
+    if view.get("budget_no_match"):
+        return "Проверить, есть ли вариант в указанном бюджете, и назвать итоговую сумму."
+    quote = view.get("quote") or {}
+    if quote.get("promo_days"):
+        return "Подтвердить стоимость и тариф после окончания акции."
+    return "Уточнить условия тарифа и размер первого платежа по адресу гостя."
+
+
 def brief(view, reason):
     quote = view.get("quote") or {}
-    return {"reason": REASONS[reason], "home_label": view.get("home_label"),
+    return {"reason": REASONS[reason], "next_step": next_step(view, reason), "home_label": view.get("home_label"),
             "usage_label": view.get("usage_label"), "household": view.get("household"),
             "router_label": view.get("router_label"), "offer_label": quote.get("offer_label"),
+            "requested_offer_label": view.get("requested_offer_label"),
+            "equipment_label": quote.get("equipment_label"), "limit_mbps": quote.get("limit_mbps"),
             "upfront_rub": None if view.get("optical_terminal") == "missing" else quote.get("upfront_rub"),
             "optical_terminal": view.get("optical_terminal"), "eligibility": view.get("eligibility_note"),
             "coverage": view.get("coverage"), "contact_ref": GUEST["contact_ref"],
@@ -80,14 +124,29 @@ def brief(view, reason):
             "prepayment_rub":quote.get("prepayment_rub"), "connection_rub":quote.get("connection_rub"), "equipment_rub":quote.get("equipment_rub")}
 
 
+def open_consultations(db, sid):
+    rows = db.execute("""SELECT c.id, c.rev, c.reason, coalesce(s.status, 'received') AS status
+                         FROM consultations c LEFT JOIN ticket_status s ON s.sid=c.sid AND s.ref=c.id
+                         WHERE c.sid=? AND coalesce(s.status, 'received') != 'closed' ORDER BY c.rowid""", (sid,))
+    return {r["reason"]: {"id": r["id"], "revision": r["rev"], "reason": r["reason"],
+                          "status": r["status"], "status_label": STATUSES[r["status"]]} for r in rows}
+
+
 def handoff(db, sid, rev, view, reason):
     existing = db.execute("SELECT id FROM consultations WHERE sid=? AND rev=? AND reason=?", (sid, rev, reason)).fetchone()
     if existing:
-        return existing["id"], False
+        return existing["id"], "existing"
+    summary = json.dumps(brief(view, reason), ensure_ascii=False)
+    active = open_consultations(db, sid).get(reason)
+    if active:
+        # Only an explicitly resubmitted draft changes the operator's briefing.
+        db.execute("UPDATE consultations SET rev=?, summary=? WHERE sid=? AND id=?",
+                   (rev, summary, sid, active["id"]))
+        return active["id"], "updated"
     ref = "OP-" + secrets.token_hex(4).upper()
     db.execute("INSERT INTO consultations VALUES(?,?,?,?,?,?)",
-               (ref, sid, rev, reason, json.dumps(brief(view, reason), ensure_ascii=False), now()))
-    return ref, True
+               (ref, sid, rev, reason, summary, now()))
+    return ref, "created"
 
 
 def now():

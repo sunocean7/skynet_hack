@@ -58,7 +58,6 @@
           <div class="message-controls">
             <details id="photo-details" class="photo-wrap">
               <summary><span class="camera-mark" aria-hidden="true"></span> Прочитать наклейку роутера</summary>
-              <p class="helper">Для первого чтения оставьте наклейку целиком в рамке. Если модель не определилась, приблизьте строку Model вместе с Ver. или напишите название в чат.</p>
               <div id="router-photo"></div>
             </details>
             <form id="chat-form">
@@ -66,7 +65,10 @@
               <textarea name="message" id="message-input" maxlength="600" rows="1" placeholder="Спросите об интернете или уточните условия"></textarea>
               <button id="send" type="submit" class="send" aria-label="Отправить сообщение"><span aria-hidden="true">↑</span></button>
             </form>
-            <p class="data-note">Учебный стенд. Используйте вымышленные данные.</p>
+            <div class="chat-footer">
+              <p class="data-note">Учебный стенд. Используйте вымышленные данные.</p>
+              <button type="button" id="operator-help" class="footer-link">Оператор</button>
+            </div>
           </div>
         </section>
         <aside id="summary-card" class="summary panel" aria-labelledby="summary-heading">
