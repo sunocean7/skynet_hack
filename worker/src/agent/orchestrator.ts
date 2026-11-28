@@ -23,7 +23,7 @@ import {
 import { buildSystemPrompt, detectPromptInjection } from "./system-prompt.ts";
 import { AGENT_TOOLS, evaluatedTariffToCard, executeToolCall, type ToolDefinition } from "./tools.ts";
 
-const MAX_TOOL_ROUNDS = 4;
+const MAX_TOOL_ROUNDS = 6;
 const MAX_HISTORY_MESSAGES = 12;
 
 export type LlmCaller = (
@@ -296,13 +296,37 @@ export async function runChatTurn(params: {
   }
 
   if (!finalReply) {
-    const finalTurn = await llmCaller(env, llmMessages, []);
+    const summaryMessages: LlmConversationMessage[] = [
+      ...llmMessages,
+      {
+        role: "user",
+        content:
+          "Сформулируй краткий и понятный ответ клиенту на русском языке на основе результатов инструментов. Не выводи JSON и не пиши названия функций.",
+      },
+    ];
+    const finalTurn = await llmCaller(env, summaryMessages, []);
     finalReply = finalTurn.content;
   }
 
-  if (!finalReply) {
+  if (!finalReply || /^\s*\{[\s\S]*"(name|function)"\s*:/.test(finalReply)) {
+    const parts: string[] = [];
+    if (state.resolvedAddress) {
+      parts.push(`Проверил адрес: ${state.resolvedAddress.formattedAddress}.`);
+    }
+    const primaryTariff = cards.find((c) => c.type === "tariff" && c.recommended) ??
+      cards.find((c) => c.type === "tariff" && c.isAvailableForAddress);
+    if (primaryTariff && primaryTariff.type === "tariff") {
+      parts.push(
+        `Подобрал тариф ${primaryTariff.name} (до ${primaryTariff.downloadMbps} Мбит/с${primaryTariff.paymentRub ? `, ${primaryTariff.paymentRub} ₽ за ${primaryTariff.periodDays} дн.` : ""}).`
+      );
+    }
+    const routerCard = cards.find((c) => c.type === "router_check");
+    if (routerCard && routerCard.type === "router_check") {
+      parts.push(routerCard.explanation);
+    }
     finalReply =
-      "Сведения по вашему запросу обновлены. Посмотрите, пожалуйста, детали ниже или уточните следующий шаг.";
+      parts.join(" ") ||
+      "Сведения по вашему запросу обновлены. Посмотрите, пожалуйста, карточки ниже.";
   }
 
   return {

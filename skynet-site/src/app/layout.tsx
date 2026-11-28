@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AssistantWidget } from "@/components/assistant/assistant-widget";
 import { CookieNotice, Header } from "@/components/sites/skynet/interactive";
 import { SiteFooter } from "@/components/sites/skynet/site-footer";
 import "./globals.css";
@@ -23,6 +24,7 @@ export default function RootLayout({
           <SiteFooter />
           <CookieNotice />
         </div>
+        <AssistantWidget />
       </body>
     </html>
   );

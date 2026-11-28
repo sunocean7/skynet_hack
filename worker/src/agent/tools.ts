@@ -188,22 +188,37 @@ export const AGENT_TOOLS: ToolDefinition[] = [
 ];
 
 function validPeriodDays(raw: unknown): PeriodDays {
-  if (raw === 90 || raw === 180 || raw === 365) return raw;
+  const n = typeof raw === "string" ? Number(raw.trim()) : raw;
+  if (n === 90 || n === 180 || n === 365) return n;
   return 30;
 }
 
 function asOptionalStr(raw: unknown, maxLen = 160): string | null {
   if (typeof raw !== "string") return null;
   const trimmed = raw.trim().slice(0, maxLen);
-  return trimmed.length > 0 ? trimmed : null;
+  if (!trimmed || trimmed.toLowerCase() === "null" || trimmed.toLowerCase() === "undefined") {
+    return null;
+  }
+  return trimmed;
 }
 
 function asOptionalBool(raw: unknown): boolean | null {
-  return typeof raw === "boolean" ? raw : null;
+  if (typeof raw === "boolean") return raw;
+  if (typeof raw === "string") {
+    const v = raw.trim().toLowerCase();
+    if (v === "true" || v === "1" || v === "yes" || v === "да") return true;
+    if (v === "false" || v === "0" || v === "no" || v === "нет") return false;
+  }
+  return null;
 }
 
 function asOptionalNum(raw: unknown): number | null {
-  return typeof raw === "number" && Number.isFinite(raw) ? raw : null;
+  if (typeof raw === "number" && Number.isFinite(raw)) return raw;
+  if (typeof raw === "string" && raw.trim() !== "") {
+    const parsed = Number(raw.trim());
+    if (Number.isFinite(parsed)) return parsed;
+  }
+  return null;
 }
 
 export function evaluatedTariffToCard(
@@ -265,7 +280,7 @@ export async function executeToolCall(
         house: asOptionalStr(rawArgs.house, 32),
         building: asOptionalStr(rawArgs.building, 32),
         property_type: propertyType,
-        urban_showcase_confirmed: Boolean(rawArgs.urban_showcase_confirmed),
+        urban_showcase_confirmed: asOptionalBool(rawArgs.urban_showcase_confirmed) === true,
       };
 
       const resolution = await resolveAddress(env.DB, input);
@@ -476,7 +491,7 @@ export async function executeToolCall(
       const modelQuery = asOptionalStr(rawArgs.modelQuery, 120);
       const hardwareRevision = asOptionalStr(rawArgs.hardwareRevision, 32);
       const purchaseYear = asOptionalNum(rawArgs.purchaseYear);
-      const skipped = Boolean(rawArgs.skipped);
+      const skipped = asOptionalBool(rawArgs.skipped) === true;
 
       let tariffSpeedMbps = asOptionalNum(rawArgs.tariffSpeedMbps);
       if (!tariffSpeedMbps && state.selectedTariffId) {

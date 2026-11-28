@@ -86,12 +86,16 @@ async function callWorkersAi(
   });
 
   try {
-    const raw = (await env.AI.run(model as keyof AiModels, {
+    const body: Record<string, unknown> = {
       messages: aiMessages,
-      tools,
       temperature: 0.2,
       max_tokens: 900,
-    } as Record<string, unknown>)) as {
+    };
+    if (tools.length > 0) {
+      body.tools = tools;
+    }
+
+    const raw = (await env.AI.run(model as keyof AiModels, body)) as {
       response?: string;
       tool_calls?: Array<{
         id?: string;
@@ -129,7 +133,17 @@ async function callWorkersAi(
     return { content, toolCalls, provider: "workers-ai", model };
   } catch (err) {
     const message = err instanceof Error ? err.message : String(err);
-    throw new LlmUnavailableError(`Ошибка Workers AI: ${message}`, 503);
+    if (message.includes("needs to be run remotely")) {
+      throw new LlmUnavailableError(
+        "Workers AI недоступен в локальном режиме (--local). Запустите на Cloudflare или укажите LLM_API_KEY в .dev.vars.",
+        503
+      );
+    }
+    console.error("Workers AI error:", message.slice(0, 200));
+    throw new LlmUnavailableError(
+      "Сервис ИИ временно не смог обработать запрос. Нажмите «Повторить» или обратитесь к оператору.",
+      503
+    );
   }
 }
 
@@ -175,13 +189,21 @@ async function callOpenAiCompatible(
         Authorization: `Bearer ${apiKey}`,
         "Content-Type": "application/json",
       },
-      body: JSON.stringify({
-        model,
-        messages: payloadMessages,
-        tools,
-        tool_choice: "auto",
-        temperature: 0.2,
-      }),
+      body: JSON.stringify(
+        tools.length > 0
+          ? {
+              model,
+              messages: payloadMessages,
+              tools,
+              tool_choice: "auto",
+              temperature: 0.2,
+            }
+          : {
+              model,
+              messages: payloadMessages,
+              temperature: 0.2,
+            }
+      ),
       signal: AbortSignal.timeout(15000),
     });
   } catch (err) {
@@ -294,7 +316,7 @@ async function callGemini(
       body: JSON.stringify({
         systemInstruction: systemParts.length ? { parts: systemParts } : undefined,
         contents,
-        tools: [{ functionDeclarations }],
+        ...(functionDeclarations.length > 0 ? { tools: [{ functionDeclarations }] } : {}),
         generationConfig: { temperature: 0.2 },
       }),
       signal: AbortSignal.timeout(15000),
