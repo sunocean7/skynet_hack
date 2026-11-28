@@ -72,3 +72,5 @@ python evaluate_product.py --mode both
 
 [Презентация](delivery/SkyNet-Signal-1HP.pptx) · [Деморолик](SkyNet-Signal-final.mp4)
 
+В ролике показан стенд из ветки `maksim`. Начальный запрос разыгран по сценарию. Цены рассчитаны по каталогу, заявка отправлена из формы и сохранена в учебной D1.
+
