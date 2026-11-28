@@ -71,7 +71,7 @@ export default {
       }}), true);
     }
     if (request.method !== method) return withHeaders(json(405, 'method_not_allowed'), knownOrigin);
-    if (pathname === interpretPath && env.ZVENOAI_API_KEY && !admit(request)) {
+    if (pathname === interpretPath && env.XKIRO_API_KEY && !admit(request)) {
       const response = json(429, 'rate_limit');
       response.headers.set('Retry-After', String(Math.max(1, Math.ceil((windowStart + period - Date.now()) / 1000))));
       return withHeaders(response, true);

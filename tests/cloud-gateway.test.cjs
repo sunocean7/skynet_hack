@@ -1,9 +1,9 @@
 const { test, before } = require("node:test");
 const assert = require("node:assert/strict");
 
-const model = "nvidia/nemotron-3-ultra-550b-a55b:free";
+const model = "qwen/qwen3.8-max:free";
 const path = "https://gateway.example/api/demo-ai/";
-const env = { ZVENOAI_API_KEY: "example-test-secret" };
+const env = { XKIRO_API_KEY: "example-test-secret" };
 const state = { home: null, router: null, usage: null, offer: null, equipment: "keep" };
 let handleConsultation, words, encodeTerms;
 before(async () => {
@@ -18,11 +18,11 @@ function post(value, headers = {}) {
 }
 
 function completion(value, overrides = {}) {
-  return Response.json({ choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) }, ...overrides }] });
+  return Response.json({ model, choices: [{ finish_reason: "stop", message: { content: JSON.stringify(value) }, ...overrides }] });
 }
 
 test("status describes configuration without an upstream call or exposing credentials", async () => {
-  for (const [configuration, enabled] of [[{}, false], [{ ZVENOAI_API_KEY: "  " }, false], [env, true]]) {
+  for (const [configuration, enabled] of [[{}, false], [{ XKIRO_API_KEY: "  " }, false], [env, true]]) {
     const res = await handleConsultation(new Request(path + "status"), configuration, () => assert.fail());
     assert.equal(res.status, 200);
     assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -46,12 +46,14 @@ test("fixed free text endpoint receives a server-built message with context and 
   assert.equal(res.status, 200);
   assert.deepEqual(await res.json(), { label: "WORK", clarification: null, model });
   const { url, opts, payload } = observed;
-  assert.equal(url, "https://api.zveno.ai/v1/chat/completions");
+  assert.equal(url, "https://api.xkiro.com/v1/chat/completions");
   assert.equal(opts.redirect, "error");
   assert.ok(opts.signal instanceof AbortSignal);
   assert.deepEqual(Object.keys(opts.headers).sort(), ["Authorization", "Content-Type"]);
-  assert.equal(opts.headers.Authorization, "Bearer " + env.ZVENOAI_API_KEY);
+  assert.equal(opts.headers.Authorization, "Bearer " + env.XKIRO_API_KEY);
   assert.equal(payload.model, model);
+  assert.equal(payload.reasoning_effort, "none");
+  assert.deepEqual(payload.response_format, { type: "json_object" });
   assert.ok(payload.max_tokens <= 256);
   for (const key of ["tools", "models", "plugins", "web_search_options"]) assert.equal(Object.hasOwn(payload, key), false);
   assert.deepEqual(payload.messages.map(m => m.role), ["system", "user"]);
@@ -117,6 +119,8 @@ test("ignores private provider details, truncated/malformed responses and unsupp
     [() => new Response("sensitive detail", {status: 429}), 429],
     [() => new Response("sensitive detail", {status: 401}), 503],
     [() => new Response("x".repeat(17000)), 503],
+    [() => Response.json({ model: "another-model", choices: [{ finish_reason: "stop",
+      message: {content: '{"label":"WORK","clarification":null}'} }] }), 503],
     [() => completion({ label: "toString", clarification: null }), 503],
     [() => completion({ label: "PRICE", clarification: "router" }), 503],
     [() => completion({ label: "PRICE", clarification: null, text: "sensitive detail" }), 503],

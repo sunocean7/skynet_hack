@@ -1,7 +1,7 @@
 import { words } from "./lexicon.mjs";
 
-const endpoint = "https://api.zveno.ai/v1/chat/completions";
-const model = "nvidia/nemotron-3-ultra-550b-a55b:free";
+const endpoint = "https://api.xkiro.com/v1/chat/completions";
+const model = "qwen/qwen3.8-max:free";
 const stateValues = {
   home: ["known"],
   router: ["C50", "C54", "C64", "CUDY_WR3000", "DECO_M4", "CUDY_M3000", "WR850N", "WR740N", "NONE", "UNKNOWN"],
@@ -94,6 +94,8 @@ function consultation(input) {
 }
 
 function interpretResult(reply) {
+  // Some compatible providers return the underlying name without the billing alias.
+  if (reply?.model && ![model, "qwen/qwen3.8-max", "qwen3.8-max"].includes(reply.model)) return null;
   const choice = reply?.choices?.[0];
   if (choice?.finish_reason !== "stop" || typeof choice.message?.content !== "string") return null;
   let value;
@@ -112,7 +114,7 @@ function interpretResult(reply) {
 
 export async function handleConsultation(request, env, fetchImpl = fetch) {
   const { pathname } = new URL(request.url);
-  const key = typeof env?.ZVENOAI_API_KEY === "string" ? env.ZVENOAI_API_KEY.trim() : "";
+  const key = typeof env?.XKIRO_API_KEY === "string" ? env.XKIRO_API_KEY.trim() : "";
   if (pathname === "/api/demo-ai/status") {
     if (request.method !== "GET") return json(405, { error: "method" });
     return json(200, { enabled: Boolean(key), model });
@@ -138,7 +140,8 @@ export async function handleConsultation(request, env, fetchImpl = fetch) {
       method: "POST", redirect: "error", signal: controller.signal,
       headers: { Authorization: "Bearer " + key, "Content-Type": "application/json" },
       body: JSON.stringify({
-        model, max_tokens: 160, stream: false, temperature: 0, reasoning: { enabled: false },
+        model, max_tokens: 160, stream: false, temperature: 0,
+        reasoning_effort: "none", response_format: { type: "json_object" },
         messages: [
           { role: "system", content: instructions },
           { role: "user", content: JSON.stringify(message) },

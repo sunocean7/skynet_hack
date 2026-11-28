@@ -9,7 +9,7 @@ from playwright.sync_api import expect, sync_playwright
 from verify_browser import site_address
 
 
-MODEL = "nvidia/nemotron-3-ultra-550b-a55b:free"
+MODEL = "qwen/qwen3.8-max:free"
 GATEWAY = "sky-signal-consult.alsimbaevkarim.chatgpt.site"
 LESSON = "Я веду занятия онлайн и ученики видят мой экран."
 
@@ -73,7 +73,7 @@ def scenario(browser, base, upstream_status):
         assert packet["terms"] and all(type(i) is int for i in packet["terms"])
         assert packet["state"] == {"home": None, "router": None, "usage": None, "offer": None, "equipment": "keep"}
         if upstream_status == 200:
-            expect(frame.locator("#mode")).to_contain_text("Nemotron 3 Ultra")
+            expect(frame.locator("#mode")).to_contain_text("Qwen3.8-Max")
             assert result["state"]["usage"] == "work" and result["mode"] == "cloud-demo"
         else:
             expect(frame.locator("#mode")).to_contain_text("В браузере")

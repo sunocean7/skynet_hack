@@ -1,7 +1,7 @@
 import {encodeTerms} from "./lexicon.mjs";
 
 export const gateway = "https://sky-signal-consult.alsimbaevkarim.chatgpt.site";
-const model = "nvidia/nemotron-3-ultra-550b-a55b:free";
+const model = "qwen/qwen3.8-max:free";
 
 export function createConsultation(send = fetch) {
   let active = false;
