@@ -46,7 +46,7 @@ export function MascotLauncher({
       <button
         type="button"
         className="skynet-bot-launcher-btn"
-        aria-label="Открыть чат с помощником Портом для подбора тарифа SkyNet"
+        aria-label="Открыть чат с помощником Скаем для подбора тарифа SkyNet"
         aria-expanded={open}
         onClick={onToggle}
       >

@@ -5,18 +5,18 @@
   "type": "module",
   "description": "Cloudflare Worker + RAG backend and scripts for SkyNet Assistant",
   "scripts": {
-    "rag:export": "py -3 .agents/skills/rag-markdown-to-json/scripts/export_rag.py TARIFS_RAG.md PRODUCT_RAG.md --output rag-data/catalog.json",
+    "rag:export": "python3 .agents/skills/rag-markdown-to-json/scripts/export_rag.py TARIFS_RAG.md PRODUCT_RAG.md --output rag-data/catalog.json",
     "rag:seed": "node scripts/build-rag-and-seed.mjs",
     "rag:vectorize:dry": "node scripts/index-vectorize.mjs --dry-run",
     "rag:vectorize": "node scripts/index-vectorize.mjs",
-    "db:migrate:local": "npx.cmd wrangler d1 migrations apply skynet-assistant-db --local",
-    "db:migrate:remote": "npx.cmd wrangler d1 migrations apply skynet-assistant-db --remote",
-    "dev": "npx.cmd wrangler dev --local",
-    "deploy": "npx.cmd wrangler deploy",
-    "typecheck": "npx.cmd tsc --noEmit -p worker/tsconfig.json",
+    "db:migrate:local": "npx wrangler d1 migrations apply skynet-assistant-db --local",
+    "db:migrate:remote": "npx wrangler d1 migrations apply skynet-assistant-db --remote",
+    "dev": "npx wrangler dev --local",
+    "deploy": "npx wrangler deploy",
+    "typecheck": "npx tsc --noEmit -p worker/tsconfig.json",
     "test": "node --test worker/tests/*.test.ts",
     "test:e2e": "node scripts/e2e-smoke.mjs",
-    "build:all": "cmd /c \"cd skynet-site && npm.cmd run check && cd .. && npm.cmd run rag:seed && npm.cmd run typecheck\""
+    "build:all": "npm --prefix skynet-site run check && npm run rag:seed && npm run typecheck"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",

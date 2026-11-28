@@ -1,6 +1,7 @@
 import { resolveAddress } from "../domain/address.ts";
 import {
   applyAddressToSessionState,
+  applyNeedsUpdateToSessionState,
   applyTariffToSessionState,
   prepareApplication,
 } from "../domain/applications.ts";
@@ -201,6 +202,21 @@ export const AGENT_TOOLS: ToolDefinition[] = [
   },
 ];
 
+function normalizeRouterName(value: string | null | undefined): string {
+  return (value ?? "").trim().toLowerCase().replace(/ё/g, "е").replace(/[-_\s]+/g, " ");
+}
+
+async function filterKeepOntEquipmentIds(db: D1Database, ids: string[]): Promise<string[]> {
+  const ontIds: string[] = [];
+  for (const id of ids) {
+    const spec = await getRouterSpecs(db, id);
+    if (spec && spec.device_role === "ont") {
+      ontIds.push(spec.id);
+    }
+  }
+  return [...new Set(ontIds)];
+}
+
 function validPeriodDays(raw: unknown): PeriodDays {
   const n = typeof raw === "string" ? Number(raw.trim()) : raw;
   if (n === 90 || n === 180 || n === 365) return n;
@@ -358,9 +374,31 @@ export async function executeToolCall(
             ? "open_coverage_form"
             : "none";
 
+      const compactResolution = {
+        status: resolution.status,
+        zoneId: resolution.zoneId,
+        formattedAddress: resolution.formattedAddress,
+        technology: resolution.technology,
+        coverageStatus: resolution.coverageStatus,
+        promoEligibility: resolution.promoEligibility,
+        needsUrbanShowcaseConfirmation: resolution.needsUrbanShowcaseConfirmation,
+        missingFields: resolution.missingFields,
+        message: resolution.message,
+        ...(resolution.status === "multiple_matches" || resolution.status === "ambiguous_building"
+          ? {
+              candidates: resolution.candidates.slice(0, 5).map((c) => ({
+                id: c.id,
+                street: c.street,
+                house: c.house,
+                building: c.building,
+              })),
+            }
+          : {}),
+      };
+
       return {
         state: nextState,
-        outputForLlm: JSON.stringify(resolution),
+        outputForLlm: JSON.stringify(compactResolution),
         cards: [],
         sources: [],
         actionRequired,
@@ -381,19 +419,66 @@ export async function executeToolCall(
       const routerPurchaseYear = asOptionalNum(rawArgs.routerPurchaseYear);
       const routerReportedWanMbps = asOptionalNum(rawArgs.routerReportedWanMbps);
       const routerReportedWifi = asOptionalStr(rawArgs.routerReportedWifi, 80);
-      const noRouter = asOptionalBool(rawArgs.noRouter) === true;
-      const routerSkipped = asOptionalBool(rawArgs.routerSkipped) === true;
+      const noRouterArg = asOptionalBool(rawArgs.noRouter);
+      const routerSkippedArg = asOptionalBool(rawArgs.routerSkipped);
+      const noRouter = noRouterArg === true;
+      const routerSkipped = routerSkippedArg === true;
 
       const hasRouterPayload =
         routerModel !== null ||
         routerPurchaseYear !== null ||
         routerReportedWanMbps !== null ||
         routerReportedWifi !== null ||
-        noRouter ||
-        routerSkipped;
+        noRouterArg !== null ||
+        routerSkippedArg !== null;
 
-      const nextClientRouter = hasRouterPayload
-        ? {
+      const prevModelNorm = normalizeRouterName(state.clientRouter?.model);
+      const nextModelNorm = normalizeRouterName(routerModel);
+      const switchedModel = routerModel !== null && nextModelNorm !== prevModelNorm;
+      const switchedNoRouter =
+        noRouterArg !== null && noRouter !== Boolean(state.clientRouter?.no_router);
+      const switchedSkipped =
+        routerSkippedArg !== null && routerSkipped !== Boolean(state.clientRouter?.skipped);
+      const routerReplacedOrCleared = switchedModel || switchedNoRouter || switchedSkipped;
+
+      let nextClientRouter = state.clientRouter;
+      if (hasRouterPayload) {
+        if (noRouter) {
+          nextClientRouter = {
+            model: null,
+            hardware_revision: null,
+            purchase_year: null,
+            reported_wan_mbps: null,
+            reported_lan_mbps: null,
+            reported_wifi: null,
+            no_router: true,
+            skipped: false,
+          };
+        } else if (routerSkipped) {
+          nextClientRouter = {
+            model: null,
+            hardware_revision: null,
+            purchase_year: null,
+            reported_wan_mbps: null,
+            reported_lan_mbps: null,
+            reported_wifi: null,
+            no_router: false,
+            skipped: true,
+          };
+        } else if (switchedModel) {
+          // Switching to a new router model must never inherit stale specs from the old router
+          nextClientRouter = {
+            model: routerModel,
+            hardware_revision: null,
+            purchase_year: routerPurchaseYear,
+            reported_wan_mbps: routerReportedWanMbps,
+            reported_lan_mbps: null,
+            reported_wifi: routerReportedWifi,
+            no_router: false,
+            skipped: false,
+          };
+        } else {
+          nextClientRouter = {
             model: routerModel ?? state.clientRouter?.model ?? null,
             hardware_revision: state.clientRouter?.hardware_revision ?? null,
             purchase_year: routerPurchaseYear ?? state.clientRouter?.purchase_year ?? null,
@@ -401,26 +486,33 @@ export async function executeToolCall(
               routerReportedWanMbps ?? state.clientRouter?.reported_wan_mbps ?? null,
             reported_lan_mbps: state.clientRouter?.reported_lan_mbps ?? null,
             reported_wifi: routerReportedWifi ?? state.clientRouter?.reported_wifi ?? null,
-            no_router: noRouter || Boolean(state.clientRouter?.no_router),
-            skipped: routerSkipped,
-          }
-        : state.clientRouter;
+            no_router: noRouterArg === false ? false : Boolean(state.clientRouter?.no_router),
+            skipped: routerSkippedArg === false ? false : Boolean(state.clientRouter?.skipped),
+          };
+        }
+      }
 
-      const nextState: SessionState = {
-        ...state,
-        needs: {
-          usersCount: asOptionalNum(rawArgs.usersCount) ?? state.needs.usersCount,
-          simultaneousCalls:
-            asOptionalBool(rawArgs.simultaneousCalls) ?? state.needs.simultaneousCalls,
-          highResVideo: asOptionalBool(rawArgs.highResVideo) ?? state.needs.highResVideo,
-          largeDownloads: asOptionalBool(rawArgs.largeDownloads) ?? state.needs.largeDownloads,
-          gaming: asOptionalBool(rawArgs.gaming) ?? state.needs.gaming,
-          wantsPromo: asOptionalBool(rawArgs.wantsPromo) ?? state.needs.wantsPromo ?? null,
-          notes: asOptionalStr(rawArgs.notes, 300) ?? state.needs.notes ?? null,
-        },
-        clientRouter: nextClientRouter,
-        stage: state.stage === "greeting" ? "needs" : state.stage,
+      const nextNeeds = {
+        usersCount: asOptionalNum(rawArgs.usersCount) ?? state.needs.usersCount,
+        simultaneousCalls:
+          asOptionalBool(rawArgs.simultaneousCalls) ?? state.needs.simultaneousCalls,
+        highResVideo: asOptionalBool(rawArgs.highResVideo) ?? state.needs.highResVideo,
+        largeDownloads: asOptionalBool(rawArgs.largeDownloads) ?? state.needs.largeDownloads,
+        gaming: asOptionalBool(rawArgs.gaming) ?? state.needs.gaming,
+        wantsPromo: asOptionalBool(rawArgs.wantsPromo) ?? state.needs.wantsPromo ?? null,
+        notes: asOptionalStr(rawArgs.notes, 300) ?? state.needs.notes ?? null,
       };
+
+      const keepOntOnlyIds = routerReplacedOrCleared
+        ? await filterKeepOntEquipmentIds(env.DB, state.selectedEquipmentIds)
+        : state.selectedEquipmentIds;
+
+      const nextState = applyNeedsUpdateToSessionState(state, {
+        nextNeeds,
+        nextClientRouter,
+        routerReplacedOrCleared,
+        keepOntOnlyIds,
+      });
 
       const completeness = getProfileMissingFields(nextState);
       return {
@@ -604,23 +696,36 @@ export async function executeToolCall(
     }
 
     case "check_router_compatibility": {
-      const modelQuery =
-        asOptionalStr(rawArgs.modelQuery, 120) ?? state.clientRouter?.model ?? null;
+      const explicitModel = asOptionalStr(rawArgs.modelQuery, 120);
+      const switchedModel =
+        explicitModel !== null &&
+        normalizeRouterName(explicitModel) !== normalizeRouterName(state.clientRouter?.model);
+
+      const noRouterArg = asOptionalBool(rawArgs.noRouter);
+      const noRouter =
+        noRouterArg !== null
+          ? noRouterArg
+          : switchedModel
+            ? false
+            : Boolean(state.clientRouter?.no_router);
+      const skipped = asOptionalBool(rawArgs.skipped) === true;
+
+      const modelQuery = noRouter || skipped ? null : explicitModel ?? state.clientRouter?.model ?? null;
       const hardwareRevision =
         asOptionalStr(rawArgs.hardwareRevision, 32) ??
-        state.clientRouter?.hardware_revision ??
-        null;
+        (switchedModel || noRouter || skipped ? null : state.clientRouter?.hardware_revision ?? null);
       const purchaseYear =
-        asOptionalNum(rawArgs.purchaseYear) ?? state.clientRouter?.purchase_year ?? null;
+        asOptionalNum(rawArgs.purchaseYear) ??
+        (switchedModel || noRouter || skipped ? null : state.clientRouter?.purchase_year ?? null);
       const reportedWanMbps =
-        asOptionalNum(rawArgs.reportedWanMbps) ?? state.clientRouter?.reported_wan_mbps ?? null;
+        asOptionalNum(rawArgs.reportedWanMbps) ??
+        (switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_wan_mbps ?? null);
       const reportedLanMbps =
-        asOptionalNum(rawArgs.reportedLanMbps) ?? state.clientRouter?.reported_lan_mbps ?? null;
+        asOptionalNum(rawArgs.reportedLanMbps) ??
+        (switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_lan_mbps ?? null);
       const reportedWifi =
-        asOptionalStr(rawArgs.reportedWifi, 80) ?? state.clientRouter?.reported_wifi ?? null;
-      const noRouter =
-        asOptionalBool(rawArgs.noRouter) === true || Boolean(state.clientRouter?.no_router);
-      const skipped = asOptionalBool(rawArgs.skipped) === true;
+        asOptionalStr(rawArgs.reportedWifi, 80) ??
+        (switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_wifi ?? null);
 
       let tariffSpeedMbps = asOptionalNum(rawArgs.tariffSpeedMbps);
       if (!tariffSpeedMbps && state.selectedTariffId) {
@@ -633,7 +738,7 @@ export async function executeToolCall(
 
       const technology = state.resolvedAddress?.technology ?? null;
       const result = await checkRouterCompatibility(env.DB, {
-        modelQuery: skipped ? null : modelQuery,
+        modelQuery,
         hardwareRevision,
         purchaseYear,
         reportedWanMbps,
@@ -643,6 +748,10 @@ export async function executeToolCall(
         tariffSpeedMbps,
         technology,
       });
+
+      const selectedEquipmentIds = switchedModel
+        ? await filterKeepOntEquipmentIds(env.DB, state.selectedEquipmentIds)
+        : state.selectedEquipmentIds;
 
       const nextState: SessionState = {
         ...state,
@@ -657,6 +766,8 @@ export async function executeToolCall(
           skipped,
         },
         routerCheck: result,
+        keepCurrentRouter: switchedModel ? false : state.keepCurrentRouter,
+        selectedEquipmentIds,
         stage: "router",
         confirmed: false,
       };
@@ -711,15 +822,24 @@ export async function executeToolCall(
 
     case "select_equipment": {
       const keepCurrent = asOptionalBool(rawArgs.keepCurrentRouter) === true;
-      const rawIds = Array.isArray(rawArgs.equipmentIds) ? rawArgs.equipmentIds : [];
+      const hasExplicitIds = Array.isArray(rawArgs.equipmentIds);
+      const rawIds = hasExplicitIds ? (rawArgs.equipmentIds as unknown[]) : [];
       const validatedIds: string[] = [];
-      for (const item of rawIds.slice(0, 4)) {
-        if (typeof item !== "string") continue;
-        const spec = await getRouterSpecs(env.DB, item);
-        if (spec && spec.offer) {
-          if (keepCurrent && spec.device_role === "router") continue;
-          validatedIds.push(spec.id);
+
+      if (hasExplicitIds) {
+        for (const item of rawIds.slice(0, 4)) {
+          if (typeof item !== "string") continue;
+          const spec = await getRouterSpecs(env.DB, item);
+          if (spec && spec.offer) {
+            if (keepCurrent && spec.device_role === "router") continue;
+            validatedIds.push(spec.id);
+          }
         }
+      } else if (keepCurrent) {
+        const ontOnly = await filterKeepOntEquipmentIds(env.DB, state.selectedEquipmentIds);
+        validatedIds.push(...ontOnly);
+      } else {
+        validatedIds.push(...state.selectedEquipmentIds);
       }
 
       const ontRaw = asOptionalStr(rawArgs.ontMode, 24);
@@ -728,10 +848,24 @@ export async function executeToolCall(
           ? ontRaw
           : state.ontMode;
 
+      const finalIds =
+        ontMode === "client_has_ont"
+          ? validatedIds.filter((id) => id !== "eltex-ntu-1l")
+          : [...new Set(validatedIds)];
+
+      let hasCatalogRouter = false;
+      for (const id of finalIds) {
+        const spec = await getRouterSpecs(env.DB, id);
+        if (spec && spec.device_role === "router") {
+          hasCatalogRouter = true;
+          break;
+        }
+      }
+
       const nextState: SessionState = {
         ...state,
-        keepCurrentRouter: keepCurrent ? true : validatedIds.length > 0 ? false : state.keepCurrentRouter,
-        selectedEquipmentIds: [...new Set(validatedIds)],
+        keepCurrentRouter: keepCurrent ? true : hasCatalogRouter ? false : state.keepCurrentRouter,
+        selectedEquipmentIds: finalIds,
         ontMode,
         confirmed: false,
       };

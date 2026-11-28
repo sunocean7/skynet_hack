@@ -1,3 +1,9 @@
+import {
+  formatMetricsCsv,
+  getBusinessMetricsReport,
+  recordBlockedInjection,
+  recordSessionStageMetric,
+} from "../analytics/metrics.ts";
 import { LlmUnavailableError } from "../agent/llm-client.ts";
 import { runChatTurn, type LlmCaller } from "../agent/orchestrator.ts";
 import { resolveAddress } from "../domain/address.ts";
@@ -86,14 +92,17 @@ class HttpError extends Error {
 }
 
 async function logAnalyticsEvent(
-  db: D1Database,
+  env: Env,
   sessionId: string | null,
   eventType: string,
   stage?: string,
   payload?: Record<string, unknown>
 ): Promise<void> {
+  if (env.ENABLE_RAW_ANALYTICS !== "true") {
+    return;
+  }
   try {
-    await db
+    await env.DB
       .prepare(
         "INSERT INTO analytics_events (id, session_id, event_type, stage, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)"
       )
@@ -257,7 +266,8 @@ export async function handleApiRequest(
         .bind(sessionId, tokenHash, JSON.stringify(initialState), now, now)
         .run();
 
-      await logAnalyticsEvent(env.DB, sessionId, "chat_opened", "greeting");
+      await recordSessionStageMetric(env.DB, { sessionId, stage: "opened" });
+      await logAnalyticsEvent(env, sessionId, "chat_opened", "greeting");
 
       return jsonResponse(
         {
@@ -352,8 +362,24 @@ export async function handleApiRequest(
           .bind(JSON.stringify(result.state), assistantTime, sessionId)
           .run();
 
+        const injectionBlocked = result.analyticsEvents.some(
+          (e) => e.eventType === "prompt_injection_blocked"
+        );
+        if (injectionBlocked) {
+          await recordBlockedInjection(env.DB);
+        } else {
+          await recordSessionStageMetric(env.DB, { sessionId, stage: "engaged" });
+          const reachedForm =
+            result.actionRequired === "open_application_form" ||
+            result.actionRequired === "open_coverage_form" ||
+            result.cards.some((c) => c.type === "application_summary" && c.ready);
+          if (reachedForm) {
+            await recordSessionStageMetric(env.DB, { sessionId, stage: "reached_form" });
+          }
+        }
+
         for (const evt of result.analyticsEvents) {
-          await logAnalyticsEvent(env.DB, sessionId, evt.eventType, evt.stage, evt.payload);
+          await logAnalyticsEvent(env, sessionId, evt.eventType, evt.stage, evt.payload);
         }
 
         return jsonResponse({
@@ -366,7 +392,7 @@ export async function handleApiRequest(
         });
       } catch (err) {
         if (err instanceof LlmUnavailableError) {
-          await logAnalyticsEvent(env.DB, sessionId, "llm_error", state.stage, {
+          await logAnalyticsEvent(env, sessionId, "llm_error", state.stage, {
             status: err.status,
           });
           return jsonResponse(
@@ -471,7 +497,8 @@ export async function handleApiRequest(
       }
 
       if (submitted.created) {
-        await logAnalyticsEvent(env.DB, sessionId, "application_submitted", "submitted", {
+        await recordSessionStageMetric(env.DB, { sessionId, stage: "application_submitted" });
+        await logAnalyticsEvent(env, sessionId, "application_submitted", "submitted", {
           tariffId: submitted.application.tariff_id,
           periodDays: submitted.application.period_days,
         });
@@ -536,7 +563,8 @@ export async function handleApiRequest(
       }
 
       if (result.created) {
-        await logAnalyticsEvent(env.DB, sessionId, "coverage_check_requested", "address", {
+        await recordSessionStageMetric(env.DB, { sessionId, stage: "coverage_requested" });
+        await logAnalyticsEvent(env, sessionId, "coverage_check_requested", "address", {
           reason,
         });
       }
@@ -578,7 +606,7 @@ export async function handleApiRequest(
         contactPhone: "+7 (812) 386-20-20",
       };
 
-      await logAnalyticsEvent(env.DB, sessionId, "operator_handoff_prepared", state.stage);
+      await logAnalyticsEvent(env, sessionId, "operator_handoff_prepared", state.stage);
 
       return jsonResponse({ ok: true, summary });
     }
@@ -595,38 +623,23 @@ export async function handleApiRequest(
         return jsonResponse({ error: "Unauthorized" }, 401);
       }
 
-      const [sessionsRow, appsRow, covRow, eventsRows] = await Promise.all([
-        env.DB.prepare("SELECT COUNT(*) AS count FROM sessions").first<{ count: number }>(),
-        env.DB.prepare("SELECT COUNT(*) AS count FROM applications").first<{ count: number }>(),
-        env.DB.prepare("SELECT COUNT(*) AS count FROM coverage_requests").first<{ count: number }>(),
-        env.DB.prepare(
-          "SELECT event_type, COUNT(*) AS count FROM analytics_events GROUP BY event_type"
-        ).all<{ event_type: string; count: number }>(),
-      ]);
+      const daysParam = Number(url.searchParams.get("days") ?? 30);
+      const format = (url.searchParams.get("format") ?? "json").toLowerCase();
+      const report = await getBusinessMetricsReport(env.DB, Number.isFinite(daysParam) ? daysParam : 30);
 
-      const startedSelection = await env.DB.prepare(
-        "SELECT COUNT(DISTINCT session_id) AS count FROM analytics_events WHERE event_type IN ('address_checked', 'needs_updated', 'offers_shown')"
-      ).first<{ count: number }>();
-
-      const totalSessions = sessionsRow?.count ?? 0;
-      const applicationsCount = appsRow?.count ?? 0;
-      const startedCount = startedSelection?.count ?? 0;
-      const conversionRate =
-        startedCount > 0 ? Number((applicationsCount / startedCount).toFixed(4)) : 0;
-
-      const eventsByType: Record<string, number> = {};
-      for (const row of eventsRows.results ?? []) {
-        eventsByType[row.event_type] = row.count;
+      if (format === "csv") {
+        return new Response(formatMetricsCsv(report), {
+          status: 200,
+          headers: {
+            "Content-Type": "text/csv; charset=utf-8",
+            "Content-Disposition": 'attachment; filename="skynet-metrics.csv"',
+            "Cache-Control": "no-store",
+            "X-Content-Type-Options": "nosniff",
+          },
+        });
       }
 
-      return jsonResponse({
-        totalSessions,
-        startedSelectionSessions: startedCount,
-        applicationsCount,
-        coverageRequestsCount: covRow?.count ?? 0,
-        conversionRate,
-        eventsByType,
-      });
+      return jsonResponse(report);
     }
 
     return jsonResponse({ error: "Not found" }, 404);

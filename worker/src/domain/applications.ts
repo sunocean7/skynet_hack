@@ -132,6 +132,42 @@ export function applyTariffToSessionState(
   };
 }
 
+/**
+ * Updates needs and client router info in SessionState, invalidating dependent
+ * tariff selection or router compatibility checks whenever relevant inputs change.
+ */
+export function applyNeedsUpdateToSessionState(
+  state: SessionState,
+  params: {
+    nextNeeds: SessionState["needs"];
+    nextClientRouter: SessionState["clientRouter"];
+    routerReplacedOrCleared: boolean;
+    keepOntOnlyIds: string[];
+  }
+): SessionState {
+  const { nextNeeds, nextClientRouter, routerReplacedOrCleared, keepOntOnlyIds } = params;
+
+  const needsChanged =
+    state.needs.usersCount !== nextNeeds.usersCount ||
+    state.needs.simultaneousCalls !== nextNeeds.simultaneousCalls ||
+    state.needs.highResVideo !== nextNeeds.highResVideo ||
+    state.needs.largeDownloads !== nextNeeds.largeDownloads ||
+    state.needs.gaming !== nextNeeds.gaming ||
+    (state.needs.wantsPromo ?? null) !== (nextNeeds.wantsPromo ?? null);
+
+  return {
+    ...state,
+    needs: nextNeeds,
+    clientRouter: nextClientRouter,
+    selectedTariffId: needsChanged ? null : state.selectedTariffId,
+    routerCheck: needsChanged || routerReplacedOrCleared ? null : state.routerCheck,
+    keepCurrentRouter: needsChanged || routerReplacedOrCleared ? false : state.keepCurrentRouter,
+    selectedEquipmentIds: routerReplacedOrCleared ? keepOntOnlyIds : state.selectedEquipmentIds,
+    confirmed: false,
+    stage: state.stage === "greeting" ? "needs" : needsChanged ? "needs" : state.stage,
+  };
+}
+
 export function normalizePhone(phone: string): string | null {
   const digits = phone.replace(/\D/g, "");
   if (digits.length === 10) return `+7${digits}`;

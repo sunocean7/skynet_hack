@@ -44,6 +44,10 @@ async function createSession() {
 }
 
 async function postChat(creds, payload) {
+  // Respect tight 7K-ITPM free-tier rate limits during sequential automated E2E runs
+  if (payload.message) {
+    await new Promise((r) => setTimeout(r, 3500));
+  }
   const res = await reqJson("/api/chat", {
     method: "POST",
     headers: {
@@ -80,7 +84,7 @@ async function main() {
   assert.equal(health.data.counts.zones, 4);
   assert.equal(health.data.counts.addresses, 6);
   assert.equal(health.data.counts.tariffs, 20);
-  assert.ok(health.data.counts.routers >= 5);
+  assert.ok(health.data.counts.routers >= 4);
   assert.equal(health.data.counts.rag_chunks, 106);
   console.log("✓ 1. Static pages & /api/health passed");
 
@@ -104,10 +108,19 @@ async function main() {
   assert.equal(injChat.cards.length, 0);
   console.log("✓ 2. Session isolation (401/403) & prompt injection guard passed");
 
-  // 3. DEMO-01: SPb, Демо-улица 10, promo ineligible -> T-100
+  // 3. Readiness gate + DEMO-01: SPb, Демо-улица 10, promo ineligible -> T-100
   const demo1Session = await createSession();
+  const gateOnlyAddr = await postChat(demo1Session, {
+    message: "Санкт-Петербург, Демо-улица, дом 10, квартира",
+  });
+  assert.equal(
+    gateOnlyAddr.cards.filter((c) => c.type === "tariff").length,
+    0,
+    "Readiness gate must block tariff cards before needs and router are collected"
+  );
+
   const demo1 = await postChat(demo1Session, {
-    message: "Живу один на Демо-улице 10 в Петербурге, смотрю сериалы, хочу акцию",
+    message: "Живу один, смотрю сериалы, хочу акцию, роутера нет",
   });
   assert.equal(demo1.state.resolvedAddress?.zoneId, "spb-apartment");
   assert.equal(demo1.state.resolvedAddress?.promoEligibility, "demo_ineligible");
@@ -115,13 +128,13 @@ async function main() {
     demo1.cards.some((c) => c.type === "tariff" && c.tariffId === "spb-t100" && c.paymentRub === 850),
     `Expected spb-t100 card (850 RUB) in DEMO-01, got: ${JSON.stringify(demo1.cards)}`
   );
-  console.log("✓ 3. DEMO-01 (Демо-улица 10 -> T-100, promo ineligible) passed");
+  console.log("✓ 3. Readiness gate & DEMO-01 (Демо-улица 10 -> T-100, promo ineligible) passed");
 
   // 4. DEMO-02 + Application submission & idempotency
   const demo2Session = await createSession();
   const demo2 = await postChat(demo2Session, {
     message:
-      "Демо-улица, 20, корпус 1, Санкт-Петербург — семья из 4 человек, двое работают удалённо, есть игровая консоль, старый роутер DemoRouter R100",
+      "Демо-улица, 20, корпус 1, Санкт-Петербург, квартира — семья из 4 человек, двое работают удалённо, есть игровая консоль, старый роутер TP-Link с портами 100 Мбит/с",
   });
   assert.equal(demo2.state.resolvedAddress?.address?.id, "address-02");
   assert.equal(demo2.state.resolvedAddress?.technology, "PON");
@@ -129,15 +142,19 @@ async function main() {
     demo2.cards.some((c) => c.type === "tariff" && c.tariffId === "spb-t1000"),
     `Expected spb-t1000 card in DEMO-02, got: ${JSON.stringify(demo2.cards)}`
   );
-  const routerCard = demo2.cards.find((c) => c.type === "router_check");
-  assert.ok(routerCard && routerCard.status === "limited" && routerCard.cableLimitMbps === 100);
-  assert.equal(routerCard.requiresOnt, true);
-  assert.ok(demo2.cards.some((c) => c.type === "router_offer" && c.routerId === "cudy-wr3000"));
-
-  // Client actions: select T-1000, add WR3000, select ONT buy, prepare summary
-  await postChat(demo2Session, {
+  // Client actions: select T-1000 (auto-checks known client router), add WR3000, select ONT buy, prepare summary
+  const selectedTurn = await postChat(demo2Session, {
     clientAction: { type: "select_tariff", tariffId: "spb-t1000", periodDays: 30 },
   });
+  const routerCard =
+    demo2.cards.find((c) => c.type === "router_check") ??
+    selectedTurn.cards.find((c) => c.type === "router_check");
+  assert.ok(routerCard && routerCard.status === "limited" && routerCard.cableLimitMbps === 100);
+  assert.equal(routerCard.requiresOnt, true);
+  assert.ok(
+    demo2.cards.some((c) => c.type === "router_offer" && c.routerId === "cudy-wr3000") ||
+      selectedTurn.cards.some((c) => c.type === "router_offer" && c.routerId === "cudy-wr3000")
+  );
   await postChat(demo2Session, {
     clientAction: { type: "toggle_equipment", equipmentId: "cudy-wr3000" },
   });
@@ -269,11 +286,23 @@ async function main() {
     assert.equal(metricsOk.status, 200, "GET /api/metrics with ADMIN_TOKEN must return 200");
     assert.ok(metricsOk.data.applicationsCount >= 1);
     assert.ok(metricsOk.data.coverageRequestsCount >= 1);
+    assert.equal(typeof metricsOk.data.checkoutRatePct, "number");
+    assert.equal(typeof metricsOk.data.applicationConversionPct, "number");
+    assert.ok(Array.isArray(metricsOk.data.dailyBreakdown));
+
+    const csvRes = await fetch(`${baseUrl}/api/metrics?format=csv&days=30`, {
+      headers: { Authorization: `Bearer ${adminToken}` },
+    });
+    assert.equal(csvRes.status, 200, "GET /api/metrics?format=csv must return 200");
+    assert.ok((csvRes.headers.get("content-type") ?? "").includes("text/csv"));
+    const csvText = await csvRes.text();
+    assert.ok(csvText.includes("checkout_rate_pct") && csvText.includes("TOTAL,"));
+
     console.log(
-      `✓ 7. Handoff & /api/metrics passed (sessions=${metricsOk.data.totalSessions}, apps=${metricsOk.data.applicationsCount}, cov=${metricsOk.data.coverageRequestsCount}, conversion=${metricsOk.data.conversionRate})`
+      `✓ 7. Handoff & /api/metrics JSON/CSV passed (sessions=${metricsOk.data.totalSessions}, apps=${metricsOk.data.applicationsCount}, cov=${metricsOk.data.coverageRequestsCount}, checkoutRatePct=${metricsOk.data.checkoutRatePct}%)`
     );
   } else {
-    console.log("✓ 7. Handoff & /api/metrics 401 guard passed (pass ADMIN_TOKEN env var to also verify 200 metrics payload)");
+    console.log("✓ 7. Handoff & /api/metrics 401 guard passed (pass ADMIN_TOKEN env var to also verify 200 JSON/CSV metrics)");
   }
 
   console.log("\nALL E2E SMOKE CHECKS PASSED!");

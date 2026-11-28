@@ -637,6 +637,7 @@
 
 .skynet-bot-root .skynet-bot-error {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 8px;
@@ -646,6 +647,13 @@
   border: 1px solid #fecaca;
   color: #991b1b;
   font-size: 12.5px;
+  max-width: 100%;
+}
+
+.skynet-bot-root .skynet-bot-error > span {
+  flex: 1 1 200px;
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .skynet-bot-root .skynet-bot-composer {
@@ -856,7 +864,7 @@
 
 @media (max-width: 1023px) {
   .skynet-bot-root .skynet-bot-launcher--above-cookie {
-    bottom: 86px;
+    bottom: 114px;
   }
 }
 
@@ -867,7 +875,7 @@
   }
 
   .skynet-bot-root .skynet-bot-launcher--above-cookie {
-    bottom: 84px;
+    bottom: 112px;
   }
 
   .skynet-bot-root .skynet-bot-launcher-btn {

@@ -305,7 +305,7 @@ export function AssistantWidget() {
             <div className="skynet-bot-header-title">
               <MascotBadgeIcon size={34} animated={loading} />
               <div>
-                <strong>Порт — помощник SkyNet</strong>
+                <strong>Скай — помощник SkyNet</strong>
                 <small>{loading ? loadingLabel : "Подбор тарифа и проверка роутера"}</small>
               </div>
             </div>

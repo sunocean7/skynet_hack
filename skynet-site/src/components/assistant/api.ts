@@ -59,16 +59,44 @@ export function clearStoredCreds(): void {
   }
 }
 
+function friendlyHttpErrorMessage(status: number, serverMessage?: string): string {
+  const msg = (serverMessage ?? "").trim();
+  const looksTechnical =
+    !msg ||
+    /HTTP\s*\d{3}/i.test(msg) ||
+    /rate_limit|Internal server error|Invalid JSON|Payload too large|^\s*\{/.test(msg);
+
+  if (!looksTechnical) {
+    return msg;
+  }
+  if (status === 400) {
+    return "Не удалось обработать запрос — проверьте, пожалуйста, введённые данные.";
+  }
+  if (status === 401 || status === 403) {
+    return "Сессия диалога устарела. Нажмите «Начать новый диалог» в шапке чата и попробуйте снова.";
+  }
+  if (status === 413) {
+    return "Сообщение получилось слишком длинным. Попробуйте сократить его и отправить снова.";
+  }
+  if (status === 429) {
+    return "Сейчас слишком много обращений подряд. Подождите немного и нажмите «Повторить».";
+  }
+  if (status >= 500) {
+    return "Помощник сейчас временно недоступен. Попробуйте нажать «Повторить» чуть позже или свяжитесь с оператором.";
+  }
+  return "Что-то пошло не так при связи с сервером. Нажмите «Повторить».";
+}
+
 async function parseError(res: Response): Promise<ApiClientError> {
   try {
     const data = (await res.json()) as { error?: string; code?: string };
     return new ApiClientError(
-      data.error || `Ошибка сервера (HTTP ${res.status})`,
+      friendlyHttpErrorMessage(res.status, data.error),
       res.status,
       data.code
     );
   } catch {
-    return new ApiClientError(`Ошибка сервера (HTTP ${res.status})`, res.status);
+    return new ApiClientError(friendlyHttpErrorMessage(res.status), res.status);
   }
 }
 

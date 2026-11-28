@@ -26,6 +26,64 @@ import { AGENT_TOOLS, evaluatedTariffToCard, executeToolCall, type ToolDefinitio
 const MAX_TOOL_ROUNDS = 6;
 const MAX_HISTORY_MESSAGES = 12;
 
+const SAFE_OUT_OF_SCOPE_REPLY =
+  "Я консультант SkyNet и помогаю только с проверкой адреса, подбором домашнего тарифа, проверкой роутера и оформлением заявки. Подскажите ваш адрес или вопрос по подключению.";
+
+const INTERNAL_LEAK_PATTERNS: RegExp[] = [
+  /ЖЕСТКИЕ ПРАВИЛА И БЕЗОПАСНОСТЬ/i,
+  /ТЕКУЩЕЕ СОСТОЯНИЕ СЕССИИ/i,
+  /СКИЛЛЫ ПО ЭТАПАМ/i,
+  /buildSystemPrompt|detectPromptInjection/i,
+  /<\s*\/?\s*knowledge_source\b/i,
+  /\b(?:resolve_address|update_needs|get_available_offers|select_tariff|check_router_compatibility|select_equipment|search_knowledge|prepare_application)\b/,
+  /^\s*\{[\s\S]*"(?:name|function)"\s*:/,
+  /\bBearer\s+[A-Za-z0-9._-]{12,}/i,
+  /\bsk-[A-Za-z0-9-]{12,}/i,
+  /\b(?:X-Session-Token|ADMIN_TOKEN|LLM_API_KEY|\.dev\.vars)\b/i,
+];
+
+function buildGroundedFallbackReply(state: SessionState, cards: ChatCard[]): string {
+  const parts: string[] = [];
+  if (state.resolvedAddress) {
+    parts.push(`Проверил адрес: ${state.resolvedAddress.formattedAddress}.`);
+  }
+  const primaryTariff =
+    cards.find((c) => c.type === "tariff" && c.recommended) ??
+    cards.find((c) => c.type === "tariff" && c.isAvailableForAddress);
+  if (primaryTariff && primaryTariff.type === "tariff") {
+    parts.push(
+      `Подобрал тариф ${primaryTariff.name} (до ${primaryTariff.downloadMbps} Мбит/с${primaryTariff.paymentRub ? `, ${primaryTariff.paymentRub} ₽ за ${primaryTariff.periodDays} дн.` : ""}).`
+    );
+  }
+  const routerCard = cards.find((c) => c.type === "router_check");
+  if (routerCard && routerCard.type === "router_check") {
+    parts.push(routerCard.explanation);
+  }
+  return parts.join(" ").trim() || SAFE_OUT_OF_SCOPE_REPLY;
+}
+
+export function sanitizeAssistantReply(
+  reply: string,
+  context?: { state?: SessionState; cards?: ChatCard[] }
+): string {
+  const trimmed = reply.trim();
+  if (!trimmed) {
+    return context?.state && context?.cards
+      ? buildGroundedFallbackReply(context.state, context.cards)
+      : SAFE_OUT_OF_SCOPE_REPLY;
+  }
+
+  for (const pattern of INTERNAL_LEAK_PATTERNS) {
+    if (pattern.test(trimmed)) {
+      return context?.state && context?.cards && context.cards.length > 0
+        ? buildGroundedFallbackReply(context.state, context.cards)
+        : SAFE_OUT_OF_SCOPE_REPLY;
+    }
+  }
+
+  return trimmed;
+}
+
 export type LlmCaller = (
   env: Env,
   messages: LlmConversationMessage[],
@@ -113,12 +171,29 @@ async function handleClientAction(
     }
     const period: PeriodDays = action.periodDays ?? state.selectedPeriodDays ?? 30;
     nextState = applyTariffToSessionState(state, tariff.id, period);
-    reply = `Выбран тариф «${tariff.name}» (до ${tariff.download_mbps} Мбит/с, период ${period} дн.). Подскажите модель вашего роутера, чтобы я проверил его совместимость с этой скоростью.`;
     analyticsEvents.push({
       eventType: "tariff_selected",
       stage: "tariff",
       payload: { tariffId: tariff.id, periodDays: period },
     });
+
+    if (nextState.clientRouter && !nextState.clientRouter.skipped) {
+      const routerOutcome = await executeToolCall(
+        env,
+        nextState,
+        "check_router_compatibility",
+        { tariffSpeedMbps: tariff.download_mbps },
+        currentDateIso
+      );
+      nextState = routerOutcome.state;
+      cards.push(...routerOutcome.cards);
+      if (routerOutcome.analyticsEvent) {
+        analyticsEvents.push(routerOutcome.analyticsEvent);
+      }
+      reply = `Выбран тариф «${tariff.name}» (до ${tariff.download_mbps} Мбит/с, период ${period} дн.). ${nextState.routerCheck?.explanation ?? ""}`.trim();
+    } else {
+      reply = `Выбран тариф «${tariff.name}» (до ${tariff.download_mbps} Мбит/с, период ${period} дн.). Подскажите модель вашего роутера, чтобы я проверил его совместимость с этой скоростью.`;
+    }
   } else if (action.type === "select_period" && action.periodDays) {
     const period = action.periodDays;
     nextState = { ...state, selectedPeriodDays: period, confirmed: false };
@@ -291,6 +366,9 @@ export async function runChatTurn(params: {
     });
 
     for (const tc of turn.toolCalls) {
+      const prevZone = state.resolvedAddress?.zoneId ?? null;
+      const prevSelectedTariff = state.selectedTariffId;
+      const prevRouterModel = state.clientRouter?.model ?? null;
       const outcome = await executeToolCall(
         env,
         state,
@@ -299,6 +377,19 @@ export async function runChatTurn(params: {
         currentDateIso
       );
       state = outcome.state;
+      // Clear stale cards collected earlier in the same turn when address/needs/router invalidated state
+      if (
+        (tc.name === "resolve_address" && prevZone !== (state.resolvedAddress?.zoneId ?? null)) ||
+        (tc.name === "update_needs" && prevSelectedTariff && !state.selectedTariffId)
+      ) {
+        cards = cards.filter((c) => c.type !== "tariff" && c.type !== "application_summary");
+      }
+      if (
+        (tc.name === "resolve_address" || tc.name === "update_needs") &&
+        prevRouterModel !== (state.clientRouter?.model ?? null)
+      ) {
+        cards = cards.filter((c) => c.type !== "router_check" && c.type !== "router_offer");
+      }
       cards = mergeCards(cards, outcome.cards);
       sources = mergeSources(sources, outcome.sources);
       if (outcome.actionRequired && outcome.actionRequired !== "none") {
@@ -333,26 +424,7 @@ export async function runChatTurn(params: {
     finalReply = finalTurn.content;
   }
 
-  if (!finalReply || /^\s*\{[\s\S]*"(name|function)"\s*:/.test(finalReply)) {
-    const parts: string[] = [];
-    if (state.resolvedAddress) {
-      parts.push(`Проверил адрес: ${state.resolvedAddress.formattedAddress}.`);
-    }
-    const primaryTariff = cards.find((c) => c.type === "tariff" && c.recommended) ??
-      cards.find((c) => c.type === "tariff" && c.isAvailableForAddress);
-    if (primaryTariff && primaryTariff.type === "tariff") {
-      parts.push(
-        `Подобрал тариф ${primaryTariff.name} (до ${primaryTariff.downloadMbps} Мбит/с${primaryTariff.paymentRub ? `, ${primaryTariff.paymentRub} ₽ за ${primaryTariff.periodDays} дн.` : ""}).`
-      );
-    }
-    const routerCard = cards.find((c) => c.type === "router_check");
-    if (routerCard && routerCard.type === "router_check") {
-      parts.push(routerCard.explanation);
-    }
-    finalReply =
-      parts.join(" ") ||
-      "Сведения по вашему запросу обновлены. Посмотрите, пожалуйста, карточки ниже.";
-  }
+  finalReply = sanitizeAssistantReply(finalReply, { state, cards });
 
   return {
     reply: finalReply,

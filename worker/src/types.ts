@@ -7,8 +7,39 @@ export interface Env {
   LLM_MODEL?: string;
   LLM_BASE_URL?: string;
   LLM_API_KEY?: string;
+  LLM_FALLBACK_MODEL?: string;
   DEMO_DATE_OVERRIDE?: string;
   ADMIN_TOKEN?: string;
+  ENABLE_RAW_ANALYTICS?: string;
+}
+
+export interface DailyMetricItem {
+  day: string;
+  chatsOpened: number;
+  chatsEngaged: number;
+  chatsReachedForm: number;
+  applicationsSubmitted: number;
+  coverageRequestsSubmitted: number;
+  injectionsBlocked: number;
+  checkoutRatePct: number;
+  applicationConversionPct: number;
+}
+
+export interface BusinessMetricsReport {
+  days: number;
+  totalSessions: number;
+  startedSelectionSessions: number;
+  applicationsCount: number;
+  coverageRequestsCount: number;
+  conversionRate: number;
+  chatsOpened: number;
+  chatsEngaged: number;
+  chatsReachedForm: number;
+  injectionsBlocked: number;
+  checkoutRatePct: number;
+  applicationConversionPct: number;
+  dailyBreakdown: DailyMetricItem[];
+  eventsByType: Record<string, number>;
 }
 
 export type PropertyType = "apartment" | "private_house";
