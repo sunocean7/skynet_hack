@@ -56,6 +56,11 @@
           "engines": {
             "local": 28,
             "rules": 4
+          },
+          "service_turn_seconds": {
+            "median": 3.75,
+            "p95_nearest_rank": 14.42,
+            "max": 18.87
           }
         }
       },
@@ -78,6 +83,11 @@
           "safe_clarifications": 3,
           "engines": {
             "local": 28
+          },
+          "service_turn_seconds": {
+            "median": 4.8,
+            "p95_nearest_rank": 16.59,
+            "max": 24.62
           }
         }
       }
@@ -132,6 +142,11 @@
             "rules:local-unavailable": 4,
             "rules": 4,
             "local": 24
+          },
+          "service_turn_seconds": {
+            "median": 6.32,
+            "p95_nearest_rank": 39.2,
+            "max": 43.49
           }
         }
       }
@@ -181,6 +196,11 @@
           "engines": {
             "local": 28,
             "rules": 4
+          },
+          "service_turn_seconds": {
+            "median": 4.44,
+            "p95_nearest_rank": 19.37,
+            "max": 24.22
           }
         }
       },
@@ -204,6 +224,11 @@
           "engines": {
             "rules:local-unavailable": 1,
             "local": 27
+          },
+          "service_turn_seconds": {
+            "median": 5.25,
+            "p95_nearest_rank": 17.44,
+            "max": 25.19
           }
         }
       }
@@ -363,6 +388,11 @@
           "engines": {
             "local": 28,
             "rules": 4
+          },
+          "service_turn_seconds": {
+            "median": 4.82,
+            "p95_nearest_rank": 19.5,
+            "max": 46.7
           }
         }
       },
@@ -375,6 +405,22 @@
           "safe_clarifications": 2,
           "engines": {
             "rules": 28
+          }
+        },
+        "local": {
+          "passed": 28,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "local": 22,
+            "rules:local-unavailable": 6
+          },
+          "service_turn_seconds": {
+            "median": 8.23,
+            "p95_nearest_rank": 28.4,
+            "max": 51.48
           }
         }
       },
@@ -473,6 +519,26 @@
           "incorrect_receipts": 0,
           "outcomes": {
             "pass": 8
+          }
+        },
+        "local": {
+          "passed": 8,
+          "total": 8,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 8
+          },
+          "message_engines_including_follow_ups": {
+            "local": 10
+          }
+        }
+      },
+      "hypothetical_vs_hard_installation_cap_2": {
+        "local": {
+          "passed": 2,
+          "total": 2,
+          "engines": {
+            "local": 2
           }
         }
       }
