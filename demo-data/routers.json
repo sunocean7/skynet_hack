@@ -2,18 +2,6 @@
     "source":  "mixed",
     "routers":  [
                     {
-                        "id":  "demo-r100",
-                        "model":  "DemoRouter R100",
-                        "hardware_revision":  null,
-                        "wan_port_mbps":  100,
-                        "max_lan_port_mbps":  100,
-                        "wifi_standard":  "Wi-Fi 4",
-                        "measured_routing_mbps":  null,
-                        "measured_wifi_mbps":  null,
-                        "offer":  null,
-                        "source":  "synthetic_demo"
-                    },
-                    {
                         "id":  "cudy-wr3000",
                         "model":  "Cudy WR3000",
                         "hardware_revision":  null,

@@ -1,0 +1,21 @@
+{
+  "source": "../TARIFS_RAG.md",
+  "zones": [
+    {"id": "spb-apartment", "region": "Санкт-Петербург", "property_type": "apartment", "catalog": "T-серия и Хочу СкайНэт", "district_metro_residential_complex_affect_catalog": false},
+    {"id": "vyborg-apartment", "region": "Ленинградская область", "municipal_area": "Выборгский район Ленинградской области", "property_type": "apartment", "catalog": "М-серия"},
+    {"id": "lo-private", "region": "Ленинградская область", "property_type": "private_house", "catalog": "Кантри 250, Кантри Pro 600, Промо Кантри 250", "connection_fee_rub": {"days_30": 3000, "days_90": 1000, "days_180": 1000, "days_365": 1000}},
+    {"id": "vyborg-private", "region": "Ленинградская область", "municipal_area": "Выборгский район Ленинградской области", "property_type": "private_house", "catalog": "Кантри 250, Кантри Pro 500", "connection_fee_rub": 5000}
+  ],
+  "resolution_rules": [
+    "Сначала уточнить region, locality и property_type. В Ленинградской области также municipal_area.",
+    "Квартира в Санкт-Петербурге получает spb-apartment независимо от района, метро и ЖК.",
+    "Квартира в Выборге или Выборгском районе Ленинградской области получает vyborg-apartment.",
+    "Частный дом в Выборгском районе Ленинградской области получает vyborg-private. Это правило приоритетнее общего lo-private.",
+    "Частный дом в остальной Ленинградской области получает lo-private.",
+    "Для квартиры в остальной Ленинградской области зона неизвестна. Использовать spb-apartment только при явном подтверждении городской витрины для адреса.",
+    "Выборгский район Санкт-Петербурга относится к spb-apartment для квартир.",
+    "Для остальных сочетаний запросить уточнение зоны обслуживания."
+  ],
+  "tariff_selection": "Все тарифы, у которых zone_id совпадает с выбранной зоной. Список хранится в tariffs.json.",
+  "address_confirmation": "Каталог территории показывает кандидатов. Технология дома, покрытие и применимость акции требуют отдельного подтверждения."
+}

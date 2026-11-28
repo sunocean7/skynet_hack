@@ -426,7 +426,7 @@
                                           "duration_months":  null,
                                           "after_promo_tariff_id":  null,
                                           "after_promo_price_rub":  null,
-                                          "new_subscriber_required":  true,
+                                          "new_subscriber_required":  null,
                                           "promo_code_required":  true
                                       },
                         "tv":  true,
