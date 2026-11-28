@@ -27,8 +27,11 @@ SUBJECTS = {
 }
 DEVICE = re.compile(r"\b(?:роутер\w*|оборудован\w*|маршрутизатор\w*|устройств\w*|модел\w*|железо)\b")
 PAID = re.compile(r"\b(?:покуп\w*|доплат\w*|платн\w*|из (?:заявки|заказа|расчета)|нов\w* роутер\w*)\b")
-ADDON = re.compile(r"\b(?:тв|телевидени\w*|пакет каналов|подписк\w*|телефони\w*|дополнительн\w* услуг\w*)\b")
-ADD_SERVICE = re.compile(r"\b(?:добав\w*|включ\w*|подключ\w*|нуж(?:ен|но|на)|обязательно|только (?:если|при условии))\b")
+TV = re.compile(r"\b(?:тв|телевидени\w*|телеканал\w*|пакет\w*\s+(?:[а-я]+\s+){0,2}канал\w*|"
+                r"(?:спортивн|детск|федеральн|любим|телевизионн|платн)\w*\s+канал\w*)\b")
+ADDON = re.compile(r"\b(?:подписк\w*|телефони\w*|дополнительн\w* услуг\w*)\b")
+ADD_SERVICE = re.compile(r"\b(?:добав\w*|включ\w*|подключ\w*|нуж(?:ен|но|на|ны)|обязательно|"
+                         r"только (?:если|при условии|(?:вместе )?с)|при условии подключения)\b")
 
 
 def instructions(statement):
@@ -38,9 +41,12 @@ def instructions(statement):
             stays.update(("extras", "tv"))
         elif re.search(r"\bбез (?:тв|телевидения)\b", clause):
             stays.add("tv")
-        elif ADDON.search(clause) and ADD_SERVICE.search(clause) and not re.search(
-                r"\b(?:уже включен\w*|включен[аоы]? в|если бы|не (?:нуж\w*|добав\w*|подключ\w*))\b", clause):
-            changes.add("tv" if re.search(r"\b(?:тв|телевидени\w*|канал\w*)\b", clause) else "extras")
+        elif TV.search(clause) and re.search(r"\b(?:не (?:нуж\w*|требу\w*)|отказыва\w* от|без пакет\w*)\b", clause):
+            stays.add("tv")
+        elif (ADDON.search(clause) or TV.search(clause)) and ADD_SERVICE.search(clause) and not re.search(
+                r"\b(?:уже включен\w*|включен[аоы]? в|если бы|не (?:нуж\w*|добав\w*|подключ\w*)|"
+                r"канал\w*\s+(?:wi-?fi|связи|передачи))\b", clause):
+            changes.add("tv" if TV.search(clause) else "extras")
         if (not EDIT.search(clause) and not KEEP.search(clause)) or re.search(r"\b(?:если|возможно ли|можно ли)\b", clause):
             continue
         fields = {field for field, pattern in SUBJECTS.items() if re.search(pattern, clause)}

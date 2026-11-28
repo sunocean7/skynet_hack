@@ -180,6 +180,18 @@ def enrich_view(state, context, pending):
         outstanding = next((key for key in pending if key in order_edits.QUESTIONS), None)
         if outstanding:
             view["review_question"] = order_edits.QUESTIONS[outstanding]
+    fee_cap = context.get("connection_fee_cap_rub")
+    if type(fee_cap) is int:
+        fee = (view.get("quote") or {}).get("connection_rub")
+        if type(fee) is not int or fee > fee_cap:
+            view["ready"] = False
+            if type(fee) is int:
+                warning = (f"Разовая плата за подключение — {cash(fee)}. Ваш предел — {cash(fee_cap)}. Можно выбрать другой тариф. "
+                           "Если готовы оплатить подключение по указанной цене, напишите об этом.")
+            else:
+                warning = f"Стоимость монтажа ещё уточняется. Ваш предел — {cash(fee_cap)}. Оператор может проверить разовую оплату."
+            view["connection_fee_warning"] = warning
+            view.setdefault("review_question", view["connection_fee_warning"])
     optics.describe(view, domain.HOMES.get(home_id, {}), domain.OFFERS.get(view.get("offer"), {}),
                     context.get("optical_terminal"))
     return view
@@ -480,8 +492,10 @@ class Desk:
                 raise Problem(400, "Введите от 1 до 1200 символов.")
             text = text.strip()
             asserted = language.assertion_part(text)
-            if current["view"].get("quote"):
-                requested_edits, retained_fields = order_edits.instructions(text if asserted is None else asserted)
+            requested_edits, retained_fields = order_edits.instructions(text if asserted is None else asserted)
+            if not current["view"].get("quote"):
+                # An add-on can be a prerequisite from the visitor's very first message.
+                requested_edits.intersection_update(("extras", "tv"))
             with self.lock:
                 chat = self.chat(sid)
                 support = casework.support_reply(text, chat["messages"][-1], current["view"]["open_consultations"])
@@ -698,6 +712,15 @@ class Desk:
                     if field not in updated_pending:
                         updated_pending.append(field)
                 next_context = copy.deepcopy(context)
+                if operation == "message" and parsed.get("intent") != "offtopic":
+                    fee_change = budget.connection_fee_change(text if asserted is None else asserted,
+                                                             (current["view"].get("quote") or {}).get("connection_rub"))
+                    if fee_change:
+                        cap = fee_change["connection_fee_cap_rub"]
+                        if cap is None:
+                            next_context.pop("connection_fee_cap_rub", None)
+                        else:
+                            next_context["connection_fee_cap_rub"] = cap
                 if state.get("home") and "home" in changes and changes["home"] != state["home"]:
                     next_context.pop("optical_terminal", None)
                 if terminal_report and not (terminal_report == "installed" and optics.port_cap(next_context.get("optical_terminal"))):
@@ -754,6 +777,8 @@ class Desk:
                 if updated_pending and (requested_edits or any(k not in ("home", "router") for k in updated_pending)) and not parsed.get("handoff"):
                     self.append(chat, "assistant", order_edits.QUESTIONS[updated_pending[0]],
                                 handoff_reason="account" if updated_pending[0] in ("extras", "tv") else None)
+                elif after.get("connection_fee_warning") and not parsed.get("handoff"):
+                    self.append(chat, "assistant", after["connection_fee_warning"])
                 elif parsed.get("handoff") and parsed.get("intent") != "hold":
                     reason = parsed["handoff"]
                     active = casework.open_consultations(db, sid).get(reason)

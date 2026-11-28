@@ -4,7 +4,7 @@ from tempfile import TemporaryDirectory
 import unittest
 from unittest.mock import patch
 
-from server import Desk
+from server import Desk, Problem
 
 
 class CheckoutRequests(unittest.TestCase):
@@ -54,3 +54,40 @@ class CheckoutRequests(unittest.TestCase):
         self.assertEqual(self.desk.tickets(self.sid)["tickets"], [])
         state = self.send("handoff", reason=msg["handoff_reason"])
         self.assertEqual(self.desk.tickets(self.sid)["tickets"][0]["id"], state["handoff"]["id"])
+
+    def test_undecided_router_source_needs_a_new_choice(self):
+        self.send("action", changes={"equipment":"keep", "router":"C64"})
+        preview = self.send("message", text="Только спрашиваю: можно купить у вас роутер или оставить свой?")
+        self.assertTrue(preview["view"]["ready"])
+        state = self.send("message", text="Мой C64 уберите. На замену или возьмём роутер у знакомого, или купим ваш. Пока выбираем.")
+        self.assertEqual(state["pending_clarification"], "router")
+        with self.assertRaises(Problem):
+            self.send("confirm")
+        self.assertFalse(self.desk.orders(self.sid)["orders"])
+        self.send("message", text="Разобрались. Свой Archer C54 оставим, покупать не будем.")
+        self.assertEqual(self.send("confirm")["order"]["quote"]["agreed_router_id"], "C54")
+
+    def test_installation_limit_is_separate_from_monthly_budget_and_recomputed(self):
+        self.send("action", changes={"home":"H4", "offer":"T400", "equipment":"keep"})
+        st = self.send("message", text="На монтаж максимум 300 рублей; в месяц готов платить до 1800 рублей.")
+        self.assertEqual(st["view"]["monthly_budget_rub"], 1800)
+        self.assertIn("300", st["view"]["review_question"])
+        self.assertFalse(st["view"]["ready"])
+        with self.assertRaises(Problem):
+            self.send("confirm")
+        self.send("message", text="Согласен оплатить монтаж за 200 рублей.")
+        self.assertFalse(self.desk.read(self.sid)["view"]["ready"])
+        self.assertTrue(self.send("action", changes={"offer":"T100"})["view"]["ready"])
+        self.assertFalse(self.send("action", changes={"offer":"T400"})["view"]["ready"])
+        self.send("message", text="Согласен оплатить монтаж за 1500 рублей.")
+        self.assertEqual(self.send("confirm")["order"]["quote"]["connection_rub"], 1500)
+
+    def test_tv_condition_before_a_quote_needs_a_decision(self):
+        self.send("reset")
+        self.send("message", text="Я согласен только вместе с платным пакетом детских каналов.")
+        self.send("action", changes={"home":"H4", "offer":"T100", "router":"C64", "usage":"work"})
+        with self.assertRaises(Problem):
+            self.send("confirm")
+        self.assertFalse(self.desk.orders(self.sid)["orders"])
+        self.send("message", text="Телевидение не требуется, беру только интернет.")
+        self.assertEqual(self.send("confirm")["order"]["quote"]["offer_id"], "T100")
