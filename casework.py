@@ -42,7 +42,16 @@ PAST_ADDRESS = re.compile(r"\b(?:стар(?:ый|ая|ом|ой)|прежн(?:и
                           r"жил[аи]?|жили|съезжа\w*|переехал[аи]?\s+с|переезжа\w*\s+с)\b")
 TARGET_ADDRESS = re.compile(r"\b(?:нов(?:ый|ая|ом|ой)|нынешн\w*|текущ\w*|верн(?:ый|ая)|правильн\w*|"
                             r"сейчас|теперь|подключить|подключайте|подключите|переезжа\w*\s+на)\b")
-OTHER_ADDRESS = re.compile(r"\b(?:у|для)\s+(?:(?:моего|моей)\s+)?(?:друг[а-я]*|сосед\w*|брат\w*|подруг\w*|знаком\w*)\b")
+ADDRESS_OWNER = (r"(?:(?:моего|моей|моих|нашего|нашей|наших)\s+)?"
+                 r"(?:родителей|мамы|матери|папы|отца|сестры|брата|бабушки|дедушки|"
+                 r"друга|подруги|приятеля|коллеги|соседа|соседки|знакомого|знакомой|него|нее|них)")
+OTHER_ADDRESS = re.compile(rf"\b(?:у|для|квартира|дом|адрес)\s+{ADDRESS_OWNER}\b")
+ADDRESS_BELONGS_TO_OTHER = re.compile(
+    rf"^[\s,():—–-]*(?:это\s+)?(?:квартира|адрес|дом|жилье|офис)\s+{ADDRESS_OWNER}\b|"
+    rf"^[\s,():—–-]*(?:это\s+)?у\s+{ADDRESS_OWNER}\b")
+KEEP_ADDRESS = re.compile(r"\b(?:адрес(?:\s+подключения)?\s+не\s+(?:меняйте|меняем|менялся)|"
+                          r"(?:не\s+меняйте|оставьте|оставляем|сохраняем)\s+(?:(?:прежний|выбранный|тот же)\s+)?адрес|"
+                          r"(?:остается|оставьте|сохраните)\s+(?:тот же|прежний|выбранный)\s+адрес)\b")
 CORPUS_CORRECTION = re.compile(
     r"\b(?:точнее|поправка|вернее|нужен|правильн\w*|а|теперь)\s*[,.:—-]?\s*"
     r"(?:(?:во?|на)\s+)?(?:корпус(?:е)?\s+([1-9]\d?|перв\w*|втор\w*)|"
@@ -64,13 +73,18 @@ def stated_addresses(text):
     for index, m in enumerate(matches):
         before = re.split(r"[!?;]|\.(?=\s)|,\s*(?:а|но)\s+|\s+зато\s+", text[end:m.start()])[-1]
         end = m.end()
+        after = text[end:matches[index+1].start() if index+1 < len(matches) else len(text)]
+        tail = re.split(r"[.!?;]|,\s*(?:а|но)\s+", after, maxsplit=1)[0]
+        selected = re.search(r"\b(?:подключите|подключайте|оформите)\b", before) or re.search(
+            r"\b(?:подключите|подключайте|оформите)\s+(?:сюда|туда|здесь|там)\b", after)
         # For "переезжаю с ... на ..." the old address is not the destination.
-        if (re.search(r"\b(?:не|кроме|вместо)\s*$", before) or OTHER_ADDRESS.search(before)
+        if (re.search(r"\b(?:не|кроме|вместо)\s*$", before)
+                or (OTHER_ADDRESS.search(before) or ADDRESS_BELONGS_TO_OTHER.search(tail)
+                    or KEEP_ADDRESS.search(text)) and not selected
                 or PAST_ADDRESS.search(before) and not TARGET_ADDRESS.search(before)
                 or re.search(r"\b(?:если|допустим|гипотетически)\b", before)):
             continue
         value = m[3]
-        after = text[m.end():matches[index+1].start() if index+1 < len(matches) else len(text)]
         correction = CORPUS_CORRECTION.search(after)
         if correction and not re.search(r"\b(?:если|допустим|гипотетически|или|либо)\b", after[:correction.end()]):
             value = correction[1] or correction[2]

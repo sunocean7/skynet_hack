@@ -171,10 +171,16 @@ DEVICE_CLAUSES = re.compile(r"(?<=[.!?;])\s+|,?\s+(?:а|но|зато)\s+|"
                             r"[,;]\s*(?=(?:раньше|теперь|сейчас|потом|я\b|у меня|у нас)\b)")
 OTHER_DEVICE = re.compile(
     r"\b(?:на витрине|в каталоге|в магазине|на (?:вашем )?сайте|в объявлении|"
-    r"у (?:(?:моего|моей|нашего|нашей) )?(?:продавц\w*|сосед\w*|друга|друзей|подруг\w*|брат\w*|знаком\w*)|"
+    r"(?:коробк\w*|фото\w*|снимк\w*|скрин\w*|изображени\w*|пример\w*)\s+из\s+(?:объявления|магазина|каталога)|"
+    r"у (?:(?:моего|моей|моих|нашего|нашей|наших) )?(?:продавц\w*|сосед\w*|друга|друзей|подруг\w*|"
+    r"брат\w*|сестры|мамы|папы|родителей|знаком\w*|коллег\w*|приятел\w*)|"
     r"(?:сосед\w*|друг|брат\w*|коллег\w*|знаком\w*|гость|гости|продавец)\b.{0,46}\b"
     r"(?:со своим|со своим домашним|со своей|купил\w*|показ\w*|прин[её]с\w*|прив[её]з\w*|совету\w*|предлага\w*)|"
     r"(?:роутер|маршрутизатор|оборудование|фото(?:графия|графии)?|наклейка)\s+(?:друга|соседа|продавца))\b")
+POSSIBLE_DEVICE = re.compile(
+    r"\b(?:предлагал\w*|предлага\w*|посоветовал\w*|рекомендовал\w*|присматрива\w*|"
+    r"(?:планировал\w*|собирал\w*|думал\w*|хотел\w*)\s+(?:купить|взять|приобрести)|"
+    r"не\s+(?:купил[аи]?|приобрел[аи]?|взял[аи]?|заказал[аи]?))\b")
 RETIRED_DEVICE = re.compile(
     r"\b(?:раньше|прежде|раньше стоял|прошл(?:ый|ая)|предыдущ(?:ий|ая)|сгорел\w*|сломал(?:ся|ась|ось)|"
     r"выбросил[аи]?|отдал[аи]?|подарил[аи]?|сдал[аи]?|продал[аи]?|вернул[аи]?|вышел из строя|больше нет)\b")
@@ -182,7 +188,12 @@ RETIRED_DEVICE = re.compile(
 
 def _router(text):
     clauses = DEVICE_CLAUSES.split(text)
-    retained = [part for part in clauses if not (OTHER_DEVICE.search(part) or RETIRED_DEVICE.search(part))]
+    # Distinct devices for two possible installation households need a choice.
+    if any(len(set(m.lastgroup for m in DEVICE_PATTERN.finditer(part))) > 1
+           and re.search(r"\bу (?:меня|нас)\b.+,\s*у\s+", part) for part in clauses):
+        return "UNKNOWN", "router"
+    retained = [part for part in clauses if not (
+        OTHER_DEVICE.search(part) or RETIRED_DEVICE.search(part) or POSSIBLE_DEVICE.search(part))]
     if len(retained) != len(clauses):
         candidate = ". ".join(retained)
         if not DEVICE_PATTERN.search(candidate) and DEVICE_PATTERN.search(text):
@@ -243,7 +254,9 @@ def _router(text):
         return m.lastgroup, None
     if _matches(INFO_REQUEST, text) and not _matches(r"(?:у меня|на наклейке|установлен|модель роутера)", text):
         return None, None
-    if tokens or _matches(r"(?:\b(?:ac\s*1200|ax\s*3000|n\s*300)\b|\bкоробочк\w*|не (?:знаю|помню) модел|модел\w* не (?:знаю|помню)|"
+    if tokens or _matches(r"(?:\b(?:ac\s*1200|ax\s*3000|n\s*300)\b|"
+                r"\b(?:коробочк\w*\s*(?:[,—-]\s*)?(?:мига\w*|морга\w*|с огоньк\w*)|"
+                r"(?:просто|такая|какая-то|белая|черная)\s+коробочк\w*)\b|не (?:знаю|помню) модел|модел\w* не (?:знаю|помню)|"
                 r"\b(?:archer|арчер|cudy|deco|деко|keenetic|кинетик|xiaomi|сяоми|asus|d[- ]?link|tenda|mikrotik)\s+[\w-]+|"
                 r"\b(?:у меня|дома стоит|установлен)\s+(?:(?:старый|свой|новый|домашний)\s+)?роутер\b|"
                 r"\b(?:на (?:этикетке|наклейке)|модель роутера|марка роутера)\s*[:—-]?\s*[\w-]+|"
@@ -254,6 +267,20 @@ def _router(text):
 
 def _equipment(text):
     text = _selection_clauses(text)
+    # A withdrawal targets a line item. Russian allows the object on either
+    # side of the verb, with optional words about the order between the two.
+    withdrawals = []
+    for clause in re.finditer(r"[^.!?;,]+", text):
+        words = clause.group()
+        device = re.search(r"\b(?:роутер|маршрутизатор|оборудован|устройств)\w*", words)
+        if not device:
+            continue
+        for verb in re.finditer(r"\b(?:вычерк|убер[ие]|убрать|убира|исключ|отмен|снимите|снять|отказыва)\w*", words):
+            if _negated_before(words, verb.start()):
+                continue
+            if re.search(r"\b(?:тариф|подключени|интернет|аренд)\w*\b", words[min(device.start(),verb.start()):max(device.end(),verb.end())]):
+                continue
+            withdrawals.append((clause.start() + verb.start(), "keep"))
     keep = (r"(?:\b(?:свой|своим|старый|старым|мой|нынешний)\s+(?:роутер\s+)?(?:остав\w*|устраива\w*|обойд\w*|подойдет)|"
             r"\b(?:остав\w*|обойд\w*|сохран\w*|пользова\w*)\s+(?:пока\s+)?(?:сво\w*|стар\w*|нынешн\w*|мой)|"
             r"\b(?:убери\w*|убрать|исключ\w*)\s+(?:из заявки\s+)?(?:нов\w*\s+)?(?:роутер|оборудован|замен)|"
@@ -265,7 +292,7 @@ def _equipment(text):
             r"не\s+(?:добавля\w*|беру|покупа\w*)\s+(?:нов\w*|роутер|замен\w*))")
     add = (r"(?:(?:добав\w*|возьму|покупаю|беру|хочу|включ\w*)\s+(?:(?:в заказ|в заявку)\s+)?"
            r"(?:нов\w*(?:\s+роутер)?|роутер|замен\w*|оборудован\w*)|поменяйте роутер|закаж\w* замен\w*)")
-    actions = [(m.start(), "keep") for m in re.finditer(keep, text) if not _negated_before(text, m.start())]
+    actions = withdrawals + [(m.start(), "keep") for m in re.finditer(keep, text) if not _negated_before(text, m.start())]
     for match in re.finditer(add, text):
         # The demo shop stocks Cudy WR3000. Never silently substitute it when
         # the customer explicitly asks for a different piece of equipment.
@@ -327,9 +354,9 @@ def _usage(text):
     if (personal_call and video_call and _matches(r"\b(?:только|изредка|иногда)\b", text)
             and not _matches(r"\b(?:работ\w*|коллег\w*|офис\w*|скач\w*|кача\w*|одновременно)\b", text)):
         return "basic"
-    if _matches(r"\b(?:созвон\w*|видеозвон\w*|удаленк\w*|работа\w* из дома|работа\w* дома)", text):
+    if _matches(r"\b(?:созвон\w*|созванива\w*|видеозвон\w*|видеоконференц\w*|удаленк\w*|работа\w* из дома|работа\w* дома)", text):
         return "work"
-    if _matches(r"(?:с?кача\w*|скачи\w*|загру\w*)\b.{0,25}(?:игр|файл)|(?:игр\w*|файл\w*)\s+(?:могу\s+)?(?:скача\w*|загру\w*)", text):
+    if _matches(r"(?:с?кача\w*|скачи\w*|загру\w*|\bтяну|\bтянем)\b.{0,25}(?:игр|файл|патч|обновлен|архив)|(?:игр\w*|файл\w*)\s+(?:могу\s+)?(?:скача\w*|загру\w*)", text):
         return "downloads"
     if _matches(r"(?:смотрю|смотрим)\s+(?:в основном\s+)?(?:сериалы|фильмы)|\bмессенджер\w*|\bживу один", text):
         return "basic"

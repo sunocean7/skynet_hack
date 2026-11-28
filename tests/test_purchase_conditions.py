@@ -41,6 +41,15 @@ class PurchaseConditions(unittest.TestCase):
         with self.assertRaises(Problem):
             self.perform("confirm")
 
+    def test_date_for_keys_cannot_overwrite_installation_or_restore_promo(self):
+        text = "Запишите для подключения 8 декабря 2026 года; 28-го ноября я лишь забираю ключи."
+        self.assertEqual(installation.requested(text, "2026-11-28"), "2026-12-08")
+        with patch("language.interpret", return_value={"changes": {}, "intent":"hold", "topic":"general", "engine":"local"}):
+            view = self.perform("message", text=text)
+        self.assertNotIn("H1000", view["available_offer_ids"])
+        with self.assertRaises(Problem):
+            self.perform("confirm")
+
     def test_100_mbit_terminal_caps_both_equipment_options_and_the_receipt(self):
         view = self.perform("message", text="У моего оптического терминала порт только 100 Мбит/с.")
         self.assertEqual([r["limit_mbps"] for r in view["comparison"]], [100, 100])
@@ -64,3 +73,28 @@ class PurchaseConditions(unittest.TestCase):
         result, _, _ = run_case(self.desk, case)
         self.assertFalse(result["passed"])
         self.assertTrue(result["wrong_or_unrequested_order"])
+
+    def test_hardware_removal_changes_the_actual_payment_in_either_word_order(self):
+        for command in ("Из расчёта уберите только покупку оборудования.",
+                        "Покупку устройства отменяем. Интернет оставляем.",
+                        "Вычеркните новый роутер из заказа, останусь со своим."):
+            with self.subTest(command=command):
+                self.perform("action", changes={"router":"C54","equipment":"add"})
+                self.assertEqual(self.session["view"]["quote"]["equipment_rub"], 3500)
+                self.perform("message", text=command)
+                self.assertEqual(self.session["view"]["quote"]["equipment_rub"], 0)
+        self.perform("confirm")
+        self.assertEqual(self.session["order"]["quote"]["upfront_rub"], 1800)
+
+    def test_hardware_price_question_and_order_instructions_can_coexist(self):
+        self.perform("message", text="Сколько стоит новый роутер? В заказ ничего добавлять не надо.")
+        self.assertEqual(self.session["view"]["quote"]["equipment_rub"], 0)
+        answer = self.session["messages"][-1]["text"]
+        self.assertIn("3500", "".join(answer.split()))
+        self.assertIn("Cudy", answer)
+
+    def test_paying_the_provider_changes_eligibility_only_for_own_service(self):
+        for example in ("Я пока не плачу за интернет SkyNet.", "Я плачу за маму, у неё интернет SkyNet."):
+            self.assertEqual(self.perform("message", text=example)["offer"], "H1000")
+        view = self.perform("message", text="Я оплачиваю домашний интернет SkyNet в этой квартире уже третий год.")
+        self.assertNotIn("H1000", view["available_offer_ids"])

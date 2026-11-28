@@ -10,15 +10,12 @@ import onnxruntime as ort
 from tokenizers import Tokenizer
 
 from package_assets import verified_asset
+from replay_records import read, records, verify_replay
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
 sys.path.insert(0, str(ROOT))
 import grounding
-
-
-def read(path):
-    return json.loads(path.read_text(encoding="utf-8"))
 
 
 class Encoder:
@@ -42,8 +39,8 @@ class Encoder:
 def train(encoder):
     from sklearn.svm import LinearSVC
     groups = read(HERE / "training.json")
-    for doc in grounding.PASSAGES:
-        groups[doc["id"]].extend(doc["sentences"])
+    for label, sentences in read(HERE / "training_passages.json").items():
+        groups[label].extend(sentences)
     for row in read(ROOT / "evaluation/support_questions.json")["questions"]:
         groups[row["document"] or "NONE"].append(row["text"])
     vectors, labels = [], []
@@ -80,28 +77,22 @@ def main():
     if args.train_head:
         head = train(encoder)
         args.train_head.write_text(json.dumps(head, ensure_ascii=False, separators=(",", ":")), encoding="utf-8")
-    questions = read(ROOT / "evaluation/semantic_questions.json")["questions"]
+    questions, historical, expected = records()
     predictions = []
     for q in questions:
         baseline, candidate = search(q["text"], encoder, head)
         predictions.append({"id": q["id"], "baseline": baseline, "candidate": candidate})
-    for variant in ("baseline", "candidate"):
-        correct = sum(p[variant] == q["document"] for p, q in zip(predictions, questions))
-        print(f"{variant}: {correct}/{len(questions)}")
-    record = read(ROOT / "evaluation/semantic_holdout_results.json")
     if not args.train_head:
         coefficients = {key: head[key] for key in ("classes", "coef", "intercept")}
         digest = hashlib.sha256(json.dumps(coefficients).encode("utf-8")).hexdigest()
-        if digest != record["frozen_before_scoring"]["head_sha256"]:
+        frozen = historical["frozen_before_scoring"]
+        if digest != frozen["head_sha256"]:
             raise SystemExit("Classifier weights have changed since the blind evaluation.")
-        if (head["minimum"], head["margin"]) != (record["frozen_before_scoring"]["threshold"],
-                                                record["frozen_before_scoring"]["margin"]):
+        if (head["minimum"], head["margin"]) != (frozen["threshold"], frozen["margin"]):
             raise SystemExit("Thresholds differ from the blind evaluation.")
-    frozen = record["predictions"]
-    if predictions != frozen:
-        changed = [got["id"] for got, recorded in zip(predictions, frozen) if got != recorded]
-        raise SystemExit(f"Frozen predictions differ: {changed}")
-    print("All article identifiers and abstentions match the frozen predictions.")
+    else:
+        print("Refitted head on the historical training inputs; evaluating with today's retrieval rules.")
+    verify_replay(questions, predictions, historical, expected)
 
 
 if __name__ == "__main__":

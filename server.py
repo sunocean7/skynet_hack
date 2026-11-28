@@ -82,7 +82,14 @@ def update_eligibility(context, state, text):
     current = re.search(r"\b(?:я (?:уже (?:ваш |действующий )?|действующий (?:ваш )?|ваш )(?:абонент|клиент)|мы уже (?:ваши |действующие )?(?:абоненты|клиенты))\b", text)
     uses_service = re.search(r"(?<!не )\b(?:пользуюсь|пользуемся)\s+(?:уже\s+)?(?:вашим(?:и)?|вашей)\s+"
                              r"(?:домашним\s+)?(?:интернет\w*|сетью|услуг\w*|связью)\b", text)
-    if current or uses_service:
+    pays_for_service = any(
+        re.search(r"\b(?:я|мы)\s+(?:уже\s+|сейчас\s+|каждый месяц\s+)?(?:оплачиваю|оплачиваем|плачу|платим)\b", clause)
+        and re.search(r"\b(?:skynet|скай\s?н[еэ]т|ваш\w*)\b", clause)
+        and re.search(r"\b(?:интернет\w*|тариф\w*|услуг\w*|связь)\b", clause)
+        and not re.search(r"\b(?:за (?:маму|папу|бабушку|родителей|друга)|у родителей|в гостях)\b", clause)
+        for clause in language.usage_statements(text)
+    )
+    if current or uses_service or pays_for_service:
         context["existing_customer"] = True
     elif re.search(r"\b(?:я новый (?:абонент|клиент)|мы новые (?:абоненты|клиенты))\b", text):
         context.pop("existing_customer", None)
@@ -221,7 +228,7 @@ def reply(parsed, view, *, ask_user_count=False):
     if clarify == "home":
         return CORPUS_QUESTION if parsed.get("house_ten") else "Напишите учебную улицу, номер дома и корпус. Тогда я проверю именно ваш вариант."
     if clarify == "router" or (topic == "router" and view.get("router") in (None, "UNKNOWN")):
-        return "Посмотрите снизу на наклейку и найдите слово Model или «Модель». Можно выбрать фото в разделе «Прочитать наклейку». Достаточно названия модели, пароль Wi-Fi не нужен."
+        return "Нужна строка Model («Модель»), например Archer C54. Серийный номер и пароль Wi-Fi не нужны. Можно ввести модель вручную или выбрать фото в разделе «Прочитать наклейку»."
     if view.get("budget_note") and (view.get("budget_no_match") or parsed.get("budget_requested")):
         return view["budget_note"]
     if view.get("eligibility_note") and not view.get("offers"):
@@ -483,6 +490,13 @@ class Desk:
                     self.append(chat, "assistant", casework.status_answer(db, sid, text), trace={"mode":"ticket-status"})
                 return self.read(sid)
             cited = knowledge.answer_question(text, current["state"], current["view"])
+            if cited is None and "?" in text:
+                # A trailing instruction about the order should not swallow
+                # the separate product question earlier in the same turn.
+                for question in re.findall(r"[^.?!;]+\?", text):
+                    cited = knowledge.answer_question(question.strip(), current["state"], current["view"])
+                    if cited:
+                        break
             asserted = language.assertion_part(text)
             terminal_report = optics.customer_status(text, bool(current["view"].get("optical_terminal")))
             if cited and cited["topic"] == "optical_link" and asserted is None and not terminal_report:
@@ -538,21 +552,22 @@ class Desk:
                 address = casework.address_in_message(text)
                 parsed["house_ten"] = (address.get("ref", "").split("-K")[0] == "DEMO-010" if address
                                        else current["state"].get("home") in ("H1", "H2"))
+            statement = text if asserted is None else asserted
+            scheduling_context = bool(current["view"].get("schedule_note"))
+            date_request = installation.requested(text, domain.CATALOG["checked_at"], scheduling_context)
+            if date_request and not re.search(language.OFF_TOPIC, text, re.I):
+                date_assertion = installation.requested(statement, domain.CATALOG["checked_at"], scheduling_context)
+                if date_assertion and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
+                    parsed["installation_window"] = date_assertion
+                else:
+                    parsed["schedule_preview"] = date_request
             if parsed["intent"] not in ("offtopic", "hold"):
-                statement = text if asserted is None else asserted
                 term = billing.requested_term(statement)
                 if term:
                     parsed.setdefault("changes", {})["billing_days"] = term
                     parsed["intent"] = "update"
                 elif asserted is not None and not cited and billing.mentioned_term(text.casefold()) and re.search(r"\bесли\b|абонемент", text, re.I):
                     parsed["term_preview"] = billing.mentioned_term(text.casefold())
-                date_request = installation.requested(text, domain.CATALOG["checked_at"], bool(current["view"].get("schedule_note")))
-                if date_request:
-                    date_assertion = installation.requested(statement, domain.CATALOG["checked_at"], bool(current["view"].get("schedule_note")))
-                    if date_assertion and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
-                        parsed["installation_window"] = date_assertion
-                    else:
-                        parsed["schedule_preview"] = date_request
                 limit = budget.parse(text)
                 if limit:
                     if budget.parse(statement) and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
@@ -748,7 +763,9 @@ class Desk:
                     self.append(chat, "assistant", "Снял ограничение по ежемесячной оплате. Доступные варианты пересчитаны по вашему адресу.")
                 elif parsed.get("budget_requested") and after.get("budget_note"):
                     self.append(chat, "assistant", after["budget_note"], after.get("evidence"))
-                elif (cited and parsed.get("intent") not in ("hold", "submit")
+                elif (cited and cited["topic"] == "equipment_price" and parsed.get("intent") == "hold"):
+                    self.append(chat, "assistant", cited["text"] + " Заявку не отправляю.", cited["sources"], cited.get("trace"))
+                elif (cited and parsed.get("intent") not in ("hold", "submit", "offtopic")
                       and (not parsed.get("clarify") or cited.get("trace", {}).get("mode") == "related-material")):
                     if cited["topic"] == "lowest_payment":
                         # The same message can establish a home or change eligibility.

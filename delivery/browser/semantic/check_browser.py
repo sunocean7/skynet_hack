@@ -1,12 +1,12 @@
 """Verify the published article router in a fresh Chromium mobile viewport."""
 import argparse
-import json
 from pathlib import Path
 import sys
 import time
 from urllib.parse import urlsplit
 
 from playwright.sync_api import expect, sync_playwright
+from replay_records import records, verify_replay
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -20,11 +20,8 @@ def main():
     parser.add_argument("--url")
     parser.add_argument("--browser", help="Path to a Chromium-based browser, e.g. msedge.exe")
     args = parser.parse_args()
-    corpus = json.loads((ROOT / "evaluation/semantic_questions.json").read_text(encoding="utf-8"))["questions"]
-    frozen = json.loads((ROOT / "evaluation/semantic_holdout_results.json").read_text(encoding="utf-8"))["predictions"]
-    # The guard and exact-phrase lookup run in the same Python implementation online and offline.
-    sys.path.insert(0, str(ROOT))
-    import grounding
+    corpus, historical, expected = records()
+    queries = [row["text"] for row in corpus]
 
     with site_address(args.directory, args.url) as base, sync_playwright() as p:
         browser = p.chromium.launch(executable_path=args.browser)
@@ -37,6 +34,41 @@ def main():
         page.goto(base + "/assistant/", wait_until="domcontentloaded")
         expect(page.locator("#mode")).to_contain_text("В браузере", timeout=120000)
         print(f"Cold session {time.perf_counter()-start:.2f} s")
+        rules_worker = next(worker for worker in page.workers if urlsplit(worker.url).path == "/runtime/worker.js")
+        # The chat starts the optional encoder in the background after the session boots.
+        rules_worker.evaluate("""async () => {
+          const deadline = performance.now() + 60000;
+          while (!semanticReady && performance.now() < deadline) {
+            await new Promise(resolve => setTimeout(resolve, 100));
+          }
+          if (!semanticReady) throw Error("Chat's background article encoder did not load");
+        }""")
+        text = next(q["text"] for q in corpus if q["id"] == "q01")
+        page.get_by_role("textbox", name="Сообщение помощнику").fill(text)
+        page.get_by_role("button", name="Отправить сообщение").click()
+        expect(page.get_by_text("Возможно, вам поможет материал", exact=False).last).to_be_visible(timeout=10000)
+        message = page.evaluate("async () => (await (await fetch('/api/session')).json()).messages.at(-1)")
+        assert message["trace"] == {"mode": "related-material", "model": "RuBERT-tiny2", "passage_ids": ["wifi-placement"]}
+        assert message["sources"][0]["url"].startswith("https://www.tp-link.com/")
+        # Open an isolated interpreter with the rules and corpus served by this URL.
+        lexical = rules_worker.evaluate("""async queries => {
+          const py = await loadPyodide({indexURL: "/runtime/"});
+          const response = await fetch("/runtime/rules.zip");
+          if (!response.ok) throw Error("Could not load the deployed rules");
+          py.unpackArchive(await response.arrayBuffer(), "zip", {extractDir: "/app"});
+          py.globals.set("queries_json", JSON.stringify(queries));
+          return JSON.parse(py.runPython(`
+import json, sys
+sys.path.insert(0, "/app")
+import grounding
+results = []
+for text in json.loads(queries_json):
+    eligible = bool(grounding.question_only(text))
+    articles = grounding.retrieve(text) if eligible else []
+    results.append([eligible, articles[0]["id"] if articles else None])
+json.dumps(results)
+          `));
+        }""", queries)
         # An independent copy of the actual shipped worker checks scores for every frozen question.
         run = page.evaluate("""async queries => {
           const now = performance.now(), worker = new Worker('/runtime/semantic/encoder-worker.js');
@@ -56,18 +88,13 @@ def main():
               worker.postMessage({id: idx, text: queries[idx]});
             };
           });
-        }""", [row["text"] for row in corpus])
-        for q, raw, result in zip(corpus, run["answers"], frozen, strict=True):
-            candidate = result["baseline"] or (raw if grounding.question_only(q["text"]) else None)
-            assert candidate == result["candidate"], (q["id"], candidate)
-        print(f"RuBERT startup {run['loading']/1000:.2f} s; all {len(frozen)} frozen predictions reproduced")
-        text = next(q["text"] for q in corpus if q["id"] == "q01")
-        page.get_by_role("textbox", name="Сообщение помощнику").fill(text)
-        page.get_by_role("button", name="Отправить сообщение").click()
-        expect(page.get_by_text("Возможно, вам поможет материал", exact=False).last).to_be_visible(timeout=10000)
-        message = page.evaluate("async () => (await (await fetch('/api/session')).json()).messages.at(-1)")
-        assert message["trace"] == {"mode": "related-material", "model": "RuBERT-tiny2", "passage_ids": ["wifi-placement"]}
-        assert message["sources"][0]["url"].startswith("https://www.tp-link.com/")
+        }""", queries)
+        predictions = []
+        for q, (eligible, exact), raw in zip(corpus, lexical, run["answers"], strict=True):
+            candidate = exact or (raw if eligible else None)
+            predictions.append({"id": q["id"], "baseline": exact, "candidate": candidate})
+        print(f"RuBERT startup {run['loading']/1000:.2f} s")
+        verify_replay(corpus, predictions, historical, expected)
         assert not errors, errors
         origin = urlsplit(base)
         for method, url in traffic:

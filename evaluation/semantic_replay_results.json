@@ -1,0 +1,125 @@
+{
+  "scope": "Повтор по опубликованному набору с известными ответами. Единица оценки — правильная справочная статья или корректное воздержание.",
+  "predictions": [
+    {
+      "id": "q01",
+      "baseline": null,
+      "candidate": "wifi-placement"
+    },
+    {
+      "id": "q02",
+      "baseline": null,
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q03",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q04",
+      "baseline": "gaming-latency",
+      "candidate": "gaming-latency"
+    },
+    {
+      "id": "q05",
+      "baseline": "wifi-placement",
+      "candidate": "wifi-placement"
+    },
+    {
+      "id": "q06",
+      "baseline": null,
+      "candidate": "model-label"
+    },
+    {
+      "id": "q07",
+      "baseline": "slow-test",
+      "candidate": "slow-test"
+    },
+    {
+      "id": "q08",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q09",
+      "baseline": "wifi-placement",
+      "candidate": "wifi-placement"
+    },
+    {
+      "id": "q10",
+      "baseline": "wired-limit",
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q11",
+      "baseline": null,
+      "candidate": "wifi-bands"
+    },
+    {
+      "id": "q12",
+      "baseline": "gaming-latency",
+      "candidate": "gaming-latency"
+    },
+    {
+      "id": "q13",
+      "baseline": null,
+      "candidate": "model-label"
+    },
+    {
+      "id": "q14",
+      "baseline": "slow-test",
+      "candidate": "slow-test"
+    },
+    {
+      "id": "q15",
+      "baseline": "wifi-bands",
+      "candidate": "wifi-bands"
+    },
+    {
+      "id": "q16",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q17",
+      "baseline": "wired-limit",
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q18",
+      "baseline": null,
+      "candidate": "model-label"
+    },
+    {
+      "id": "q19",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q20",
+      "baseline": "slow-test",
+      "candidate": "slow-test"
+    },
+    {
+      "id": "q21",
+      "baseline": "gaming-latency",
+      "candidate": "gaming-latency"
+    },
+    {
+      "id": "q22",
+      "baseline": "wired-limit",
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q23",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q24",
+      "baseline": "wifi-placement",
+      "candidate": "wifi-placement"
+    }
+  ]
+}

@@ -10,7 +10,7 @@ MONTH = r"январ[ьяе]|феврал[ьяе]|март[ае]?|апрел[ь�
 UNCONFIRMED = "unconfirmed"
 WINDOW = re.compile(
     rf"\b(?:(?P<day>\d{{1,2}})[./](?P<month>\d{{1,2}})(?:[./](?P<year>20\d{{2}}))?"
-    rf"|(?:(?P<named_day>\d{{1,2}})\s+)?(?P<named_month>{MONTH})(?:\s+(?P<named_year>20\d{{2}}))?"
+    rf"|(?:(?P<named_day>\d{{1,2}})(?:-?(?:го|е|ое))?\s+)?(?P<named_month>{MONTH})(?:\s+(?P<named_year>20\d{{2}}))?"
     r"|(?P<relative>послезавтра|завтра|сегодня)"
     r"|через\s+(?:(?P<count>\d{1,3}|одну|один|две|два|три)\s+)?(?P<unit>недел\w*|день|дня|дней))\b"
 )
@@ -40,6 +40,12 @@ def _as_iso(match, reference, after):
 
 def requested(text, reference, has_previous=False):
     t = text.casefold().replace("ё", "е")
+    # A move, key handover or payment can have its own date. When the
+    # connection is explicitly dated, these separate events are not options.
+    segments = re.split(r";|(?<=[!?])\s+|(?<=\.)\s+|,\s*(?=(?:а|но)\s+)", t)
+    if any(re.search(r"подключ\w*|монтаж\w*", s) and WINDOW.search(s) for s in segments):
+        t = "; ".join(s for s in segments if re.search(r"подключ\w*|монтаж\w*", s) or not re.search(
+            r"ключи|забирать ключ|забира\w* ключ|передач\w* ключ|получ\w* ключ|переезд|переезжа\w*|оплат\w*", s))
     task = re.search(r"подключ(?:ение|ени[яеи]|иться|ите|ить|аться|аемся|усь|имся)|переезжа\w*|переезд\w*|монтаж\w*", t)
     correction = has_previous and (re.search(r"перенес\w*|исправ\w*|поправк\w*|новая дата|давайте|точнее", t)
                                    or WINDOW.fullmatch(t.strip(" .!")))

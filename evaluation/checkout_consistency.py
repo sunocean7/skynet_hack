@@ -6,13 +6,13 @@ Requires Playwright and Microsoft Edge. Uses synthetic addresses and equipment.
 """
 import argparse
 from contextlib import contextmanager
-import json
 import os
 from pathlib import Path
 import re
 import sys
 from tempfile import TemporaryDirectory
 from threading import Thread
+from time import monotonic
 
 from playwright.sync_api import expect, sync_playwright
 
@@ -84,10 +84,50 @@ def prepared_at_home(context, base):
         expect(card.locator(".case-state")).to_have_text("В работе" if wanted == "working" else "Завершено")
     page.goto(base + "/site/order/")
     expect(page.locator(".sky-form-status")).to_contain_text("Завершено")
+    expect(page.locator(".sky-form-status")).to_contain_text("Клиент отказался")
     page.locator("sky-mascot-widget .launcher").click()
     chat = page.frame_locator("sky-mascot-widget iframe")
     chat.get_by_role("button", name="Мой подбор", exact=True).click()
     expect(chat.locator("#summary-content .receipt strong").first).to_have_text("Завершено")
+    expect(chat.locator("#summary-content .receipt").first).to_contain_text("Клиент отказался")
+    return order["id"]
+
+
+def router_label(context, base):
+    page = seeded(context, base)
+    page.locator("sky-mascot-widget .launcher").click()
+    chat = page.frame_locator("sky-mascot-widget iframe")
+    chat.get_by_text("Прочитать наклейку роутера", exact=True).click()
+    expected = [("TP-Link Archer C54 Ver: 1.0", "C54"), ("Cudy M3000 V1.0", "CUDY_M3000"),
+                ("Cudy M3000 V8.0", "UNKNOWN")]
+    for label, model in expected:
+        chat.get_by_role("button", name="Ввести модель вручную").click()
+        chat.get_by_label("Модель роутера с наклейки").fill(label)
+        chat.get_by_role("button", name="Подтвердить модель").click()
+        if model == "UNKNOWN":
+            expect(chat.locator("#photo-manual-entry")).to_contain_text("неизвестная")
+        else:
+            expect(chat.locator("#photo-manual-entry")).to_be_hidden()
+        assert read(page, "session")["view"]["router"] == model
+    return "3 equipment updates"
+
+
+def stale_checkout(context, base):
+    page = seeded(context, base)
+    page.goto(base + "/site/order/")
+    expect(page.get_by_label("Первый платёж", exact=True)).to_have_value(re.compile(r"1\s?800"))
+    # Another interface changes the same draft after the form has displayed it.
+    page.evaluate("""async () => {
+      const {revision} = await (await fetch('/api/session')).json();
+      const reply = await fetch('/api/action',{method:'POST',headers:{'Content-Type':'application/json'},
+        body:JSON.stringify({revision,changes:{home:'H2'}})});
+      if (!reply.ok) throw Error('setup failed');
+    }""")
+    page.get_by_role("button", name="Подтвердить и отправить заявку").click()
+    expect(page.get_by_label("Первый платёж", exact=True)).to_have_value(re.compile(r"1\s?100"))
+    assert read(page, "orders")["orders"] == []
+    order = confirm(page)
+    assert order["quote"]["home_id"] == "H2" and order["quote"]["upfront_rub"] == 1100
     return order["id"]
 
 
@@ -134,9 +174,32 @@ def custom_address(context, base):
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--base")
+    parser.add_argument("-k", default="", help="run only scenarios whose name contains this text")
     args = parser.parse_args()
     with site(args.base) as base, sync_playwright() as p, p.chromium.launch(channel="msedge") as browser:
-        for name, fn in (("address and completed receipt", prepared_at_home), ("eligible tariff card", lambda c, b: tariff_card(c, b, "H1")),
-                         ("ineligible tariff card", lambda c, b: tariff_card(c, b, "H2")), ("custom address", custom_address)):
+        # The hosted demo starts the Python runtime in the browser after navigation.
+        timeout = 75000 if args.base else 10000
+        expect.set_options(timeout=timeout)
+        cases = [
+            ("address and completed receipt", prepared_at_home),
+            ("eligible tariff card", lambda c, b: tariff_card(c, b, "H1")),
+            ("ineligible tariff card", lambda c, b: tariff_card(c, b, "H2")),
+            ("custom address", custom_address),
+            ("manual router labels", router_label),
+            ("concurrently changed draft", stale_checkout),
+        ]
+        selected = [(name, fn) for name, fn in cases if args.k.lower() in name.lower()]
+        if not selected:
+            parser.error("no matching scenario")
+        failures = []
+        for name, fn in selected:
             with browser.new_context(viewport={"width":412,"height":840}) as context:
-                print(name, fn(context, base), flush=True)
+                context.set_default_timeout(timeout)
+                started = monotonic()
+                try:
+                    print("PASS", name, fn(context, base), f"({monotonic() - started:.1f}s)", flush=True)
+                except Exception as error:
+                    failures.append(name)
+                    print("FAIL", name, str(error), file=sys.stderr, flush=True)
+        if failures:
+            sys.exit(f"{len(failures)}/{len(selected)} failed: {', '.join(failures)}")
