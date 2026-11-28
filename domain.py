@@ -182,7 +182,7 @@ def _plan_comparison(state, offers):
         limit, minutes = _wired_performance(plan["speed_mbps"], _port_limit(router))
         rows.append({"offer_id": plan["id"], "name": plan["name"], "speed_mbps": plan["speed_mbps"],
                      "limit_mbps": limit, "download_minutes": minutes, "recurring_rub": plan["recurring_rub"],
-                     "first_payment_rub": _start_price(plan), "promo_days": plan["promo_days"]})
+                     "first_payment_rub": _start_price(plan), "payment_days": plan["payment_days"], "promo_days": plan["promo_days"]})
     slow, fast = rows
     equal = None if slow["limit_mbps"] is None else slow["limit_mbps"] == fast["limit_mbps"]
     if equal is None:
@@ -191,7 +191,13 @@ def _plan_comparison(state, offers):
         note = f"С вашим роутером оба тарифа дают один предел по кабелю — {slow['limit_mbps']} Мбит/с."
     else:
         note = "Время для 50 ГБ указано при полной загрузке канала по кабелю. Фактическая скорость по Wi-Fi может быть ниже."
+    lower_start_offer = None
+    if (equal and state["equipment"] == "keep" and slow["speed_mbps"] < fast["speed_mbps"]
+            and slow["first_payment_rub"] < fast["first_payment_rub"]
+            and slow["recurring_rub"] <= fast["recurring_rub"]):
+        lower_start_offer = slow["offer_id"]
     return {"router_label": router.get("label"), "rows": rows, "equal_limit": equal, "note": note,
+            "lower_start_offer": lower_start_offer,
             "price_delta_rub": fast["recurring_rub"] - slow["recurring_rub"],
             "upfront_delta_rub": fast["first_payment_rub"] - slow["first_payment_rub"],
             "minutes_saved": round((400_000 / slow["limit_mbps"] - 400_000 / fast["limit_mbps"]) / 60, 1)

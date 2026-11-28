@@ -26,7 +26,7 @@
   panel.className = 'panel'; panel.hidden = true;
   panel.setAttribute('aria-label','Подбор домашнего интернета'); panel.id = 'sky-consult';
   const bar = document.createElement('div'); bar.className = 'bar';
-  const heading = document.createElement('strong'); heading.textContent = 'Скай · Домашний интернет';bar.append(heading);
+  const heading = document.createElement('strong'); heading.textContent = 'Sky · Помощник SkyNet';bar.append(heading);
   const close = document.createElement('button'); close.type='button'; close.textContent='×'; close.setAttribute('aria-label','Свернуть чат');
   bar.append(close); panel.append(bar);
   const button = document.createElement('button'); button.type = 'button'; button.className = 'launcher';
@@ -34,8 +34,8 @@
   const portrait=document.createElement('span');portrait.className='portrait';
   const image = document.createElement('img'); image.src = new URL('brandsite/skai.webp', locationOfScript); image.alt = '';portrait.append(image);
   const label=document.createElement('span');label.className='label';
-  const title = document.createElement('strong'); title.textContent = 'Спросить Ская';
-  const caption=document.createElement('small');caption.textContent='Тариф и роутер';caption.setAttribute('aria-hidden','true');
+  const title = document.createElement('strong'); title.textContent = 'Помощник Sky';
+  const caption=document.createElement('small');caption.textContent='Задать вопрос';caption.setAttribute('aria-hidden','true');
   label.append(title,caption);button.append(portrait,label);
   root.append(style,panel,button);
   let lastFocus = button;
@@ -49,7 +49,7 @@
   function toggle(open) {
     if (open && !panel.querySelector('iframe')) {
       const frame = document.createElement('iframe');
-      frame.title = 'Чат со Скаем';
+      frame.title = 'Чат с помощником Sky';
       frame.addEventListener('load', () => {
         const doc=frame.contentDocument;
         if (!doc || frame.contentWindow.location.origin!==location.origin || frame.contentWindow.location.pathname!=='/') return;
@@ -61,7 +61,7 @@
       panel.querySelector('iframe').src=frameURL();stale=false;
     }
     panel.hidden = !open; button.setAttribute('aria-expanded',String(open));
-    title.textContent = open ? 'Свернуть чат' : 'Спросить Ская';caption.hidden=open;
+    title.textContent = open ? 'Свернуть чат' : 'Помощник Sky';caption.hidden=open;
     (open ? close : lastFocus).focus();
     window.dispatchEvent(new Event(open?'sky:widget-open':'sky:widget-close'));
   }

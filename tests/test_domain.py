@@ -51,14 +51,31 @@ class ConsultantTests(unittest.TestCase):
         self.assertEqual(result["upfront_delta_rub"], 500)
         self.assertEqual(result["minutes_saved"], 0)
         self.assertTrue(result["equal_limit"])
+        self.assertEqual(result["lower_start_offer"], "H100")
+        self.assertEqual([row["payment_days"] for row in result["rows"]], [120, 100])
         fast_router = domain.view(domain.apply_changes(sample, {"router": "C64"}))["plan_comparison"]
         self.assertFalse(fast_router["equal_limit"])
+        self.assertIsNone(fast_router["lower_start_offer"])
         self.assertEqual(fast_router["minutes_saved"], 60)
         self.assertEqual([x["download_minutes"] for x in fast_router["rows"]], [66.7, 6.7])
         missing = domain.view(domain.apply_changes(sample, {"router": "UNKNOWN"}))["plan_comparison"]
         self.assertIsNone(missing["equal_limit"])
+        self.assertIsNone(missing["lower_start_offer"])
         self.assertIsNone(missing["minutes_saved"])
         self.assertIsNone(domain.view(dialog(home="H2", router="C64"))["plan_comparison"])
+
+    def test_wired_saving_respects_payment_and_equipment_choice(self):
+        state = dialog(home="H5", usage="downloads", router="C54", offer="T1000", billing_days=365)
+        plans = domain.view(state)["plan_comparison"]
+        self.assertEqual(plans["lower_start_offer"], "T250")
+        switched = domain.apply_changes(state, {"offer":plans["lower_start_offer"], "billing_days":365})
+        quote = domain.view(switched)["quote"]
+        self.assertEqual((quote["payment_days"], quote["upfront_rub"]), (365, 8400))
+        bought = domain.apply_changes(state, {"equipment":"add"})
+        self.assertIsNone(domain.view(bought)["plan_comparison"]["lower_start_offer"])
+        # H400's 30-day promotional rate is lower than T250's despite its larger first payment.
+        mixed = domain.view(dialog(home="H5", usage="family", router="C54", offer="H400"))["plan_comparison"]
+        self.assertIsNone(mixed["lower_start_offer"])
 
     def test_more_than_two_options_are_ranked_without_hiding_explicit_choice(self):
         for profile, expected in (("basic", "T100"), ("work", "T400"), ("family", "T400"), ("downloads", "T800")):

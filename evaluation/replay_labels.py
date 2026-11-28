@@ -114,8 +114,8 @@ def replay(browser, origin, fixtures):
 
     page.context.route("**/*", only_local_reads)
     page.goto(origin + "/site/")
-    page.get_by_role("button", name=re.compile("Спросить Ская")).click()
-    chat = page.frame_locator('iframe[title="Чат со Скаем"]')
+    page.get_by_role("button", name=re.compile("Помощник Sky")).click()
+    chat = page.frame_locator('iframe[title="Чат с помощником Sky"]')
     chat.locator("#photo-details summary").click()
     panel = chat.locator("#router-photo")
     status = panel.locator('[aria-live="polite"]')

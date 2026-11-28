@@ -233,7 +233,7 @@ class Visitor:
         self.scope.get_by_role("button", name="Мой подбор", exact=True).click()
 
     def ask(self, wording):
-        self.scope.get_by_role("textbox", name="Сообщение Скаю").fill(wording)
+        self.scope.get_by_role("textbox", name="Сообщение помощнику").fill(wording)
         responses = self.scope.locator("#messages .bubble:not(.user)")
         before = responses.count()
         self.scope.get_by_role("button", name="Отправить сообщение").click()

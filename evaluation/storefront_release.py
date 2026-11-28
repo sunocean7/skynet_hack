@@ -162,9 +162,9 @@ def edge_check(base, edge, width):
             }).map(async i=>{try {await i.decode();return null;} catch {return i.getAttribute('src');}}))).filter(Boolean)""")
             if broken:
                 bad_images[path] = broken
-            page.get_by_role("button",name=re.compile("Спросить Ская")).click()
-            frame = page.frame_locator('iframe[title="Чат со Скаем"]')
-            frame.get_by_role("heading",name="Чат со Скаем").wait_for(state="attached")
+            page.get_by_role("button",name=re.compile("Помощник Sky")).click()
+            frame = page.frame_locator('iframe[title="Чат с помощником Sky"]')
+            frame.get_by_role("heading",name="Чат с помощником Sky").wait_for(state="attached")
             page.get_by_role("button",name="Свернуть чат",exact=True).first.click()
             if path == "/order/":
                 page.locator("#sky-application select").first.wait_for()

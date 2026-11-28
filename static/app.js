@@ -208,6 +208,8 @@ function drawStep(view) {
     }
     const change = session.change_summary?.[0];
     if (change) panel.append(node("p", "quote-change", change));
+    const saving = sameSpeedSaving(view);
+    if (saving) panel.append(saving);
     panel.append(confirmButton(view, "chat-confirm"));
     container.append(panel);
     return;
@@ -509,21 +511,23 @@ function planComparison(result) {
 
 function sameSpeedSaving(view) {
   const comparison = view.plan_comparison;
-  if (!comparison?.equal_limit || view.equipment !== "keep") return null;
+  if (!view.ready || session.order || !comparison?.lower_start_offer ||
+      comparison.lower_start_offer === view.offer) return null;
   const current = comparison.rows.find(row => row.offer_id === view.offer);
-  const other = comparison.rows.find(row => row.offer_id !== view.offer);
-  if (!current || !other || other.first_payment_rub >= current.first_payment_rub ||
-      other.recurring_rub > current.recurring_rub) return null;
-  const box = section("Можно меньше заплатить при подключении");
-  box.classList.add("saving");
-  box.append(node("p", "", "На «" + other.name + "» стартовый платёж меньше на " +
-    money(current.first_payment_rub - other.first_payment_rub) + ". С вашим " +
-    comparison.router_label + " предел по кабелю тот же — " + other.limit_mbps + " Мбит/с."));
-  if (current.promo_days && other.promo_days && current.promo_days !== other.promo_days) {
-    box.append(node("p", "helper", "В стартовую сумму входят " + other.promo_days +
-      " дней на «" + other.name + "» и " + current.promo_days + " дней на выбранном тарифе."));
+  const other = comparison.rows.find(row => row.offer_id === comparison.lower_start_offer);
+  if (!current || !other) return null;
+  const box = node("aside", "wired-saving");
+  box.setAttribute("aria-label", "Сравнение тарифов для своего роутера");
+  box.append(node("strong", "", "На старте можно заплатить на " + money(current.first_payment_rub - other.first_payment_rub) + " меньше"),
+    node("p", "", "У обоих тарифов с вашим " + comparison.router_label + " предел по кабелю — " +
+      other.limit_mbps + " Мбит/с. Первый платёж на «" + other.name + "» — " + money(other.first_payment_rub) + "."));
+  if (current.payment_days !== other.payment_days) {
+    box.append(node("small", "helper", "На «" + other.name + "» оплачивается " + other.payment_days +
+      " дней, на выбранном тарифе — " + current.payment_days + "."));
   }
-  const choose = actionButton("Выбрать «" + other.name + "»", "chip", () => change("offer", other.offer_id));
+  const changes = {offer: other.offer_id};
+  if (view.billing_days) changes.billing_days = view.billing_days;
+  const choose = actionButton("Выбрать «" + other.name + "»", "chip", () => mutate("/api/action", {changes}));
   choose.dataset.write = "";
   box.append(choose);
   return box;
@@ -699,13 +703,15 @@ function drawSummary(view) {
     container.append(info);
   }
   if (view.quote?.kind === "connection") container.append(quoteSection(view.quote));
+  if (embedded) {
+    const saving = sameSpeedSaving(view);
+    if (saving) container.append(saving);
+  }
   if (session.order) container.append(displayReceipt(session.order));
   else if (view.coverage === "unavailable") container.append(coverageHandoff(view));
   else if (view.ready) container.append(confirmButton(view, "confirm-order"));
   const billing = billingSection(view);
   if (billing) container.append(billing);
-  const saving = sameSpeedSaving(view);
-  if (saving) container.append(saving);
   const changes = session.change_summary || [];
   if (Array.isArray(changes) && changes.length) {
     const changed = node("div", "changes");

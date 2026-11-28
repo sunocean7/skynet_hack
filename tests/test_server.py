@@ -36,6 +36,23 @@ class Transactions(unittest.TestCase):
     def confirm(self, revision):
         return self.desk.mutate(self.sid, "confirm", {"revision": revision})["order"]
 
+    def test_short_corpus_answer_uses_the_address_from_the_last_question(self):
+        self.assertIsNone(self.message("Второй.")["state"]["home"])
+        self.assertIsNone(self.message("Корпус второй.")["state"]["home"])
+        self.assertIsNone(self.message("Второй.")["state"]["home"])
+        result = self.message("Учебная, дом 10.")
+        self.assertIn("первый или второй", result["messages"][-1]["text"])
+        chosen = self.message("Во втором корпусе.")
+        self.assertEqual(chosen["state"]["home"], "H2")
+        self.assertIsNone(chosen["pending_clarification"])
+        self.assertEqual(self.desk.orders(self.sid)["orders"], [])
+
+    def test_number_after_a_tariff_question_does_not_switch_address(self):
+        self.act({"home": "H1", "usage": "downloads", "router": "C64"})
+        self.message("Учебная, дом 10.")
+        self.message("Сколько стоит роутер?")
+        self.assertEqual(self.message("2.")["state"]["home"], "H1")
+
     def test_optional_concurrency_question_keeps_the_answer_in_the_quote(self):
         prompt = self.message("Учебная, 10, корпус 1")["messages"][-1]["text"]
         self.assertIn("сколько человек", prompt.lower())

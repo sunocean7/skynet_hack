@@ -114,6 +114,15 @@ def _negated_before(text, position):
     return _matches(r"\b(?:не|кроме)\s+(?:(?:про|в|на)\s+)?(?:(?:tp[- ]?link\s+)?archer\s+)?$", text[:position])
 
 
+def corpus_answer(text):
+    """A short ordinal can identify the building only after a specific address question."""
+    match = re.fullmatch(r"(?:во?\s+)?(?:корп(?:ус(?:е)?)?\.?\s*)?(первый|первом|второй|втором|[12])"
+                         r"(?:\s+корпус(?:е)?)?[.!]?", _normalize(text))
+    if match:
+        return "H1" if match[1] in ("первый", "первом", "1") else "H2"
+    return None
+
+
 def _home(text, state):
     """A house number alone is distinct from a home/corpus pair."""
     street = re.search(r"\bучебн(?:ая|ой|ую|ою|ая улица)\b\s*[,.:—-]?\s*(?:ул\.?\s*)?(?:д(?:ом)?\.?\s*)?(\d+)\b", text)

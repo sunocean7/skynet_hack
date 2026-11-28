@@ -33,9 +33,10 @@ from site_routes import snapshot_path
 
 
 ROOT = Path(__file__).resolve().parent
-HELLO = "Привет! Я Скай. Помогу подобрать домашний интернет и проверить, какую скорость поддержит ваш роутер. С какого учебного адреса начнём?"
+HELLO = "Здравствуйте! Я Sky, помощник по домашнему интернету. Что хотите узнать? Для подбора по дому можно выбрать учебный адрес ниже."
 USAGE_QUESTION = "Для чего нужен интернет — для видеозвонков, фильмов, скачивания больших игр или чего-то ещё?"
 USAGE_AND_USERS_QUESTION = USAGE_QUESTION + " Сколько человек обычно пользуются интернетом одновременно? Можно просто выбрать сценарий ниже."
+CORPUS_QUESTION = "Уточните корпус дома 10 на Учебной — первый или второй? У них разные условия подключения."
 FIELDS = {"home", "router", "usage", "equipment", "offer", "billing_days"}
 
 
@@ -208,7 +209,7 @@ def reply(parsed, view, *, ask_user_count=False):
     if intent == "offtopic":
         return "Я помогаю с домашним интернетом SkyNet. Могу проверить учебный адрес, сравнить тарифы или прочитать модель роутера."
     if clarify == "home":
-        return "Уточните корпус. В демонстрационном справочнике у дома 10 на Учебной есть корпуса 1 и 2, а доступные условия у них разные."
+        return CORPUS_QUESTION if parsed.get("house_ten") else "Напишите учебную улицу, номер дома и корпус. Тогда я проверю именно ваш вариант."
     if clarify == "router" or (topic == "router" and view.get("router") in (None, "UNKNOWN")):
         return "Посмотрите снизу на наклейку и найдите слово Model или «Модель». Можно выбрать фото в разделе «Прочитать наклейку». Достаточно названия модели, пароль Wi-Fi не нужен."
     if view.get("budget_note") and (view.get("budget_no_match") or parsed.get("budget_requested")):
@@ -452,7 +453,11 @@ class Desk:
             # cannot improve the price or port value and delays the answer.
             asked_count = current["messages"][-1]["text"] == USAGE_AND_USERS_QUESTION
             short_count = language.concurrent_users_answer(text) if asked_count else None
-            if short_count is not None:
+            asked_corpus = current["pending_clarification"] == "home" and current["messages"][-1]["text"] == CORPUS_QUESTION
+            chosen_home = language.corpus_answer(text) if asked_corpus else None
+            if chosen_home:
+                parsed = {"changes": {"home": chosen_home}, "intent": "update", "topic": "coverage", "engine": "rules"}
+            elif short_count is not None:
                 parsed = {"changes": {}, "intent": "update", "topic": "usage", "engine": "rules",
                           "household": {"simultaneous_users": short_count}}
             else:
@@ -491,6 +496,10 @@ class Desk:
                 if len(counts) == 1:
                     parsed.setdefault("household", {}).setdefault("simultaneous_users", counts.pop())
             resolve_stated_context(parsed, asserted if asserted is not None else text)
+            if parsed.get("clarify") == "home":
+                address = casework.address_in_message(text)
+                parsed["house_ten"] = (address.get("ref", "").split("-K")[0] == "DEMO-010" if address
+                                       else current["state"].get("home") in ("H1", "H2"))
             if parsed["intent"] not in ("offtopic", "hold"):
                 statement = text if asserted is None else asserted
                 term = billing.requested_term(statement)

@@ -54,12 +54,12 @@ def check_site(browser, base):
     page = ctx.new_page()
     page.on("pageerror", lambda exc: errors.append(str(exc)))
     page.goto(base)
-    page.get_by_role("button", name="Спросить Ская").click()
+    page.get_by_role("button", name="Помощник Sky").click()
     frame = page.frame_locator("sky-mascot-widget iframe")
     expect(frame.locator("#mode")).to_contain_text("В браузере", timeout=120000)
 
     def ask(text):
-        frame.get_by_role("textbox", name="Сообщение Скаю").fill(text)
+        frame.get_by_role("textbox", name="Сообщение помощнику").fill(text)
         frame.get_by_role("button", name="Отправить сообщение").click()
         expect(frame.locator("#message-input")).to_have_value("")
 
@@ -74,6 +74,16 @@ def check_site(browser, base):
     facts = frame.locator(".known-facts")
     expect(facts).to_contain_text("Учебная, 10, корпус 1")
     expect(facts).to_contain_text("Archer C54")
+    preview = frame.locator(".chat-quote")
+    saving = preview.locator(".wired-saving")
+    expect(saving).to_contain_text("500 ₽ меньше")
+    expect(saving).to_contain_text("100 Мбит/с")
+    expect(saving).to_contain_text(re.compile("120 дней.+100"))
+    assert page.evaluate(invoke, ["session", None])["view"]["offer"] == "H1000"
+    saving.get_by_role("button", name="Выбрать «Хочу СкайНэт 100»").click()
+    expect(preview).to_contain_text(re.compile(r"Первый платёж 1\s?300 ₽"))
+    expect(saving).to_have_count(0)
+    assert not page.evaluate(invoke, ["orders", None])["orders"]
     facts.get_by_role("button", name=re.compile("Изменить поле «Бюджет»")).click()
     budget = frame.get_by_label("Бюджет, ₽/мес.")
     expect(budget).to_have_value("1500")
@@ -85,8 +95,8 @@ def check_site(browser, base):
     frame.locator("button.choice").filter(has=frame.get_by_text("Хочу СкайНэт 1000", exact=True)).click()
     frame.locator("button.choice").filter(has_text="Cudy WR3000").last.click()
     frame.get_by_role("button", name="Диалог", exact=True).click()
-    preview = frame.locator(".chat-quote")
     expect(preview).to_contain_text(re.compile(r"5\s?300"))
+    expect(saving).to_have_count(0)
 
     frame.locator("#photo-details summary").click()
     frame.get_by_role("button", name="Пример наклейки").click()
@@ -100,6 +110,7 @@ def check_site(browser, base):
     detected.click()
     expect(preview).to_contain_text(re.compile(r"5\s?300 ₽ → 1\s?800 ₽"))
     expect(preview).to_contain_text(re.compile(r"Покупка за 3\s?500 ₽ больше не нужна"))
+    expect(saving).to_have_count(0)
     ask("Если хочу купить роутер сам, на что смотреть?")
     expect(frame.locator("#messages .bubble:not(.user)").last).to_contain_text("гигабитные порты")
 

@@ -9,7 +9,7 @@
     return element;
   };
   const button = (label, cls = '') => make('button', label, {type: 'button', class: cls});
-  const skipToAssistant=button('Открыть чат со Скаем','sky-skip-chat');
+  const skipToAssistant=button('Открыть чат с помощником Sky','sky-skip-chat');
   skipToAssistant.setAttribute('data-open-sky','');
   document.body.prepend(skipToAssistant);
   const page = document.body.dataset.sitePath || '/';
@@ -55,7 +55,7 @@
     e.preventDefault();
     const feature = anchor.dataset.feature || anchor.textContent.trim() || 'Сервис SkyNet';
     const body = anchor.dataset.info || (feature === 'Личный кабинет'
-      ? 'В этой учебной версии вход в аккаунт отключён. Для подбора интернета Скаю достаточно учебного адреса.'
+      ? 'В этой учебной версии вход в аккаунт отключён. Для подбора интернета достаточно учебного адреса.'
       : 'Этот раздел находится за пределами учебного сценария подключения. Тарифы, оборудование и форма заявки доступны в локальной версии.');
     showInfo(feature, body, anchor.dataset.original);
   });
@@ -149,7 +149,7 @@
       const extra=offer.startsWith('H')?' ТВ и Иви активируются в личном кабинете на 30 дней. Акция действует по 30 ноября 2026 года для новых абонентов, ранее не подключавших квартиру, по ограниченному списку адресов.':' Доступные скорость и технология зависят от адреса.';
       b.onclick=()=>showInfo('Условия тарифа',terms[offer]+extra,'https://skynet.ru'+page);
     } else if (label) {
-      b.onclick=()=>showInfo(label,'Дополнительные условия опубликованы провайдером в этом разделе. Вопрос по подбору интернета можно задать Скаю на этой странице.','https://skynet.ru'+page);
+      b.onclick=()=>showInfo(label,'Дополнительные условия опубликованы провайдером в этом разделе. Вопрос по подбору интернета можно задать помощнику Sky.','https://skynet.ru'+page);
     }
   }
 
@@ -165,7 +165,7 @@
         choice.onchange=()=>{document.body.dataset.skyOffer=choice.value;};
         picker.append(choice);
       }
-      const ask=button(offer?'Проверить тариф со Скаем':'Сравнить со своим роутером','sky-inline-action');
+      const ask=button(offer?'Проверить тариф с помощником':'Сравнить со своим роутером','sky-inline-action');
       ask.dataset.openSky='';picker.append(ask);action.insertAdjacentElement('afterend',picker);
       if (offer) {
         for (const link of document.querySelectorAll('a.sk-action-button[href*="/site/order/"]')) {
@@ -187,7 +187,7 @@
   const fields = make('div','',{class:'sky-application-fields'});
   const status = make('p','',{class:'sky-form-status',role:'status'});
   const actions = make('div','',{class:'sky-form-actions'});
-  const talk = button('Подобрать со Скаем','sky-secondary');talk.dataset.openSky='';
+  const talk = button('Подобрать с помощником','sky-secondary');talk.dataset.openSky='';
   const submit = button('Подтвердить и отправить заявку','sky-primary');
   const queue = make('a','Посмотреть статус заявки →',{href:'/status',class:'sky-queue-link'});
   actions.append(talk,submit,queue);
@@ -253,10 +253,10 @@
         field('Имя для связи',f.customer_name);field('Телефон для связи',f.phone);field('Учебный контакт',f.contact_ref);
       }
       fields.hidden=!fields.childElementCount;submit.hidden=!draft.ready || !!seenOrder;queue.hidden=!seenOrder;
-      talk.textContent = draft.ready ? 'Изменить со Скаем' : 'Подобрать со Скаем';
+      talk.textContent = draft.ready ? 'Изменить с помощником' : 'Подобрать с помощником';
       if (seenOrder) statusLine('Заявка '+seenOrder+' принята в учебную очередь.');
-      else if (!keepMessage) statusLine(draft.ready ? 'Скай заполнил форму. Проверьте условия перед отправкой.' :
-        f.address ? (session.view?.budget_no_match && session.view?.budget_note || session.view?.eligibility_note || session.view?.coverage_reason || 'Адрес выбран. Уточните задачу и роутер со Скаем.') :
+      else if (!keepMessage) statusLine(draft.ready ? 'Sky заполнил форму. Проверьте условия перед отправкой.' :
+        f.address ? (session.view?.budget_no_match && session.view?.budget_note || session.view?.eligibility_note || session.view?.coverage_reason || 'Адрес выбран. Уточните задачу и роутер в чате.') :
         'Выберите адрес или перенесите сюда подбор из чата.');
     } catch {
       if (seq!==displayVersion) return;
