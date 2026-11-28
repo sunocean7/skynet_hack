@@ -19,6 +19,7 @@ SOURCES = {**CATALOG["sources"], "bonus": BONUS,
            "vyborg_region": {"title":"SkyNet · тарифы в Выборгском районе Ленобласти", "url":"https://skynet.ru/vyborg/"},
            "country_pro": {"title":"SkyNet · условия «Кантри Pro» для частного дома", "url":"https://skynet.ru/internet-v-chastnyj-dom/tarif-internet-country-pro/"},
            "equipment_policy": {"title":"SkyNet · подключение со своим оборудованием", "url":"https://skynet.ru/internet/podklyuchit-vaj-faj/"},
+           "ethernet_ports": {"title":"TP-Link · выбор скорости портов под тариф", "url":"https://www.tp-link.com/us/support/faq/2435/"},
            "equipment_list": {"title":"SkyNet · оборудование для интернета", "url":"https://skynet.ru/internet/oborudovanie/"},
            "units": {"title":"NIST · биты, байты и единицы объёма", "url":"https://physics.nist.gov/cuu/Units/binary.html"}}
 PATTERNS = {
@@ -360,6 +361,18 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
     if _matches("payment", q):
         return _offer_terms("payment", _offer_ids(q, view), view, _pass_days(q))
     if re.search(r"роутер|маршрутизатор|оборудован", q):
+        buying_specs = re.search(r"минимальн\w*\s+(?:характеристик|параметр|требован)|"
+                                 r"(?:характеристик|параметр|требован)\w*.{0,35}(?:для тарифа|при (?:покупке|выборе)|искать|должен иметь)|"
+                                 r"(?:что искать|на что (?:смотр|обрат)|по каким .{0,15}выбрать)|"
+                                 r"како[йе]\s+(?:роутер|маршрутизатор|оборудование)\s+(?:выбрать|искать|купить)", q)
+        if buying_specs and not DEVICE_PATTERN.search(q) and not unmatched_device(q, []):
+            return _result("router_requirements",
+                           "Посмотрите в карточке роутера скорость двух разъёмов: WAN для входящего кабеля "
+                           "и LAN для компьютера. Для тарифа свыше 100 и до 1 000 Мбит/с ищите гигабитные порты "
+                           "(Gigabit Ethernet, 10/100/1000). Порт 10/100 по кабелю пропустит до 100 Мбит/с. "
+                           "Цифра Wi-Fi на коробке описывает радиосвязь. Скорость конкретного телефона зависит "
+                           "также от его возможностей и условий в квартире. Можно использовать свой совместимый роутер.",
+                           "ethernet_ports", "equipment_policy")
         if re.search(r"аренд\w*|в прокат|напрокат", q):
             if re.search(r"(?:стоимост\w*|цен[ауы]|почем|сколько).{0,28}аренд|аренд[ауы].{0,24}(?:сколько|стоит)|"
                          r"у вас|взять|сдаете|можно ли.{0,30}аренд", q):

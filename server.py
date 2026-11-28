@@ -34,6 +34,8 @@ from site_routes import snapshot_path
 
 ROOT = Path(__file__).resolve().parent
 HELLO = "Привет! Я Скай. Помогу подобрать домашний интернет и проверить, какую скорость поддержит ваш роутер. С какого учебного адреса начнём?"
+USAGE_QUESTION = "Для чего нужен интернет — для видеозвонков, фильмов, скачивания больших игр или чего-то ещё?"
+USAGE_AND_USERS_QUESTION = USAGE_QUESTION + " Сколько человек обычно пользуются интернетом одновременно? Можно просто выбрать сценарий ниже."
 FIELDS = {"home", "router", "usage", "equipment", "offer", "billing_days"}
 
 
@@ -127,7 +129,8 @@ def enrich_view(state, context, pending):
                     ready=False, order_kind=None, evidence=[], budget_no_match=False, budget_note=None, billing_options=[])
     household = context.get("household", {})
     parts = []
-    for key, label in [("people", "Человек дома"), ("simultaneous_calls", "Одновременных звонков")]:
+    for key, label in [("people", "Человек дома"), ("simultaneous_users", "Одновременно в сети"),
+                       ("simultaneous_calls", "Одновременных звонков")]:
         if type(household.get(key)) is int:
             parts.append(f"{label} — {household[key]}")
     if household.get("downloads"):
@@ -183,7 +186,7 @@ def summarize_change(before, after):
     return items
 
 
-def reply(parsed, view):
+def reply(parsed, view, *, ask_user_count=False):
     intent, topic, clarify = (parsed.get(key) for key in ("intent", "topic", "clarify"))
     quote = view.get("quote") or {}
     if intent == "hold":
@@ -226,7 +229,12 @@ def reply(parsed, view):
         return (f"{quote.get('offer_label')}: {cash(quote['recurring_rub'])} за {quote.get('period_days', 30)} дней в пересчёте. "
                 f"Сумму для активации и разовые расходы показываю отдельно в карточке.")
     if not view.get("usage"):
-        return "Дом нашёл. Чем вы чаще пользуетесь дома — видеозвонками, фильмами или скачиваете большие игры? Это поможет сравнить варианты."
+        if ask_user_count:
+            return USAGE_AND_USERS_QUESTION
+        users = (parsed.get("household") or {}).get("simultaneous_users")
+        if users:
+            return f"Понял, одновременно в сети — {users}. " + USAGE_QUESTION
+        return USAGE_QUESTION
     if view.get("router") == "UNKNOWN":
         return ("По возрасту и мигающим лампочкам определить скорость нельзя. "
                 "Если коробка сохранилась, на ней тоже бывает название модели. "
@@ -429,8 +437,14 @@ class Desk:
                 asserted = ""
             # Verified catalogue questions change no fields. A model round trip
             # cannot improve the price or port value and delays the answer.
-            parsed = (language.interpret_facts(text, current["state"]) if asserted or (cited and asserted == "")
-                      else language.interpret(text, current["state"]))
+            asked_count = current["messages"][-1]["text"] == USAGE_AND_USERS_QUESTION
+            short_count = language.concurrent_users_answer(text) if asked_count else None
+            if short_count is not None:
+                parsed = {"changes": {}, "intent": "update", "topic": "usage", "engine": "rules",
+                          "household": {"simultaneous_users": short_count}}
+            else:
+                parsed = (language.interpret_facts(text, current["state"]) if asserted or (cited and asserted == "")
+                          else language.interpret(text, current["state"]))
             if re.search(r"\b(?:хочу уйти|хочу отключиться|хочу расторгнуть|перехожу к другому провайдеру)\b", text, re.I):
                 parsed["handoff"] = "account"
             elif re.search(r"\b(?:позовите|позови|соедините|соедини|хочу (?:поговорить|связаться))\s+(?:меня\s+)?(?:с\s+)?(?:живым\s+)?(?:оператор\w*|специалист\w*)", text, re.I):
@@ -452,6 +466,13 @@ class Desk:
                 parsed["clarify"] = facts.get("clarify") or (parsed.get("clarify") if not cited else None)
                 if not changes and parsed.get("intent") == "update":
                     parsed["intent"] = "ask"
+            if asked_count and parsed.get("changes", {}).get("usage") and parsed["intent"] == "update":
+                # A guest can answer both parts together: «Двое, смотрим фильмы».
+                statement = text if asserted is None else asserted
+                counts = {n for part in re.split(r"[,;.!]", statement)
+                          if (n := language.concurrent_users_answer(part)) is not None}
+                if len(counts) == 1:
+                    parsed.setdefault("household", {}).setdefault("simultaneous_users", counts.pop())
             resolve_stated_context(parsed, asserted if asserted is not None else text)
             if parsed["intent"] not in ("offtopic", "hold"):
                 statement = text if asserted is None else asserted
@@ -577,7 +598,7 @@ class Desk:
                             next_context.update(address_ref=fixture["ref"], address_label=fixture["label"])
                 detail = parsed.get("household") or {}
                 for k, v in detail.items():
-                    if ((k in ("people", "simultaneous_calls") and type(v) is int and 0 <= v <= 30)
+                    if ((k in ("people", "simultaneous_calls", "simultaneous_users") and type(v) is int and 0 <= v <= 30)
                             or (k == "downloads" and type(v) is bool)):
                         next_context.setdefault("household", {})[k] = v
                 facts = next_context.get("household", {})
@@ -652,7 +673,12 @@ class Desk:
                         explanation += " " + after["budget_note"]
                     self.append(chat, "assistant", explanation, cited["sources"], cited.get("trace"))
                 else:
-                    self.append(chat, "assistant", reply(parsed, after))
+                    ask_count = (len(after.get("offers", [])) > 1 and not chat.get("asked_user_count")
+                                 and not {"people", "simultaneous_users", "simultaneous_calls"}.intersection(facts))
+                    answer = reply(parsed, after, ask_user_count=ask_count)
+                    self.append(chat, "assistant", answer)
+                    if answer == USAGE_AND_USERS_QUESTION:
+                        chat["asked_user_count"] = True
                 old_term = state.get("billing_days")
                 if old_term in billing.ADVERTISED_MONTHS and not next_state.get("billing_days") and "billing_days" not in changes:
                     new_term = (after.get("quote") or {}).get("payment_days")

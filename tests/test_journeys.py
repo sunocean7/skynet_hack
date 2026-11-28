@@ -82,6 +82,16 @@ class CustomerJourneys(unittest.TestCase):
     def test_other_router_price_is_not_a_purchase_or_a_cudy_quote(self):
         self.assert_read_only_answer("Сколько стоит роутер Archer C64?", "уточнить", "oborudovanie/Cudy-WR3000/")
 
+    def test_buying_a_router_elsewhere_returns_specs_without_changing_the_order(self):
+        for question in ("Какие минимальные характеристики роутера нужны для тарифа 800 Мбит/с?",
+                         "А если я хочу купить роутер сам, на что смотреть?"):
+            with self.subTest(question=question):
+                self.assert_read_only_answer(question, "гигабитные порты", "support/faq/2435")
+                answer = self.current["messages"][-1]["text"]
+                for fact in ("WAN", "LAN", "до 100 Мбит/с", "Wi-Fi"):
+                    self.assertIn(fact, answer)
+                self.assertNotIn("₽", answer)
+
     def test_asking_to_buy_a_different_model_does_not_order_cudy(self):
         self.update("action", changes={"equipment": "keep"})
         result = self.say("Добавьте роутер Archer C64")

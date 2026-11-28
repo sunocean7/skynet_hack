@@ -305,6 +305,15 @@ def _count(word):
     return int(word) if word.isdecimal() else COUNTS[word]
 
 
+def concurrent_users_answer(text):
+    """Interpret a short count only in response to the bot's explicit question."""
+    match = re.fullmatch(rf"(?:обычно\s+)?(?:одновременно\s+)?({COUNT_PATTERN})"
+                         r"(?:\s+(?:человек(?:а)?|пользовател(?:ь|я|ей)))?"
+                         r"(?:\s+одновременно)?[.!]?", _normalize(text))
+    users = _count(match[1]) if match else None
+    return users if users is not None and users <= 30 else None
+
+
 def household_facts(text: str) -> dict:
     """Explicit changes only; the caller merges them into the previous household."""
     facts = {}
@@ -326,6 +335,13 @@ def household_facts(text: str) -> dict:
             if residents and not _negated_before(factual, residents.start()):
                 facts["people"] = {"вдвоем":2,"втроем":3,"вчетвером":4,"впятером":5,"вшестером":6,"всемером":7}[residents[1]]
     for clause in re.split(r"[.!?;,]", factual):
+        network_use = r"(?:в сети|онлайн|пользу\w* интернетом|интернетом пользу\w*)"
+        simultaneous = re.search(rf"\bодновременно\s+{network_use}\s+({COUNT_PATTERN})"
+                                 rf"|({COUNT_PATTERN})(?:\s+человека?)?\s+одновременно\s+{network_use}\b", clause)
+        if simultaneous and not _matches(rf"\b(?:не|или|до)\b|{COUNT_PATTERN}\s*[-–—]\s*{COUNT_PATTERN}", clause):
+            users = _count(simultaneous[1] or simultaneous[2])
+            if users <= 30:
+                facts["simultaneous_users"] = users
         if _matches(r"\bникто не созвани\w*|\bодновременн\w* созвонов нет", clause):
             facts["simultaneous_calls"] = 0
         elif (_matches(CALL_PATTERN, clause) and _matches(r"одновременно|параллельно|разом|в одно (?:и то же )?время", clause)

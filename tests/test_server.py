@@ -36,6 +36,37 @@ class Transactions(unittest.TestCase):
     def confirm(self, revision):
         return self.desk.mutate(self.sid, "confirm", {"revision": revision})["order"]
 
+    def test_optional_concurrency_question_keeps_the_answer_in_the_quote(self):
+        prompt = self.message("Учебная, 10, корпус 1")["messages"][-1]["text"]
+        self.assertIn("сколько человек", prompt.lower())
+        answered = self.message("Двое")
+        self.assertIn("Одновременно в сети — 2", answered["view"]["household"])
+        self.assertNotIn("сколько человек", answered["messages"][-1]["text"].lower())
+        ready = self.act({"usage": "work", "router": "C64"})
+        self.assertTrue(ready["view"]["ready"])
+        self.assertIn("Одновременно в сети — 2", self.confirm(ready["revision"])["quote"]["household"])
+
+    def test_concurrency_question_can_be_skipped_and_does_not_repeat(self):
+        self.act({"home": "H1"})
+        skipped = self.message("Пока не знаю")
+        self.assertNotIn("сколько человек", skipped["messages"][-1]["text"].lower())
+        ready = self.act({"usage": "work", "router": "C64"})
+        self.assertTrue(ready["view"]["ready"])
+        unrelated_number = self.message("Трое")
+        self.assertNotIn("Одновременно в сети", unrelated_number["view"]["household"])
+
+    def test_concurrent_users_supplied_with_the_address_are_not_asked_again(self):
+        result = self.message("Учебная, 10, корпус 1. Одновременно в сети трое.")
+        self.assertIn("Одновременно в сети — 3", result["view"]["household"])
+        self.assertNotIn("сколько человек", result["messages"][-1]["text"].lower())
+
+    def test_compound_answer_records_activity_and_concurrent_users_together(self):
+        self.act({"home": "H1", "router": "C64"})
+        result = self.message("Двое, смотрим фильмы.")
+        self.assertEqual(result["state"]["usage"], "basic")
+        self.assertIn("Одновременно в сети — 2", result["view"]["quote"]["household"])
+        self.assertTrue(result["view"]["ready"])
+
     def test_simultaneous_double_click_has_one_receipt(self):
         packet = self.act({"home":"H1", "usage":"downloads", "router":"C64"})
         with concurrent.futures.ThreadPoolExecutor(max_workers=8) as pool:
