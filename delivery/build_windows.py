@@ -14,15 +14,25 @@ import hashlib
 import json
 from pathlib import Path
 import shutil
+import sys
 import tempfile
 import zipfile
 
 
 ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT))
+from launch import DEFAULT_LAPTOP_MODEL, LAPTOP_MODELS, LAPTOP_MODEL_MARKER
+
+
 RUNTIME = ROOT / ".runtime"
 NOTICES = ROOT / "delivery" / "notices"
 PREFIX = "SkyNet-Signal/"
-MODEL_DIGEST = "1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370"
+MODEL_LICENSES = {
+    "1.5b": ("989aa7980e4cf806f80c7fef2b1adb7bc71aa306", "Qwen-and-Apache-fonts.txt"),
+    "2b": ("15852e8c16360a2fea060d615a32b45270f8a8fc", "Qwen-3.5-Apache.txt"),
+    "4b-2507": ("cdbee75f17c01a7cc42f958dc650907174af0554", "Qwen-and-Apache-fonts.txt"),
+    "4b": ("851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a", "Qwen-3.5-Apache.txt"),
+}
 NATIVE_ENGINES = {
     "avx2": ("bin", "6b3a2cd4f45b4cd4b40fac31c852432049d500e277c90ab051ff9087b23c1893"),
     "sse2": ("compat", "b7316076f0ca74a26cf9f1adbb8083e2515d34855308802b53b63db570c52486"),
@@ -33,7 +43,7 @@ CORE_DLLS = ("llama-server.exe", "llama-server-impl.dll", "llama-common.dll", "l
              "mtmd.dll", "ggml.dll", "ggml-base.dll", "libomp.dll")
 STATIC_EXTENSIONS = {".css", ".js", ".html", ".json", ".svg", ".jpg", ".jpeg", ".png", ".gif",
                      ".webp", ".avif", ".woff", ".woff2", ".ttf", ".ico", ".txt"}
-ALREADY_COMPRESSED = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".woff", ".woff2", ".zip", ".gz"}
+ALREADY_COMPRESSED = {".jpg", ".jpeg", ".png", ".gif", ".webp", ".avif", ".woff", ".woff2", ".zip", ".gz", ".gguf"}
 OCR_NAMES = {"eng.traineddata.gz", "tesseract-core-lstm.wasm.js", "tesseract-core-simd-lstm.wasm.js",
              "tesseract.min.js", "worker.min.js", "TesseractJS-LICENSE.txt", "TesseractCore-LICENSE.txt"}
 READ_FIRST = """Скай — помощник для подбора домашнего интернета
@@ -44,10 +54,11 @@ SkyNet Signal · Команда #1HP
 3. Нажмите «Спросить Ская» внизу слева. Начните с учебного адреса. Используйте вымышленные данные.
 4. Для остановки вернитесь в окно запуска и нажмите Ctrl+C.
 
-В архиве уже есть Python, локальная Qwen2.5-1.5B, CPU-движок и распознавание наклейки.
+В архиве уже есть Python, локальная {model}, CPU-движок и распознавание наклейки.
 Графический ускоритель, учётная запись и API-ключи для обычного запуска не требуются.
 Система: Windows 10/11 x64, современный браузер (проверено в Microsoft Edge),
-не менее 1,2 ГБ для распаковки и доступная память для модели и браузера.
+свободное место для распаковки — около {size_gb} ГБ. Для модели и браузера
+также нужна свободная оперативная память.
 {engine_note}
 При первом запуске в .runtime автоматически создаётся пустая учебная база заявок.
 
@@ -56,7 +67,7 @@ SkyNet Signal · Команда #1HP
 /operator — учебную очередь оператора, /quality — результаты испытаний.
 
 Запуск на двух выбранных локальных портах:
-Start.cmd --port 8798 --engine-port 18771
+Start.cmd --port 8798 --engine-port 18880
 
 Сценарий на одну минуту. Учебная, 10, корпус 1. Большие загрузки. С роутером
 Archer C54 порт ограничит скорость до 100 Мбит/с. В раскрывающемся блоке для
@@ -95,10 +106,10 @@ def application_modules():
     return modules
 
 
-def upstream_engine_files():
+def upstream_engine_files(runtime):
     items = {}
-    binary_folder = RUNTIME / "llama" / "bin"
-    package = RUNTIME / "llama" / UPSTREAM_ARCHIVE
+    binary_folder = runtime / "llama" / "bin"
+    package = runtime / "llama" / UPSTREAM_ARCHIVE
     if digest(package) != UPSTREAM_DIGEST:
         raise ValueError("The llama.cpp reference package failed its pinned hash.")
     with zipfile.ZipFile(package) as reference:
@@ -114,30 +125,30 @@ def upstream_engine_files():
     return items
 
 
-def vendor_files(engine):
+def vendor_files(engine, model, runtime):
     items = {}
     hashes = (NOTICES / "python-runtime.sha256").read_text(encoding="ascii")
     for line in hashes.splitlines():
         expected, name = line.split("  ", 1)
-        file = RUNTIME / "python" / name
+        file = runtime / "python" / name
         if not file.is_file() or digest(file) != expected:
             raise ValueError(f"Python runtime does not match its pinned distribution: {name}")
         items[".runtime/python/" + name] = file
 
-    model = RUNTIME / "llama" / "model.gguf"
-    if digest(model) != MODEL_DIGEST:
-        raise ValueError("Local GGUF differs from the specified Q4_K_M model.")
-    items[".runtime/llama/model.gguf"] = model
+    model_path = runtime / model.file.relative_to(RUNTIME)
+    if not model_path.is_file() or digest(model_path) != model.sha256:
+        raise ValueError(f"Missing or unexpected weights for {model.name}: {model_path}")
+    items[model.file.relative_to(ROOT).as_posix()] = model_path
     if engine == "upstream":
-        items.update(upstream_engine_files())
+        items.update(upstream_engine_files(runtime))
     else:
         for variant, (folder, expected) in NATIVE_ENGINES.items():
-            binary = RUNTIME / "llama" / "portable" / ("llama-server-" + variant + ".exe")
+            binary = runtime / "llama" / "portable" / ("llama-server-" + variant + ".exe")
             if not binary.is_file() or digest(binary) != expected:
                 raise ValueError(f"Missing or unexpected self-contained {variant} engine: {binary}")
             items[f".runtime/llama/{folder}/llama-server.exe"] = binary
 
-    ocr = RUNTIME / "ocr"
+    ocr = runtime / "ocr"
     manifest = json.loads((ocr / "manifest.json").read_text(encoding="utf-8"))
     if set(manifest) != OCR_NAMES:
         raise ValueError("The OCR manifest does not match the pinned browser engine.")
@@ -161,7 +172,8 @@ def vendor_files(engine):
     return items
 
 
-def inputs(engine):
+def inputs(engine, model_id, runtime):
+    model = LAPTOP_MODELS[model_id]
     files = application_modules()
     files.update({name: ROOT / name for name in ("Start.cmd","catalog.json","support_passages.json")})
     for file in sorted((ROOT / "static").rglob("*")):
@@ -170,10 +182,20 @@ def inputs(engine):
         if file.suffix.lower() not in STATIC_EXTENSIONS or file.is_symlink():
             raise ValueError(f"Review the new static asset type before distributing it: {file.name}")
         files[file.relative_to(ROOT).as_posix()] = file
-    files.update(vendor_files(engine))
+    files.update(vendor_files(engine, model, runtime))
+    files[LAPTOP_MODEL_MARKER.relative_to(ROOT).as_posix()] = (model_id + "\n").encode("ascii")
+    revision, model_license = MODEL_LICENSES[model_id]
+    files["licenses/MODEL.txt"] = (
+        f"{model.name} — Qwen Team, Alibaba Cloud\n"
+        f"Apache License 2.0 — {model_license}\n"
+        f"https://huggingface.co/Qwen/{model.name}/blob/{revision}/LICENSE\n"
+        f"GGUF Q4_K_M: {model.url}\nSHA-256: {model.sha256}\n"
+    ).encode("utf-8-sig")
     inactive_license = "LLVM-OpenMP.txt" if engine == "standalone" else "Windows-static-runtime.txt"
     for file in sorted(NOTICES.iterdir()):
         if file.name in {"python-runtime.sha256", "ocr-runtime.sha256", inactive_license}:
+            continue
+        if file.name == "Qwen-3.5-Apache.txt" and file.name != model_license:
             continue
         if not file.is_file() or file.suffix != ".txt":
             raise ValueError("Unexpected notice: " + file.name)
@@ -200,15 +222,18 @@ def add_member(package, name, source):
         shutil.copyfileobj(stream, destination, length=1<<20)
 
 
-def build(output, engine):
+def build(output, engine, model_id=DEFAULT_LAPTOP_MODEL, runtime=RUNTIME):
     if output.exists():
         raise FileExistsError(f"Choose a new path; existing archive preserved: {output}")
     output.parent.mkdir(parents=True, exist_ok=True)
-    files = inputs(engine)
+    files = inputs(engine, model_id, runtime)
     engine_note = ("Для CPU-движка используется встроенная среда Windows UCRT. Процессоры с AVX2\n"
                    "обрабатывают текст быстрее. На старых x64 автоматически включается режим SSE2."
                    if engine == "standalone" else "Официальному CPU-движку требуется Microsoft Visual C++ Redistributable x64.")
-    files["ПРОЧИТАТЬ.txt"] = READ_FIRST.format(engine_note=engine_note).replace("\n","\r\n").encode("utf-8-sig")
+    total_bytes = sum(len(source) if isinstance(source, bytes) else source.stat().st_size for source in files.values())
+    size_gb = f"{total_bytes / 1_000_000_000:.1f}".replace(".", ",")
+    read_first = READ_FIRST.format(engine_note=engine_note, model=LAPTOP_MODELS[model_id].name, size_gb=size_gb)
+    files["ПРОЧИТАТЬ.txt"] = read_first.replace("\n","\r\n").encode("utf-8-sig")
     with tempfile.TemporaryDirectory(prefix=".skynet-build-",dir=output.parent) as temporary:
         candidate = Path(temporary) / "candidate.zip"
         with zipfile.ZipFile(candidate,"w",allowZip64=True) as package:
@@ -226,5 +251,9 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--output",type=Path,required=True)
     parser.add_argument("--engine", choices=("standalone", "upstream"), default="standalone")
+    parser.add_argument("--laptop-model", choices=LAPTOP_MODELS, default=DEFAULT_LAPTOP_MODEL,
+                        help="Bundle this laptop model and use it when Start.cmd is opened.")
+    parser.add_argument("--runtime-dir", type=Path, default=RUNTIME,
+                        help="Prepared .runtime directory containing the verified model, Python, engine and OCR.")
     args = parser.parse_args()
-    build(args.output.resolve(), args.engine)
+    build(args.output.resolve(), args.engine, args.laptop_model, args.runtime_dir.resolve())

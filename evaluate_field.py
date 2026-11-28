@@ -89,9 +89,10 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--mode", choices=("rules","local"), default="rules")
     parser.add_argument("--phase", choices=("nlu","journeys","both"), default="both")
+    parser.add_argument("--fixture", type=Path, default=FIXTURE, help="Labelled dialogues to replay.")
     args = parser.parse_args()
     os.environ["SKYNET_LANGUAGE"] = args.mode
-    corpus = FIXTURE.read_bytes()
+    corpus = args.fixture.read_bytes()
     data = json.loads(corpus)
     out = {"version":data["version"],"sha256":hashlib.sha256(corpus).hexdigest(),"configured_mode":args.mode,
            "configured_model":os.environ.get("SKYNET_LOCAL_MODEL", "local") if args.mode == "local" else None}

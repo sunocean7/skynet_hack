@@ -15,6 +15,7 @@ import json
 import os
 from pathlib import Path
 import re
+import runpy
 import signal
 import socket
 import subprocess
@@ -91,11 +92,30 @@ def get_json(url, timeout=3):
         return json.load(response)
 
 
+def expected_model(root, requested):
+    # A portable directory can have a different default and different weights
+    # from the checkout running this test. Read the tested launcher's settings.
+    sys.path.insert(0, str(root))
+    try:
+        config = runpy.run_path(str(root / "launch.py"))
+    finally:
+        sys.path.pop(0)
+    if "LAPTOP_MODELS" in config:
+        key = config["laptop_model_key"](requested)
+        if key not in config["LAPTOP_MODELS"]:
+            raise ValueError(f"Unknown laptop model {key!r} for {root}.")
+        model = config["LAPTOP_MODELS"][key]
+        return model.alias, model.port, model.sha256, ["--laptop-model", key] if requested else []
+    if requested not in (None, "1.5b"):
+        raise ValueError(f"This older portable launcher only supports the 1.5b model, not {requested!r}.")
+    return "skynet-local", config["ENGINE_PORT"], config["MODEL_HASH"], []
+
+
 def stop_test_launcher(process):
     if process.poll() is not None:
         return
     # A portable copy may start its own llama-server. Terminate only the test
-    # launcher's children. An already-running model on 18769 is outside this tree.
+    # launcher's children. An already-running model is outside this tree.
     if os.name == "nt":
         subprocess.run(["taskkill", "/PID", str(process.pid), "/T", "/F"],
                        stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, timeout=15)
@@ -112,15 +132,21 @@ def stop_test_launcher(process):
 
 
 @contextmanager
-def launch(root, temp_dir):
+def launch(root, temp_dir, laptop_model=None):
+    alias, engine_port, expected_hash, model_args = expected_model(root, laptop_model)
     with socket.socket() as probe:
         probe.bind(("127.0.0.1", 0))
         port = probe.getsockname()[1]
     base = f"http://127.0.0.1:{port}"
     log = temp_dir / "launcher.log"
+    embedded = root / ".runtime" / "python" / "python.exe"
+    # Start.cmd uses runpy so the Windows embeddable runtime sees the project.
+    launcher = ([str(embedded), "-u", "-c",
+                 "import runpy,sys; sys.path.insert(0,'.'); runpy.run_path('launch.py',run_name='__main__')"]
+                if embedded.is_file() else [sys.executable, "-u", "launch.py"])
     with log.open("w", encoding="utf-8") as stream:
-        process = subprocess.Popen([sys.executable, "-u", "launch.py", "--port", str(port), "--db",
-                                    str(temp_dir / "visitors.sqlite3")], cwd=root, start_new_session=os.name != "nt",
+        process = subprocess.Popen([*launcher, "--port", str(port), "--db",
+                                    str(temp_dir / "visitors.sqlite3"), *model_args], cwd=root, start_new_session=os.name != "nt",
                                    stdout=stream, stderr=subprocess.STDOUT)
         try:
             until = time.monotonic() + 105
@@ -136,16 +162,20 @@ def launch(root, temp_dir):
                 raise RuntimeError("The ordinary launch.py entry point did not become ready.")
             with open(log, encoding="utf-8", errors="replace") as current_log:
                 if "language=local" not in current_log.read():
-                    raise RuntimeError("The app started in rules-only mode. Prepare or start the 1.5B engine before running.")
+                    raise RuntimeError(f"The app started in rules-only mode. Prepare or start {alias} before running.")
             if not health.get("ocr_ready"):
                 raise RuntimeError("Browser OCR assets are missing. Run prepare_ocr.py in the tested copy.")
-            model = get_json("http://127.0.0.1:18769/v1/models")["data"]
-            entry = next(m for m in model if m.get("id") == "skynet-local")
+            engine_url = f"http://127.0.0.1:{engine_port}"
+            entries = get_json(engine_url + "/v1/models")["data"]
+            entry = next((m for m in entries if m.get("id") == alias), None)
+            if entry is None:
+                raise RuntimeError(f"Port {engine_port} is not serving the expected model {alias}.")
+            model_path = Path(get_json(engine_url + "/props").get("model_path", ""))
+            if not model_path.is_absolute() or not model_path.is_file() or sha256(model_path) != expected_hash:
+                raise RuntimeError(f"The weights served as {alias} could not be verified against the tested launcher.")
             meta = entry.get("meta", {})
-            if meta.get("n_params") != 1543714304:
-                raise RuntimeError("Port 18769 is not serving the expected 1.5B laptop model.")
-            yield base, {"id": entry["id"], "parameters": meta["n_params"], "quantization": meta.get("ftype"),
-                         "mode": "local", "proof": "launcher output and llama.cpp model metadata"}
+            yield base, {"id": alias, "parameters": meta.get("n_params"), "quantization": meta.get("ftype"),
+                         "sha256": expected_hash, "mode": "local", "proof": "launcher output and SHA-256 of served GGUF"}
         finally:
             stop_test_launcher(process)
 
@@ -364,7 +394,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--temporary-playwright", action="store_true")
     parser.add_argument("--edge", help="Installed Edge or Chromium executable")
-    parser.add_argument("--app-dir", type=Path, default=ROOT, help="Clean repository or prepared portable directory to launch")
+    parser.add_argument("--app-dir", "--app-root", type=Path, default=ROOT, help="Clean repository or prepared portable directory to launch")
+    parser.add_argument("--laptop-model", help="Model key accepted by the tested launcher (default: its ordinary launch)")
     parser.add_argument("--suite", type=Path, default=SUITE)
     parser.add_argument("--layout", choices=("mixed","phone","desktop"), default="mixed",
                         help="Viewport coverage. The baseline and main replay use the same alternating mixed layout.")
@@ -391,7 +422,7 @@ def main():
     with tempfile.TemporaryDirectory(prefix="skynet-visitors-") as scratch:
         temp_dir = Path(scratch)
         edge = find_edge(args.edge)
-        with launch(app_dir,temp_dir) as (url,model), sync_playwright() as p:
+        with launch(app_dir,temp_dir,args.laptop_model) as (url,model), sync_playwright() as p:
             output["model"] = model
             browser = p.chromium.launch(executable_path=str(edge),headless=True)
             output["browser_version"] = browser.version

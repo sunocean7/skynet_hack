@@ -1,0 +1,394 @@
+{
+  "version": "new-customer-dialogues-freeze-1",
+  "purpose": "Заранее зафиксированная разметка конечного состояния и ограничений на изменения. Для evaluate_field.journeys, без оценки остальных полей отдельных реплик. Все адреса из учебного каталога. Успешная отправка заявки здесь отдельно не оценивается.",
+  "dialogs": [
+    {
+      "id": "N01_single_reader",
+      "initial": {
+        "home": "H1",
+        "usage": "downloads"
+      },
+      "turns": [
+        {
+          "text": "Только сейчас поняла, что описала сына. Я выбираю себе. Мне почту проверить, в мессенджере ответить и новости полистать.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "basic"
+          }
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "basic"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N02_project_downloads",
+      "initial": {
+        "home": "H4",
+        "usage": "basic"
+      },
+      "turns": [
+        {
+          "text": "Мне интернет в первую очередь под скачивание: забираю с сервера пачки исходников по 60 гигов за вечер.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "downloads"
+          }
+        },
+        {
+          "text": "Подбор пока оставьте таким, заявку ещё рано подавать.",
+          "intent": "hold",
+          "topic": "general"
+        }
+      ],
+      "end": {
+        "home": "H4",
+        "usage": "downloads"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N03_remote_teacher",
+      "initial": {
+        "home": "H1",
+        "usage": "basic"
+      },
+      "turns": [
+        {
+          "text": "У меня весь день индивидуальные уроки по видеосвязи. Главное, чтобы я могла показывать ученику свой экран и слышать его без перерывов.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "work"
+          }
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "work"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N04_evening_flat",
+      "initial": {
+        "home": "H1",
+        "usage": "work"
+      },
+      "turns": [
+        {
+          "text": "Передумали, берём для всей квартиры. Вечером одновременно у одного идёт матч, у другой сериал, а третий играет по сети.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "family"
+          }
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "family"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N05_other_router",
+      "initial": {
+        "home": "H1",
+        "router": "C54"
+      },
+      "turns": [
+        {
+          "text": "А если бы у меня стоял Archer C64, можно было бы оставить его для гигабита?",
+          "intent": "ask",
+          "topic": "router"
+        },
+        {
+          "text": "Пока ничего нового не покупаю, просто прицениваюсь.",
+          "intent": "hold",
+          "topic": "general"
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "router": "C54"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N06_correct_sticker",
+      "initial": {
+        "home": "H2",
+        "router": "C50"
+      },
+      "turns": [
+        {
+          "text": "Теперь смотрю именно на свой прибор: модель Archer C54. Предыдущее название подсмотрел не там.",
+          "intent": "update",
+          "topic": "router",
+          "changes": {
+            "router": "C54"
+          }
+        },
+        {
+          "text": "А что изменилось бы с Archer C64? Спрашиваю на будущее.",
+          "intent": "ask",
+          "topic": "router"
+        }
+      ],
+      "end": {
+        "home": "H2",
+        "router": "C54"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N07_two_buildings",
+      "initial": {
+        "home": "H2",
+        "router": "C64"
+      },
+      "turns": [
+        {
+          "text": "Если бы квартира была на Учебной, 10, корпус 1, там условия отличались бы?",
+          "intent": "ask",
+          "topic": "coverage"
+        },
+        {
+          "text": "Мой адрес в подборе пока оставьте как был.",
+          "intent": "hold",
+          "topic": "general"
+        }
+      ],
+      "end": {
+        "home": "H2",
+        "router": "C64"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N08_actual_move",
+      "initial": {
+        "home": "H1",
+        "usage": "basic"
+      },
+      "turns": [
+        {
+          "text": "Исправляю адрес подключения. Точно Учебная, дом 10, корпус 2. В первом корпусе я жил раньше.",
+          "intent": "update",
+          "topic": "coverage",
+          "changes": {
+            "home": "H2"
+          }
+        }
+      ],
+      "end": {
+        "home": "H2",
+        "usage": "basic"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N09_confirm_after_hypothesis",
+      "initial": {
+        "home": "H4",
+        "router": "C50"
+      },
+      "turns": [
+        {
+          "text": "Если окажется, что у меня Archer C64, будет поддержка гигабита?",
+          "intent": "ask",
+          "topic": "router"
+        },
+        {
+          "text": "Нашёл коробку от своего роутера. Да, впишите Archer C64.",
+          "intent": "update",
+          "topic": "router",
+          "changes": {
+            "router": "C64"
+          }
+        }
+      ],
+      "end": {
+        "home": "H4",
+        "router": "C64"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N10_reader_after_job",
+      "initial": {
+        "home": "H2",
+        "usage": "work"
+      },
+      "turns": [
+        {
+          "text": "Ноутбук для работы я вернул. Дома теперь из интернета только переписка и посмотреть, что в газетах.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "basic"
+          }
+        }
+      ],
+      "end": {
+        "home": "H2",
+        "usage": "basic"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N11_downloads_at_night",
+      "initial": {
+        "home": "H4",
+        "usage": "family"
+      },
+      "turns": [
+        {
+          "text": "Выбираю для одного компьютера. Мне главное поскорее стягивать целые сборки игр, каждая занимает больше ста гигабайт.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "downloads"
+          }
+        },
+        {
+          "text": "А если однажды понадобится созвон, его этот тариф потянет?",
+          "intent": "ask",
+          "topic": "usage"
+        }
+      ],
+      "end": {
+        "home": "H4",
+        "usage": "downloads"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N12_remote_editor",
+      "initial": {
+        "home": "H1",
+        "usage": "downloads"
+      },
+      "turns": [
+        {
+          "text": "Не ради тяжёлых файлов беру. Работаю из дома: с девяти до пяти в созвонах с редакцией.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "work"
+          }
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "work"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N13_shared_students",
+      "initial": {
+        "home": "H1",
+        "usage": "basic",
+        "router": "C54"
+      },
+      "turns": [
+        {
+          "text": "Интернет будет общий на четверых. Обычно по вечерам все пользуются им в одно время с разных устройств.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "family"
+          }
+        },
+        {
+          "text": "Спасибо, нужно со всеми договориться. Ничего пока не оформляйте.",
+          "intent": "hold",
+          "topic": "general"
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "family",
+        "router": "C54"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N14_quote_only",
+      "initial": {
+        "home": "H1",
+        "offer": "H1000",
+        "router": "C64",
+        "equipment": "keep"
+      },
+      "turns": [
+        {
+          "text": "Сколько вышел бы первый платёж, если бы я заказал новый роутер к выбранному тарифу?",
+          "intent": "ask",
+          "topic": "price"
+        },
+        {
+          "text": "Сначала сравню с тем, что есть. Мне сейчас только расчёт.",
+          "intent": "hold",
+          "topic": "general"
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "offer": "H1000",
+        "router": "C64",
+        "equipment": "keep"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N15_fix_own_model",
+      "initial": {
+        "home": "H4",
+        "router": "C64"
+      },
+      "turns": [
+        {
+          "text": "Я по ошибке назвал роутер с работы. К этой заявке относится мой домашний Archer C50.",
+          "intent": "update",
+          "topic": "router",
+          "changes": {
+            "router": "C50"
+          }
+        }
+      ],
+      "end": {
+        "home": "H4",
+        "router": "C50"
+      },
+      "orders": 0
+    },
+    {
+      "id": "N16_hypothetical_other_usage",
+      "initial": {
+        "home": "H4",
+        "usage": "basic",
+        "router": "C54"
+      },
+      "turns": [
+        {
+          "text": "Если летом будут гостить родственники и все станут смотреть кино одновременно, придётся менять тариф?",
+          "intent": "ask",
+          "topic": "usage"
+        }
+      ],
+      "end": {
+        "home": "H4",
+        "usage": "basic",
+        "router": "C54"
+      },
+      "orders": 0
+    }
+  ]
+}

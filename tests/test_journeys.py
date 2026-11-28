@@ -162,3 +162,55 @@ class CustomerJourneys(unittest.TestCase):
         self.say("Нет, не отправляйте заявку.")
         self.assertEqual(self.get("orders")["orders"], [])
         self.assertIsNone(self.get("session")["order"])
+
+    def test_activity_statement_including_embedded_clause_updates_usage(self):
+        examples = [
+            ("После занятий мы одновременно включаем фильм, радио и мультики на разных экранах.", "FAMILY", "family"),
+            ("Теперь я открываю почту и читаю, как поменялось расписание автобусов.", "BASIC", "basic"),
+        ]
+        with patch.dict(os.environ, SKYNET_LANGUAGE="local"):
+            for text, label, expected in examples:
+                with self.subTest(text=text), patch("language._call_model", return_value=json.dumps({"label": label})):
+                    self.assertEqual(self.say(text)["state"]["usage"], expected)
+
+    def test_combined_activity_and_question_classifies_only_the_stated_need(self):
+        statement = "По вечерам я просматриваю письма."
+        with patch.dict(os.environ, SKYNET_LANGUAGE="local"), \
+                patch("language._call_model", return_value='{"label":"BASIC"}') as classify:
+            result = self.say(statement + " А если купить другой роутер, какой будет платёж?")
+        classify.assert_called_once_with("local", statement)
+        self.assertEqual(result["state"]["usage"], "basic")
+        self.assertEqual(result["state"]["equipment"], "add")
+        self.assertEqual(result["state"]["router"], "C54")
+        self.assertEqual(self.get("orders")["orders"], [])
+
+    def test_model_sees_positive_personal_need_after_an_unrelated_activity(self):
+        statements = (
+            ("Я больше не смотрю фильмы.", "Мне как раз нужен канал для прямых эфиров с группой."),
+            ("Коллега играет по сети,", "я пользуюсь связью для дистанционных консультаций."),
+        )
+        with patch.dict(os.environ, SKYNET_LANGUAGE="local"):
+            for background, own_need in statements:
+                self.update("action", changes={"usage": "basic"})
+                with self.subTest(text=background), patch("language._call_model", return_value='{"label":"WORK"}') as classify:
+                    self.assertEqual(self.say(background + " " + own_need)["state"]["usage"], "work")
+                    classify.assert_called_once_with("local", own_need)
+
+    def test_question_report_and_negation_do_not_apply_a_guessed_activity(self):
+        messages = (
+            "Подскажите, хватит ли скорости для работы из дома",
+            "Объясните, какой интернет понадобится для видеозвонков",
+            "Потянет ли интернет видеозвонки",
+            "Гипотетически я работаю из дома",
+            "У соседа ежедневные созвоны по работе",
+            "Брат сказал, что каждый вечер работает дома",
+            "«Я смотрю кино. Я постоянно на созвонах».",
+            "Я не могу сказать, что не провожу созвоны",
+        )
+        before = self.current["state"]
+        with patch.dict(os.environ, SKYNET_LANGUAGE="local"), \
+                patch("language.local_completion", return_value='{"label":"WORK"}'):
+            for text in messages:
+                with self.subTest(text=text):
+                    self.assertEqual(self.say(text)["state"], before)
+            self.assertEqual(self.get("orders")["orders"], [])

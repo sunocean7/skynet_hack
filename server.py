@@ -41,22 +41,6 @@ def cash(value):
     return f"{value:,}".replace(",", " ") + " ₽"
 
 
-QUESTION = re.compile(r"^(?:(?:а|и|тогда|пожалуйста)\s+)*(?:сколько|каки[емх]|како[йев]|какая|какую|что |чем |как |когда |почему |подскаж|расскаж|сравн|правда ли|вхо\w+ ли|можно ли|если )", re.I)
-
-
-def assertion_part(text):
-    """Return None for a regular statement, or only the asserted prefix of a question."""
-    clauses = re.split(r"(?<=[.!?])\s+|[,;]\s*(?=(?:а |и )?(?:каки|како|сколько|почему|потянет ли|можно ли|что |как ))", text.strip(), flags=re.I)
-    if not any("?" in sentence or QUESTION.match(sentence) for sentence in clauses):
-        return None
-    asserted = []
-    for sentence in clauses:
-        if "?" in sentence or QUESTION.match(sentence):
-            continue
-        asserted.append(sentence)
-    return " ".join(asserted)
-
-
 def resolve_stated_context(parsed, statement):
     """Use only a customer's own facts for equipment and demo coverage."""
     if not statement or parsed["intent"] in ("offtopic", "hold", "submit"):
@@ -439,13 +423,13 @@ class Desk:
                     self.append(chat, "assistant", casework.status_answer(db, sid, text), trace={"mode":"ticket-status"})
                 return self.read(sid)
             cited = knowledge.answer_question(text, current["state"], current["view"])
-            asserted = assertion_part(text)
+            asserted = language.assertion_part(text)
             terminal_report = optics.customer_status(text, bool(current["view"].get("optical_terminal")))
             if cited and cited["topic"] == "optical_link" and asserted is None and not terminal_report:
                 asserted = ""
             # Verified catalogue questions change no fields. A model round trip
             # cannot improve the price or port value and delays the answer.
-            parsed = (language.interpret_facts(text, current["state"]) if cited and asserted == ""
+            parsed = (language.interpret_facts(text, current["state"]) if asserted or (cited and asserted == "")
                       else language.interpret(text, current["state"]))
             if re.search(r"\b(?:хочу уйти|хочу отключиться|хочу расторгнуть|перехожу к другому провайдеру)\b", text, re.I):
                 parsed["handoff"] = "account"
@@ -454,7 +438,11 @@ class Desk:
             if parsed["intent"] not in ("submit", "hold") and (cited or grounding.question_only(text)):
                 cited = grounding.grounded_reply(text, current["state"], current["view"], cited)
             if asserted is not None and parsed["intent"] != "offtopic":
-                facts = language.interpret_facts(asserted, current["state"]) if asserted else {}
+                # Classify only what the visitor actually asserted. A label from
+                # the adjacent question cannot add a different household need.
+                facts = language.interpret(asserted, current["state"]) if asserted else {}
+                if facts:
+                    parsed["engine"] = facts["engine"]
                 changes = dict(facts.get("changes") or {})
                 if (not current["state"].get("home") and parsed.get("changes", {}).get("home") and
                         re.search(r"подключ|покрыти|адрес", text, re.I) and "если" not in text.casefold()):

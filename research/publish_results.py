@@ -94,6 +94,21 @@ def main():
                            row("Там же, неподтверждённые ревизии", f"{fresh['correct_abstention']} из 2 отправлены на уточнение")],
                    "note":"Настройку проверяли повторно на первых пяти. Эталоны отдельного набора были записаны заранее. Иллюстрация, повторённая в двух инструкциях, исключена из цифр по FCC. Мелкая надпись на физическом Cudy осталась нечитаемой. Доля успеха на фотографиях клиентов неизвестна.",
                    "command":"python evaluation/ocr_reserve.py --widget-sha " + reserve["photo_js_sha256_finish"] + " --output label-replay.json"})
+    laptop_file = ROOT / "evaluation" / "laptop_model_results.json"
+    if laptop_file.is_file():
+        laptop = read_json("evaluation/laptop_model_results.json")
+        rows = []
+        for name, result in laptop["after_app_fix"].items():
+            original = result["field"]
+            held = result["holdout"]
+            rows.append(row(name, f"{original['final_state_exact']}/{original['dialogs']} исходных · "
+                                  f"{held['final_state_exact']}/{held['dialogs']} новых"))
+        groups.insert(0, {
+            "title": "Выбор модели для ноутбука", "rows": rows,
+            "description": "В восьми исходных и восьми новых диалогах сверили параметры подбора и число заявок с ожидаемым итогом. Новые реплики составили отдельно от исправлений.",
+            "note": f"Для показа выбрана {laptop['selected_laptop_model']}. Обе модели Qwen3.5 дали правильный итог в 15 из 16 диалогов. На 32 отдельных сообщениях 4B полностью разобрала 28, а 2B — 26. Остальные разделы ниже описывают испытания первоначальной сборки с Qwen2.5-1.5B.",
+            "command": "python evaluate_field.py --mode local --phase journeys --fixture evaluation/laptop_holdout.json",
+        })
     output = {"context":"Автоматические испытания 28 ноября 2026 года на ноутбуке с 8 ГБ памяти. Все клиентские сценарии вымышлены. В эксперименте с нашими ботами участвовало 0 реальных абонентов.", "groups":groups}
     (ROOT / "static" / "quality-results.json").write_text(json.dumps(output,ensure_ascii=False,indent=2)+"\n",encoding="utf-8")
 

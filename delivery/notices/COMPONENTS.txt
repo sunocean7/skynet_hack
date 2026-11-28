@@ -8,12 +8,9 @@ SHA-256 исходного архива 90b4e5b9898b72d744650524bff92377c367f44b
 Лицензии дистрибутива находятся в .runtime/python/LICENSE.txt.
 В python313._pth добавлен корень приложения для локального импорта модулей.
 
-Qwen2.5-1.5B-Instruct, автор Qwen Team, Apache License 2.0
-https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct
-Квантизация Q4_K_M — bartowski, версия 9eadc66189c7641e1ddd226b8267a9119b2ce2d4.
-https://huggingface.co/bartowski/Qwen2.5-1.5B-Instruct-GGUF
-SHA-256 GGUF 1adf0b11065d8ad2e8123ea110d1ec956dab4ab038eab665614adba04b6c3370.
-Полный текст лицензии находится в Qwen-and-Apache-fonts.txt.
+Локальная языковая модель
+В MODEL.txt указаны название поставляемой модели, ссылка на исходную лицензию,
+имя файла с её полным текстом, источник квантизации GGUF и контрольная сумма.
 
 llama.cpp, ggml и компоненты сервера, b12816
 https://github.com/ggml-org/llama.cpp/tree/b12816

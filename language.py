@@ -48,6 +48,54 @@ def _matches(pattern, text):
     return bool(re.search(pattern, text))
 
 
+QUESTION_START = re.compile(
+    r"^(?:(?:а|и|тогда|пожалуйста|вы|мне)\s+)*(?:"
+    r"(?:что|как(?!\s+раз\b)|чем|когда|где|сколько|почему|зачем|куда|како\w*|каки\w*|какая|какую|если)\b|"
+    r"(?:подскаж|расскаж|объясн|поясн|скажите|сравн)\w*|(?:не\s+)?(?:подскажете|могли бы)\b|"
+    r"(?:хочу|хотел(?:а)? бы|помогите)\s+(?:узнать|понять|уточнить)|интересует\b|"
+    r"(?:\w+\s+){1,3}ли\b)", re.I)
+QUESTION_AFTER_COMMA = re.compile(
+    r",\s*(?=(?:а |и )?(?:сколько|каки|како|почему|что |как |чем |когда |"
+    r"(?:хватит|потянет|можно|будет|подойдет) ли))", re.I)
+
+
+def assertion_part(text):
+    """Isolate the visitor's statements when a message also asks a direct question."""
+    asserted = []
+    has_question = False
+    for sentence in re.split(r"(?<=[.!?;])\s+", text.strip()):
+        # An embedded «как/что ...» after a comma is common in declarative
+        # Russian. A question mark or a coordinating «а» signals a new request.
+        if "?" in sentence:
+            clauses = QUESTION_AFTER_COMMA.split(sentence)
+        else:
+            clauses = re.split(r",\s*(?=а\s+)", sentence, flags=re.I)
+        for clause in clauses:
+            if "?" in clause or QUESTION_START.match(clause):
+                has_question = True
+            else:
+                asserted.append(clause)
+    return " ".join(asserted) if has_question else None
+
+
+HYPOTHETICAL = re.compile(r"\b(?:гипотетически|теоретически|допустим|предположим|если|бы)\b", re.I)
+REPORTED_ACTIVITY = re.compile(
+    r"\b(?:цитирую|пишет|написал[аи]?|говорит|сказал[аи]?|рассказал[аи]?|рассказыва\w*|спрашива\w*|посоветова\w*)\b|"
+    r"^(?:у |для )?(?:моего |моей |мой |моя )?"
+    r"(?:сосед\w*|знаком\w*|коллег\w*|подруг\w*|друг(?:а|у)?|приятель\w*|брат\w*|сестр\w*)\b", re.I)
+
+
+def usage_statements(text):
+    """Keep statements about the visitor. Never take model evidence from a quote or condition."""
+    unquoted = re.sub(r'«[^»]*(?:»|$)|“[^”]*(?:”|$)|"[^"]*(?:"|$)', " ", text)
+    for sentence in re.split(r"(?<=[.!?;])\s+", unquoted.strip()):
+        if HYPOTHETICAL.search(sentence):
+            continue
+        for clause in re.split(r",\s*(?=(?:(?:а|но)\s+)?(?:я|мы|мне|нам|у меня|у нас)\b)", sentence, flags=re.I):
+            if re.search(r"\w", clause) and not REPORTED_ACTIVITY.search(clause.strip()):
+                yield clause.strip()
+
+
 INFO_REQUEST = (r"\b(?:сколько|почем|какой|какие|какая|какова|каковы|какую|что даст|входят ли|"
                 r"входит ли|навсегда|после акции|правда ли|можно ли|сравн\w*|отлич\w*|разниц\w*|"
                 r"цен[ауые]|стоимость|порт\w*)\b")
@@ -328,8 +376,13 @@ def _rules(text, state):
     facts = re.sub(r"\bесли\b[^.!?;]*", " ", t)
     home, home_question = _home(facts, state)
     router, router_question = _router(facts)
-    household = household_facts(facts)
-    usage = _usage(facts)
+    asserted = assertion_part(t)
+    usage_facts = t if asserted is None else asserted
+    usage_clauses = list(usage_statements(usage_facts))
+    household = household_facts(". ".join(usage_clauses))
+    # A denial can retract a household fact. It cannot positively identify
+    # what the visitor does instead ("Я не работаю дома" is not WORK).
+    usage = _usage(". ".join(clause for clause in usage_clauses if not _matches(r"\bне\b", clause)))
     if usage == "downloads" and household.get("downloads") is False:
         usage = None
     if household.get("simultaneous_calls", 0) > 1 and household.get("downloads") is True:
@@ -470,8 +523,11 @@ def interpret(text: str, state: dict) -> dict:
     mode = os.environ.get("SKYNET_LANGUAGE", "rules").lower().strip()
     if mode not in ("local", "ollama") or not text.strip():
         return result
+    description = ""
+    if result["topic"] in ("general", "usage") and result["intent"] in ("help", "ask", "update") and assertion_part(text) is None:
+        description = " ".join(part for part in usage_statements(text) if not re.search(r"\bне\b", part, re.I))
     try:
-        content = _call_model(mode, text)
+        content = _call_model(mode, description or text)
     except (OSError, http.client.HTTPException, ValueError, KeyError, IndexError, TypeError, RecursionError):
         return {**result, "engine": f"rules:{mode}-unavailable"}
     try:
@@ -490,10 +546,10 @@ def interpret(text: str, state: dict) -> dict:
         result["topic"] = TOPIC_LABELS.get(label, "usage" if label in USAGE_LABELS else "general")
     # The model can resolve the customer's usage in its own words. Only explicit
     # local evidence can change the quoted plan, address or purchased equipment.
-    factual = not _matches(r"(?:[?]|\b(?:если|теоретически|гипотетически)\b)", _normalize(text))
-    if (label in USAGE_LABELS and factual and "usage" not in result["changes"]
-            and result["intent"] in ("help", "update") and result["topic"] == "usage"):
+    if (label in USAGE_LABELS and description and "usage" not in result["changes"] and result["topic"] == "usage"
+            and result["intent"] in ("help", "ask", "update")):
         result["changes"]["usage"] = USAGE_LABELS[label]
+        result["intent"] = "update"
     if result["intent"] == "help":
         if result["changes"]:
             result["intent"] = "update"

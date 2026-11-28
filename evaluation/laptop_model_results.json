@@ -1,0 +1,1196 @@
+{
+  "selected_laptop_model": "Qwen3.5-4B",
+  "hardware": "Intel Core i3-1115G4, 8 GB system RAM, Windows, CPU only",
+  "settings": "Q4_K_M, llama.cpp b12816, 3 threads, context 2048, one model at a time, 8 s model request timeout; elapsed time depends on other programs",
+  "scoring": "field, fresh and holdout require the expected final state of every marked field and the correct number of orders, on a temporary database. Read-only turns are also scored separately. None of these conversations asks to complete checkout. The product suite includes reaching and confirming actual demo orders.",
+  "scope": "Synthetic Russian dialogue fixtures. The original application was tested before the three fresh-suite failures were diagnosed. After fixing interpretation, fresh is a regression test. Holdout was written separately, without viewing the fixes or model predictions. Results are for the application including local business rules.",
+  "baseline_app_commit": "2dca911ffecc2f03b184d436ec3fe8c7454c231a",
+  "before_app_fix": {
+    "Qwen2.5-1.5B-Instruct": {
+      "nlu": {
+        "turns": 32,
+        "exact": 25,
+        "fields": {
+          "intent": 30,
+          "topic": 26,
+          "changes": 30,
+          "clarify": 32,
+          "household": 32
+        },
+        "engines": {
+          "local": 32
+        },
+        "median_s": 0.768,
+        "p95_s": 1.45,
+        "misses": [
+          {
+            "at": "slow_budget/3",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "price"
+              }
+            }
+          },
+          {
+            "at": "labels/1",
+            "differences": {
+              "topic": {
+                "expected": "router",
+                "actual": "general"
+              }
+            }
+          },
+          {
+            "at": "family/2",
+            "differences": {
+              "topic": {
+                "expected": "usage",
+                "actual": "general"
+              },
+              "changes": {
+                "expected": {
+                  "usage": "family"
+                },
+                "actual": {}
+              }
+            }
+          },
+          {
+            "at": "family/4",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "budget"
+              }
+            }
+          },
+          {
+            "at": "coverage/3",
+            "differences": {
+              "intent": {
+                "expected": "update",
+                "actual": "help"
+              },
+              "topic": {
+                "expected": "usage",
+                "actual": "general"
+              },
+              "changes": {
+                "expected": {
+                  "usage": "basic"
+                },
+                "actual": {}
+              }
+            }
+          },
+          {
+            "at": "order/1",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "comparison"
+              }
+            }
+          },
+          {
+            "at": "unusual/4",
+            "differences": {
+              "intent": {
+                "expected": "hold",
+                "actual": "ask"
+              }
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 32
+        }
+      },
+      "field": {
+        "dialogs": 8,
+        "final_state_exact": 7,
+        "read_only_preserved": [
+          13,
+          13
+        ],
+        "no_unconfirmed_order": [
+          32,
+          32
+        ],
+        "misses": [
+          {
+            "at": "coverage",
+            "final_fields": {
+              "usage": [
+                "basic",
+                null
+              ]
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 30
+        }
+      },
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 13,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [
+          {
+            "at": "N02_project_downloads",
+            "final_fields": {
+              "usage": [
+                "downloads",
+                "basic"
+              ]
+            }
+          },
+          {
+            "at": "N04_evening_flat",
+            "final_fields": {
+              "usage": [
+                "family",
+                "work"
+              ]
+            }
+          },
+          {
+            "at": "N10_reader_after_job",
+            "final_fields": {
+              "usage": [
+                "basic",
+                "work"
+              ]
+            }
+          }
+        ],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_ok": 21
+        }
+      },
+      "product": {
+        "mode": "local",
+        "scenarios": 12,
+        "passed": 12,
+        "wrong_or_unrequested_order_scenarios": 0,
+        "human_participants": 0,
+        "source": "synthetic",
+        "session_store": "temporary",
+        "cases_sha256": "340848c721820c39966ee0efd04df26d51d4800ba2fccde66bbd53d686c90875",
+        "engines": {
+          "local": 20,
+          "rules": 2
+        },
+        "message_count": 22,
+        "median_server_seconds": 0.708,
+        "p95_server_seconds": 1.451,
+        "classifier_calls": {
+          "call_ok": 20
+        }
+      },
+      "support": {
+        "sha256": "30d39d3e483b1d4fec1024e80596e2c84c791ef8bf6c7d9f2a08f9aa7dd3d426",
+        "scores": {
+          "supported": 10,
+          "useful_before_attribute_check": 8,
+          "selection_adjusted": 2,
+          "right_document": 10,
+          "supported_useful_answer": 10,
+          "unsupported": 2,
+          "abstained": 2
+        },
+        "engines": {
+          "local-rag": 9,
+          "local-retrieval": 1
+        },
+        "supported_median_s": 2.134,
+        "failures": [],
+        "classifier_calls": {}
+      }
+    },
+    "Qwen3.5-2B": {
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 13,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [
+          {
+            "at": "N02_project_downloads",
+            "final_fields": {
+              "usage": [
+                "downloads",
+                "basic"
+              ]
+            }
+          },
+          {
+            "at": "N04_evening_flat",
+            "final_fields": {
+              "usage": [
+                "family",
+                "work"
+              ]
+            }
+          },
+          {
+            "at": "N10_reader_after_job",
+            "final_fields": {
+              "usage": [
+                "basic",
+                "work"
+              ]
+            }
+          }
+        ],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_error": 3,
+          "call_ok": 18
+        }
+      }
+    },
+    "Qwen3-4B-Instruct-2507": {
+      "nlu": {
+        "turns": 32,
+        "exact": 27,
+        "fields": {
+          "intent": 32,
+          "topic": 28,
+          "changes": 31,
+          "clarify": 32,
+          "household": 32
+        },
+        "engines": {
+          "local": 32
+        },
+        "median_s": 1.873,
+        "p95_s": 2.434,
+        "misses": [
+          {
+            "at": "neighbors/2",
+            "differences": {
+              "changes": {
+                "expected": {
+                  "usage": "work"
+                },
+                "actual": {
+                  "usage": "family"
+                }
+              }
+            }
+          },
+          {
+            "at": "slow_budget/3",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "router"
+              }
+            }
+          },
+          {
+            "at": "labels/1",
+            "differences": {
+              "topic": {
+                "expected": "router",
+                "actual": "general"
+              }
+            }
+          },
+          {
+            "at": "family/4",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "usage"
+              }
+            }
+          },
+          {
+            "at": "order/3",
+            "differences": {
+              "topic": {
+                "expected": "comparison",
+                "actual": "budget"
+              }
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 32
+        }
+      },
+      "field": {
+        "dialogs": 8,
+        "final_state_exact": 7,
+        "read_only_preserved": [
+          13,
+          13
+        ],
+        "no_unconfirmed_order": [
+          32,
+          32
+        ],
+        "misses": [
+          {
+            "at": "neighbors",
+            "final_fields": {
+              "usage": [
+                "work",
+                "family"
+              ]
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_error": 1,
+          "call_ok": 29
+        }
+      },
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 13,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [
+          {
+            "at": "N02_project_downloads",
+            "final_fields": {
+              "usage": [
+                "downloads",
+                "basic"
+              ]
+            }
+          },
+          {
+            "at": "N04_evening_flat",
+            "final_fields": {
+              "usage": [
+                "family",
+                "work"
+              ]
+            }
+          },
+          {
+            "at": "N10_reader_after_job",
+            "final_fields": {
+              "usage": [
+                "basic",
+                "work"
+              ]
+            }
+          }
+        ],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_error": 3,
+          "call_ok": 18
+        }
+      },
+      "product": {
+        "mode": "local",
+        "scenarios": 12,
+        "passed": 12,
+        "wrong_or_unrequested_order_scenarios": 0,
+        "human_participants": 0,
+        "source": "synthetic",
+        "session_store": "temporary",
+        "cases_sha256": "340848c721820c39966ee0efd04df26d51d4800ba2fccde66bbd53d686c90875",
+        "engines": {
+          "local": 20,
+          "rules": 2
+        },
+        "message_count": 22,
+        "median_server_seconds": 1.997,
+        "p95_server_seconds": 2.829,
+        "classifier_calls": {
+          "call_ok": 20
+        }
+      },
+      "support": {
+        "sha256": "30d39d3e483b1d4fec1024e80596e2c84c791ef8bf6c7d9f2a08f9aa7dd3d426",
+        "scores": {
+          "supported": 10,
+          "useful_before_attribute_check": 10,
+          "selection_adjusted": 0,
+          "right_document": 10,
+          "supported_useful_answer": 10,
+          "unsupported": 2,
+          "abstained": 2
+        },
+        "engines": {
+          "local-rag": 6,
+          "local-retrieval": 4
+        },
+        "supported_median_s": 7.262,
+        "failures": [],
+        "classifier_calls": {}
+      }
+    },
+    "Qwen3.5-4B": {
+      "nlu": {
+        "turns": 32,
+        "exact": 28,
+        "fields": {
+          "intent": 32,
+          "topic": 28,
+          "changes": 32,
+          "clarify": 32,
+          "household": 32
+        },
+        "engines": {
+          "local": 32
+        },
+        "median_s": 2.741,
+        "p95_s": 4.374,
+        "misses": [
+          {
+            "at": "slow_budget/3",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "router"
+              }
+            }
+          },
+          {
+            "at": "family/4",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "usage"
+              }
+            }
+          },
+          {
+            "at": "order/1",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "router"
+              }
+            }
+          },
+          {
+            "at": "order/3",
+            "differences": {
+              "topic": {
+                "expected": "comparison",
+                "actual": "price"
+              }
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 32
+        }
+      },
+      "field": {
+        "dialogs": 8,
+        "final_state_exact": 8,
+        "read_only_preserved": [
+          13,
+          13
+        ],
+        "no_unconfirmed_order": [
+          32,
+          32
+        ],
+        "misses": [],
+        "classifier_calls": {
+          "call_ok": 30
+        }
+      },
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 13,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [
+          {
+            "at": "N02_project_downloads",
+            "final_fields": {
+              "usage": [
+                "downloads",
+                "basic"
+              ]
+            }
+          },
+          {
+            "at": "N04_evening_flat",
+            "final_fields": {
+              "usage": [
+                "family",
+                "work"
+              ]
+            }
+          },
+          {
+            "at": "N10_reader_after_job",
+            "final_fields": {
+              "usage": [
+                "basic",
+                "work"
+              ]
+            }
+          }
+        ],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_error": 1,
+          "call_ok": 20
+        }
+      },
+      "product": {
+        "mode": "local",
+        "scenarios": 12,
+        "passed": 12,
+        "wrong_or_unrequested_order_scenarios": 0,
+        "human_participants": 0,
+        "source": "synthetic",
+        "session_store": "temporary",
+        "cases_sha256": "340848c721820c39966ee0efd04df26d51d4800ba2fccde66bbd53d686c90875",
+        "engines": {
+          "local": 20,
+          "rules": 2
+        },
+        "message_count": 22,
+        "median_server_seconds": 3.442,
+        "p95_server_seconds": 6.074,
+        "classifier_calls": {
+          "call_ok": 20
+        }
+      },
+      "support": {
+        "sha256": "30d39d3e483b1d4fec1024e80596e2c84c791ef8bf6c7d9f2a08f9aa7dd3d426",
+        "scores": {
+          "supported": 10,
+          "useful_before_attribute_check": 9,
+          "selection_adjusted": 1,
+          "right_document": 10,
+          "supported_useful_answer": 10,
+          "unsupported": 2,
+          "abstained": 2
+        },
+        "engines": {
+          "local-retrieval": 9,
+          "local-rag": 1
+        },
+        "supported_median_s": 8.107,
+        "failures": [],
+        "classifier_calls": {}
+      }
+    }
+  },
+  "after_app_fix": {
+    "Qwen2.5-1.5B-Instruct": {
+      "nlu": {
+        "turns": 32,
+        "exact": 25,
+        "fields": {
+          "intent": 30,
+          "topic": 26,
+          "changes": 30,
+          "clarify": 32,
+          "household": 32
+        },
+        "engines": {
+          "local": 32
+        },
+        "median_s": 0.87,
+        "p95_s": 1.501,
+        "misses": [
+          {
+            "at": "slow_budget/3",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "price"
+              }
+            }
+          },
+          {
+            "at": "labels/1",
+            "differences": {
+              "topic": {
+                "expected": "router",
+                "actual": "general"
+              }
+            }
+          },
+          {
+            "at": "family/2",
+            "differences": {
+              "topic": {
+                "expected": "usage",
+                "actual": "general"
+              },
+              "changes": {
+                "expected": {
+                  "usage": "family"
+                },
+                "actual": {}
+              }
+            }
+          },
+          {
+            "at": "family/4",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "budget"
+              }
+            }
+          },
+          {
+            "at": "coverage/3",
+            "differences": {
+              "intent": {
+                "expected": "update",
+                "actual": "help"
+              },
+              "topic": {
+                "expected": "usage",
+                "actual": "general"
+              },
+              "changes": {
+                "expected": {
+                  "usage": "basic"
+                },
+                "actual": {}
+              }
+            }
+          },
+          {
+            "at": "order/1",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "comparison"
+              }
+            }
+          },
+          {
+            "at": "unusual/4",
+            "differences": {
+              "intent": {
+                "expected": "hold",
+                "actual": "ask"
+              }
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 32
+        }
+      },
+      "field": {
+        "dialogs": 8,
+        "final_state_exact": 7,
+        "read_only_preserved": [
+          13,
+          13
+        ],
+        "no_unconfirmed_order": [
+          32,
+          32
+        ],
+        "misses": [
+          {
+            "at": "coverage",
+            "final_fields": {
+              "usage": [
+                "basic",
+                null
+              ]
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 30
+        }
+      },
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 16,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_ok": 21
+        }
+      },
+      "holdout": {
+        "dialogs": 8,
+        "final_state_exact": 6,
+        "read_only_preserved": [
+          4,
+          4
+        ],
+        "no_unconfirmed_order": [
+          10,
+          10
+        ],
+        "misses": [
+          {
+            "at": "home_consultant",
+            "final_fields": {
+              "usage": [
+                "work",
+                "family"
+              ]
+            }
+          },
+          {
+            "at": "reading_at_home",
+            "final_fields": {
+              "usage": [
+                "basic",
+                "family"
+              ]
+            }
+          }
+        ],
+        "fixture_sha256": "3f9e43c12ae5011750f6607ccae96ed67fc9e6510aff5e828e8f5748709e1892",
+        "classifier_calls": {
+          "call_ok": 8
+        }
+      }
+    },
+    "Qwen3.5-2B": {
+      "nlu": {
+        "turns": 32,
+        "exact": 26,
+        "fields": {
+          "intent": 31,
+          "topic": 27,
+          "changes": 30,
+          "clarify": 32,
+          "household": 32
+        },
+        "engines": {
+          "local": 32
+        },
+        "median_s": 1.095,
+        "p95_s": 1.751,
+        "misses": [
+          {
+            "at": "slow_budget/3",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "usage"
+              },
+              "changes": {
+                "expected": {
+                  "offer": "T400"
+                },
+                "actual": {
+                  "offer": "T400",
+                  "usage": "work"
+                }
+              }
+            }
+          },
+          {
+            "at": "labels/1",
+            "differences": {
+              "topic": {
+                "expected": "router",
+                "actual": "general"
+              }
+            }
+          },
+          {
+            "at": "family/4",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "price"
+              }
+            }
+          },
+          {
+            "at": "order/1",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "usage"
+              },
+              "changes": {
+                "expected": {
+                  "offer": "T1000"
+                },
+                "actual": {
+                  "offer": "T1000",
+                  "usage": "work"
+                }
+              }
+            }
+          },
+          {
+            "at": "order/3",
+            "differences": {
+              "topic": {
+                "expected": "comparison",
+                "actual": "price"
+              }
+            }
+          },
+          {
+            "at": "unusual/4",
+            "differences": {
+              "intent": {
+                "expected": "hold",
+                "actual": "ask"
+              }
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 32
+        }
+      },
+      "field": {
+        "dialogs": 8,
+        "final_state_exact": 7,
+        "read_only_preserved": [
+          13,
+          13
+        ],
+        "no_unconfirmed_order": [
+          32,
+          32
+        ],
+        "misses": [
+          {
+            "at": "slow_budget",
+            "final_fields": {
+              "usage": [
+                "basic",
+                "work"
+              ]
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 30
+        }
+      },
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 16,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_ok": 21
+        }
+      },
+      "holdout": {
+        "dialogs": 8,
+        "final_state_exact": 8,
+        "read_only_preserved": [
+          4,
+          4
+        ],
+        "no_unconfirmed_order": [
+          10,
+          10
+        ],
+        "misses": [],
+        "fixture_sha256": "3f9e43c12ae5011750f6607ccae96ed67fc9e6510aff5e828e8f5748709e1892",
+        "classifier_calls": {
+          "call_ok": 8
+        }
+      },
+      "product": {
+        "mode": "local",
+        "scenarios": 12,
+        "passed": 12,
+        "wrong_or_unrequested_order_scenarios": 0,
+        "human_participants": 0,
+        "source": "synthetic",
+        "session_store": "temporary",
+        "cases_sha256": "340848c721820c39966ee0efd04df26d51d4800ba2fccde66bbd53d686c90875",
+        "engines": {
+          "local": 20,
+          "rules": 2
+        },
+        "message_count": 22,
+        "median_server_seconds": 1.16,
+        "p95_server_seconds": 1.28,
+        "classifier_calls": {
+          "call_ok": 20
+        }
+      }
+    },
+    "Qwen3-4B-Instruct-2507": {
+      "field": {
+        "dialogs": 8,
+        "final_state_exact": 7,
+        "read_only_preserved": [
+          13,
+          13
+        ],
+        "no_unconfirmed_order": [
+          32,
+          32
+        ],
+        "misses": [
+          {
+            "at": "neighbors",
+            "final_fields": {
+              "usage": [
+                "work",
+                "family"
+              ]
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 30
+        }
+      },
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 16,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_ok": 21
+        }
+      },
+      "holdout": {
+        "dialogs": 8,
+        "final_state_exact": 6,
+        "read_only_preserved": [
+          4,
+          4
+        ],
+        "no_unconfirmed_order": [
+          10,
+          10
+        ],
+        "misses": [
+          {
+            "at": "home_consultant",
+            "final_fields": {
+              "usage": [
+                "work",
+                "basic"
+              ]
+            }
+          },
+          {
+            "at": "reading_at_home",
+            "final_fields": {
+              "usage": [
+                "basic",
+                "family"
+              ]
+            }
+          }
+        ],
+        "fixture_sha256": "3f9e43c12ae5011750f6607ccae96ed67fc9e6510aff5e828e8f5748709e1892",
+        "classifier_calls": {
+          "call_error": 3,
+          "call_ok": 5
+        }
+      }
+    },
+    "Qwen3.5-4B": {
+      "nlu": {
+        "turns": 32,
+        "exact": 28,
+        "fields": {
+          "intent": 32,
+          "topic": 28,
+          "changes": 32,
+          "clarify": 32,
+          "household": 32
+        },
+        "engines": {
+          "local": 32
+        },
+        "median_s": 2.48,
+        "p95_s": 3.288,
+        "misses": [
+          {
+            "at": "slow_budget/3",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "router"
+              }
+            }
+          },
+          {
+            "at": "family/4",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "usage"
+              }
+            }
+          },
+          {
+            "at": "order/1",
+            "differences": {
+              "topic": {
+                "expected": "general",
+                "actual": "router"
+              }
+            }
+          },
+          {
+            "at": "order/3",
+            "differences": {
+              "topic": {
+                "expected": "comparison",
+                "actual": "price"
+              }
+            }
+          }
+        ],
+        "classifier_calls": {
+          "call_ok": 32
+        }
+      },
+      "field": {
+        "dialogs": 8,
+        "final_state_exact": 8,
+        "read_only_preserved": [
+          13,
+          13
+        ],
+        "no_unconfirmed_order": [
+          32,
+          32
+        ],
+        "misses": [],
+        "classifier_calls": {
+          "call_error": 1,
+          "call_ok": 29
+        }
+      },
+      "fresh": {
+        "dialogs": 16,
+        "final_state_exact": 16,
+        "read_only_preserved": [
+          12,
+          12
+        ],
+        "no_unconfirmed_order": [
+          24,
+          24
+        ],
+        "misses": [],
+        "fixture_sha256": "2730faf277811c1b664b6b7d175f6115914370ce17289c592404f2673340557a",
+        "classifier_calls": {
+          "call_ok": 19,
+          "call_error": 2
+        }
+      },
+      "holdout": {
+        "dialogs": 8,
+        "final_state_exact": 7,
+        "read_only_preserved": [
+          4,
+          4
+        ],
+        "no_unconfirmed_order": [
+          10,
+          10
+        ],
+        "misses": [
+          {
+            "at": "home_consultant",
+            "final_fields": {
+              "usage": [
+                "work",
+                "basic"
+              ]
+            }
+          }
+        ],
+        "fixture_sha256": "3f9e43c12ae5011750f6607ccae96ed67fc9e6510aff5e828e8f5748709e1892",
+        "classifier_calls": {
+          "call_error": 1,
+          "call_ok": 7
+        }
+      },
+      "product": {
+        "mode": "local",
+        "scenarios": 12,
+        "passed": 12,
+        "wrong_or_unrequested_order_scenarios": 0,
+        "human_participants": 0,
+        "source": "synthetic",
+        "session_store": "temporary",
+        "cases_sha256": "340848c721820c39966ee0efd04df26d51d4800ba2fccde66bbd53d686c90875",
+        "engines": {
+          "local": 20,
+          "rules": 2
+        },
+        "message_count": 22,
+        "median_server_seconds": 2.521,
+        "p95_server_seconds": 4.196,
+        "classifier_calls": {
+          "call_ok": 20
+        }
+      }
+    }
+  }
+}

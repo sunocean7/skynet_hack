@@ -1,0 +1,208 @@
+{
+  "version": "independent-final-holdout-2026-11-28",
+  "scope": "Новые синтетические реплики для независимой проверки. Состояние подбора и количество заявок зафиксированы до прогона.",
+  "dialogs": [
+    {
+      "id": "home_consultant",
+      "initial": {
+        "home": "H2",
+        "usage": "basic",
+        "router": "C64"
+      },
+      "turns": [
+        {
+          "text": "С понедельника консультирую клиентов из квартиры по видеосвязи почти весь день. Раньше мне интернет был только для почты.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "work"
+          }
+        }
+      ],
+      "end": {
+        "home": "H2",
+        "usage": "work",
+        "router": "C64"
+      },
+      "orders": 0
+    },
+    {
+      "id": "shared_evening",
+      "initial": {
+        "home": "H5",
+        "usage": "work"
+      },
+      "turns": [
+        {
+          "text": "Подберите нам с запасом на всю семью. Вечером на телевизоре идёт сериал, дети играют, а с другого компьютера в это же время могут звонить по видео.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "family"
+          }
+        }
+      ],
+      "end": {
+        "home": "H5",
+        "usage": "family"
+      },
+      "orders": 0
+    },
+    {
+      "id": "reading_at_home",
+      "initial": {
+        "home": "H4",
+        "usage": "family",
+        "router": "C54"
+      },
+      "turns": [
+        {
+          "text": "За играми я хожу в клуб. Дома интернет нужен почитать районные новости да квитанции за свет оплачивать.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "basic"
+          }
+        }
+      ],
+      "end": {
+        "home": "H4",
+        "usage": "basic",
+        "router": "C54"
+      },
+      "orders": 0
+    },
+    {
+      "id": "video_collection",
+      "initial": {
+        "home": "H1",
+        "usage": "work"
+      },
+      "turns": [
+        {
+          "text": "Ноутбук у меня рабочий, но из дома я на нём не работаю. Подберите скорость под моё хобби: каждую неделю скачиваю по 70–80 ГБ видеозаписей для архива.",
+          "intent": "update",
+          "topic": "usage",
+          "changes": {
+            "usage": "downloads"
+          }
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "downloads"
+      },
+      "orders": 0
+    },
+    {
+      "id": "old_packaging",
+      "initial": {
+        "home": "H4",
+        "router": "C50",
+        "usage": "work"
+      },
+      "turns": [
+        {
+          "text": "Это я вам надпись со старой коробки прочитал. Перевернул тот роутер, что сейчас включён: на нём TP-Link Archer C64.",
+          "intent": "update",
+          "topic": "router",
+          "changes": {
+            "router": "C64"
+          }
+        }
+      ],
+      "end": {
+        "home": "H4",
+        "router": "C64",
+        "usage": "work"
+      },
+      "orders": 0
+    },
+    {
+      "id": "own_kit",
+      "initial": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64",
+        "offer": "H1000",
+        "equipment": "add"
+      },
+      "turns": [
+        {
+          "text": "Новый аппарат покупать передумал. Для подключения оставьте тот роутер, который у меня уже стоит.",
+          "intent": "update",
+          "topic": "router",
+          "changes": {
+            "equipment": "keep"
+          }
+        },
+        {
+          "text": "А если всё-таки брать новый, насколько изменится первый платёж?",
+          "intent": "ask",
+          "topic": "comparison"
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64",
+        "offer": "H1000",
+        "equipment": "keep"
+      },
+      "orders": 0
+    },
+    {
+      "id": "office_device",
+      "initial": {
+        "home": "H1",
+        "usage": "work",
+        "router": "C54",
+        "equipment": "keep"
+      },
+      "turns": [
+        {
+          "text": "В офисе собираются купить Archer C64. Он вообще работает на гигабите?",
+          "intent": "ask",
+          "topic": "router"
+        }
+      ],
+      "end": {
+        "home": "H1",
+        "usage": "work",
+        "router": "C54",
+        "equipment": "keep"
+      },
+      "orders": 0
+    },
+    {
+      "id": "decision_after_trip",
+      "initial": {
+        "home": "H5",
+        "usage": "basic",
+        "router": "C50",
+        "offer": "T1000",
+        "equipment": "add"
+      },
+      "turns": [
+        {
+          "text": "Сколько будет стоить первый платёж с этим роутером?",
+          "intent": "ask",
+          "topic": "price"
+        },
+        {
+          "text": "До первого числа тогда отложим. Пока ничего не отправляйте, после командировки я сама напишу.",
+          "intent": "hold",
+          "topic": "general"
+        }
+      ],
+      "end": {
+        "home": "H5",
+        "usage": "basic",
+        "router": "C50",
+        "offer": "T1000",
+        "equipment": "add"
+      },
+      "orders": 0
+    }
+  ]
+}
