@@ -22,7 +22,10 @@
 ## 🎯 Демо для жюри
 
 * 🌐 **Публичный URL:** https://skynet-assistant.skynet-assistant-workspace.workers.dev/
-* 📱 **QR-код для показа:** ????????сгенерируйте QR-код на точную ссылку и проверьте `https://skynet-assistant.skynet-assistant-workspace.workers.dev/` ??????.
+* 📱 **QR-код для показа:** 
+
+* <a href="https://skynet-assistant.skynet-assistant-workspace.workers.dev/" target="_blank">
+    <img src="assets/qr-code.png" width="220" height="220" alt="QR-код для запуска решения SkyNet"></a>
 
 ### 🧪 Основные сценарии проверки
 ???????? Написать надо 100% проверенные сценарии работы (с полож. ответом модели и с отриц. при вводе бредовой улицы), особенно с видеодемонстрации ??????????
