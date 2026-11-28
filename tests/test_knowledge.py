@@ -124,6 +124,27 @@ class KnowledgeTests(unittest.TestCase):
         self.assertIn("уточните", answer_question("Сколько скачается 20 ГБ?", blank, view(blank))["text"])
         self.assertIsNone(self.ask("Скачал игру 25 ГБ"))
 
+    def test_external_address_is_checked_against_the_current_offer_card(self):
+        old = dict(self.calculation["quote"])
+        result = self.ask("А у Т-500 есть статический IP?")
+        self.assertIn("указан внешний IP", result["text"])
+        self.assertIn("после переподключения", result["text"])
+        self.assertIn("t-400-t-500", result["sources"][0]["url"])
+        absent = self.ask("Есть ли внешний IP на тарифе Хочу СкайНэт 100?")
+        self.assertIn("не указан", absent["text"])
+        self.assertEqual(old, self.calculation["quote"])
+
+    def test_file_deadline_respects_personal_equipment_and_keeps_the_quote(self):
+        before = dict(self.calculation["quote"])
+        answer = self.ask("Успею скачать 90 ГБ за 20 минут с моим роутером?")
+        for fact in ("600 Мбит/с", "100 Мбит/с", "2 ч", "не уложиться"):
+            self.assertIn(fact, answer["text"])
+        self.assertEqual(self.calculation["quote"], before)
+        self.assertIn("нулевой скорости", self.ask("У меня 0 Мбит/с. Сколько будет скачиваться файл 90 ГБ?")["text"])
+        blank = initial_state()
+        target = answer_question("За 1 час 20 минут успею скачать 90 ГБ?", blank, view(blank))
+        self.assertIn("150 Мбит/с", target["text"])
+
     def test_passthrough_for_actions_mixed_edits_and_unknown(self):
         samples = ("Ой, ошибся: C64, почему гигабит?", "Добавьте роутер и посчитайте первый платёж",
                    "Смотрим ТВ вдвоём", "Пока не оформляйте", "Скиньте пароль от Wi-Fi",

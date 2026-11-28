@@ -69,6 +69,13 @@ class MessageRules(unittest.TestCase):
                 op = language.interpret(text, {})
                 self.assertEqual(expected, op["changes"].get("router"))
 
+    def test_light_use_is_based_on_activity(self):
+        for visitor in ("для мамы", "для меня"):
+            result = language.interpret(f"Интернет {visitor}, только по видео звонить родителям.", {})
+            self.assertEqual(result["changes"].get("usage"), "basic")
+        self.assertNotIn("usage", language.interpret("Интернет для бабушки.", {})["changes"])
+        self.assertNotEqual(language.interpret("Скачиваю игры и иногда звоню внукам по видео.", {})["changes"].get("usage"), "basic")
+
     def test_asking_about_alternatives_does_not_purchase_or_select(self):
         for text in ("А если возьму новый роутер?","Что если сегодня добавлю C64?", "Сравни Т-100 и H1000",
                      "Не хочу гигабит.", "Если перееду на Учебную, 99, как изменится цена?"):
@@ -232,6 +239,14 @@ class ModelBoundary(unittest.TestCase):
                 self.assertEqual({"home":"H1", "router":"C54"}, result["changes"])
         with patch.dict(os.environ, {"SKYNET_LANGUAGE":"local"}), patch("language._post_json", side_effect=TimeoutError):
             self.assertEqual("rules:local-unavailable", language.interpret(text, {})["engine"])
+
+    def test_only_the_address_skips_local_inference(self):
+        with patch.dict(os.environ, SKYNET_LANGUAGE="local"), patch("language._call_model", return_value=json.dumps({"label": "WORK"})) as model:
+            self.assertEqual(language.interpret("Учебная, дом 10.", {})["clarify"], "home")
+            self.assertEqual(language.interpret("Учебная 10 к. 1", {})["changes"]["home"], "H1")
+            model.assert_not_called()
+            language.interpret("Учебная, 10 к. 1. Весь день встречи с коллегами.", {})
+            model.assert_called_once()
 
     def test_model_adds_semantic_usage_but_has_no_commercial_capabilities(self):
         with patch.dict(os.environ, {"SKYNET_LANGUAGE":"local"}), patch("language._post_json", return_value=completion("WORK")):

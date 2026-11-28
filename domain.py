@@ -181,6 +181,7 @@ def _plan_comparison(state, offers):
     for plan in sorted(offers, key=lambda o: o["speed_mbps"]):
         limit, minutes = _wired_performance(plan["speed_mbps"], _port_limit(router))
         rows.append({"offer_id": plan["id"], "name": plan["name"], "speed_mbps": plan["speed_mbps"],
+                     "external_ip_listed": plan["id"] in CATALOG["external_ip_listed"],
                      "limit_mbps": limit, "download_minutes": minutes, "recurring_rub": plan["recurring_rub"],
                      "first_payment_rub": _start_price(plan), "payment_days": plan["payment_days"], "promo_days": plan["promo_days"]})
     slow, fast = rows

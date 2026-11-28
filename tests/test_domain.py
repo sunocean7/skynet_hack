@@ -53,6 +53,7 @@ class ConsultantTests(unittest.TestCase):
         self.assertTrue(result["equal_limit"])
         self.assertEqual(result["lower_start_offer"], "H100")
         self.assertEqual([row["payment_days"] for row in result["rows"]], [120, 100])
+        self.assertEqual([row["external_ip_listed"] for row in result["rows"]], [False, True])
         fast_router = domain.view(domain.apply_changes(sample, {"router": "C64"}))["plan_comparison"]
         self.assertFalse(fast_router["equal_limit"])
         self.assertIsNone(fast_router["lower_start_offer"])

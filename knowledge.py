@@ -369,6 +369,19 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
         prefix, speed = named_tariffs[0]
         queried = ("T" if prefix.startswith(("т", "t")) else "H") + speed
         quote = {**quote, "offer_id": queried, "speed_mbps": OFFERS[queried]["speed_mbps"]}
+    if len(named_tariffs) <= 1 and re.search(
+        r"\b(?:внешн|публичн|статическ|постоянн|фиксированн|бел)\w*\s+(?:ip\b|айпи\b|ип-адрес\w*)", q
+    ):
+        code = quote.get("offer_id")
+        if not code:
+            return _result("external_ip", "Уточните название тарифа, и я проверю, указан ли в его условиях внешний IP-адрес.")
+        name = OFFERS[code]["name"]
+        if code not in CATALOG["external_ip_listed"]:
+            return _result("external_ip", f"В действующей карточке «{name}» внешний IP-адрес не указан. "
+                           "Доступность и стоимость для этого тарифа уточнит оператор.", code)
+        return _result("external_ip", f"В карточке «{name}» указан внешний IP-адрес. "
+                       "Сохраняется ли один и тот же адрес после переподключения, в карточке не сказано. "
+                       "Если нужен постоянный адрес, это следует уточнить у оператора.", code)
     calculation = transfer.answer(text[:1000], quote) if len(named_tariffs) < 2 else None
     if calculation:
         explanation, sources = calculation

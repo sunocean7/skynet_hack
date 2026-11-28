@@ -286,6 +286,11 @@ def _offer(text, home):
 def _usage(text):
     if _matches(r"(?:\bнас\s+(?:четверо|пятеро|[45])|\bсемь[яею]|двое\s+(?:удаленщиков|работают))", text):
         return "family"
+    personal_call = _matches(r"\b(?:внук\w*|внуч\w*|детьми|мам\w*|пап\w*|бабуш\w*|родител\w*|родным\w*)\b", text)
+    video_call = _matches(r"\b(?:по\s+видео(?:связи)?|видеозвон\w*|видеосвяз\w*)\b", text)
+    if (personal_call and video_call and _matches(r"\b(?:только|изредка|иногда)\b", text)
+            and not _matches(r"\b(?:работ\w*|коллег\w*|офис\w*|скач\w*|кача\w*|одновременно)\b", text)):
+        return "basic"
     if _matches(r"\b(?:созвон\w*|видеозвон\w*|удаленк\w*|работа\w* из дома|работа\w* дома)", text):
         return "work"
     if _matches(r"(?:с?кача\w*|скачи\w*|загру\w*)\b.{0,25}(?:игр|файл)|(?:игр\w*|файл\w*)\s+(?:могу\s+)?(?:скача\w*|загру\w*)", text):
@@ -549,6 +554,12 @@ def interpret(text: str, state: dict) -> dict:
     """Interpret, never execute. Real customer messages stay local in every mode."""
     result = interpret_facts(text, state)
     if result["topic"] == "browsing":
+        return result
+    if result["topic"] == "coverage" and re.fullmatch(
+        r"(?:ул(?:ица)?\.?\s+)?(?:учебная|тестовая)\s*,?\s*(?:д(?:ом)?\.?\s*)?\d{1,3}"
+        r"(?:\s*,?\s*(?:к(?:орп(?:ус)?)?\.?\s*)\d{1,2})?[.!]?", _normalize(text)
+    ):
+        # A bare demo address has no remaining intent for the language model to resolve.
         return result
     mode = os.environ.get("SKYNET_LANGUAGE", "rules").lower().strip()
     if mode not in ("local", "ollama") or not text.strip():

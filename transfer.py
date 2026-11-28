@@ -10,6 +10,8 @@ BITS = r"(?:мбит\w*|мегабит\w*|mbit\w*|mbps)"
 BYTES = r"(?:мб\s*/\s*с|мегабайт\w*|mb/s)"
 GIGABYTES = r"(?:гб|гигабайт\w*|gb)\b"
 GIBIBYTES = r"(?:гиб|гибибайт\w*|gib)\b"
+TIME_BUDGET = re.compile(r"\b(?:за|улож\w*\s+в)\s+(\d{1,3}(?:[.,]\d+)?)\s*"
+                         r"(мин(?:ут\w*)?|ч(?:ас\w*)?)\b(?:\s+(\d{1,2})\s*мин(?:ут\w*)?\b)?")
 
 
 def _number(match):
@@ -51,26 +53,38 @@ def answer(text, quote):
     if not re.search(r"[?]|\b(?:сколько|какая|переведи\w*|посчита\w*|чем отлич\w*|объясни\w*|почему)\b", t):
         return None
     file = re.search(NUMBER + r"\s*(" + GIGABYTES + "|" + GIBIBYTES + ")", t)
-    if file and re.search(r"скача\w*|загру\w*|кача\w*|установ\w*|переда\w*|времен\w*|минут\w*", t):
+    if file and re.search(r"скач\w*|загру\w*|кача\w*|установ\w*|переда\w*|времен\w*|минут\w*", t):
         sources = ["units"]
+        binary = bool(re.fullmatch(GIBIBYTES, file[2]))
+        size = _number(file)
+        megabits = size * (2**30 if binary else 10**9) * 8 / 10**6
+        unit = "ГиБ" if binary else "ГБ"
+        budget = TIME_BUDGET.search(t)
+        deadline = None
+        target = ""
+        if budget:
+            deadline = _number(budget) * (3600 if budget[2].startswith("ч") else 60) + 60 * int(budget[3] or 0)
+            if deadline > 0:
+                target = f"Чтобы скачать {_format(size)} {unit} за {_duration(deadline)}, нужна средняя скорость не ниже {_format(megabits / deadline)} Мбит/с. "
         mbps = _number(bit) if bit else None
+        if mbps == 0:
+            return target + "При нулевой скорости загрузка не идёт.", sources
         if mbps is None or re.search(r"\b(?:с моим|с этим роутером|через мой|на моем|у меня)\b", t):
             if not quote.get("offer_id"):
-                return "Для оценки уточните скорость тарифа в Мбит/с и модель роутера. Можно также указать измеренную скорость загрузки.", sources
+                return target + "Для оценки уточните скорость тарифа в Мбит/с и модель роутера. Можно также указать измеренную скорость загрузки.", sources
             sources.append(quote["offer_id"])
             wan = quote.get("wan_mbps")
             if not wan:
-                return "Скорость порта вашего роутера пока неизвестна. Уточните его модель или укажите измеренную скорость в Мбит/с.", sources
-            mbps = min(mbps or quote["speed_mbps"], wan)
+                return target + "Скорость порта вашего роутера пока неизвестна. Уточните его модель или укажите измеренную скорость в Мбит/с.", sources
+            mbps = min(quote["speed_mbps"], wan, quote.get("lan_mbps") or wan, mbps or quote["speed_mbps"])
             sources.append(quote["agreed_router_id"])
         if not mbps:
             return "Для расчёта нужна скорость больше нуля в Мбит/с.", sources
-        binary = bool(re.fullmatch(GIBIBYTES, file[2]))
-        size = _number(file)
-        seconds = size * (2**30 if binary else 10**9) * 8 / (mbps * 10**6)
-        unit = "ГиБ" if binary else "ГБ"
-        return (f"Для {_format(size)} {unit} при {_format(mbps)} Мбит/с расчётное время — {_duration(seconds)}. "
-                "Это оценка при постоянно полной скорости. По Wi-Fi, при загруженном сервере или одновременных скачиваниях потребуется больше времени."), sources
+        seconds = megabits / mbps
+        timing = (f"Для {_format(size)} {unit} при {_format(mbps)} Мбит/с расчётное время — {_duration(seconds)}. ")
+        if deadline and seconds > deadline:
+            timing += "В указанный срок при такой скорости не уложиться. "
+        return target + timing + "Это оценка при постоянно полной скорости. По Wi-Fi, при загруженном сервере или одновременных скачиваниях потребуется больше времени.", sources
     if not re.search(BITS, t) or not re.search(BYTES, t):
         return None
     if bit and (not byte or bit.start() < byte.start()):
