@@ -85,7 +85,7 @@
 
 ### 4.1. Топология деплоя
 - **Единый Cloudflare Worker со Static Assets (`wrangler.jsonc` в корне репозитория):**
-  - Статика: `assets: { directory: "./skynet-site/out", binding: "ASSETS", run_worker_first: ["/api/*"] }`.
+  - Статика: `assets: { directory: "./skynet-site/out", binding: "ASSETS", run_worker_first: ["/api/*"] }` (на Этапах 1–4 временно указывает на `./worker/assets-placeholder`, чтобы `npx.cmd wrangler dev --local` запускался без сборки `skynet-site`; на Этапе 5 переключается на `./skynet-site/out`).
   - Все запросы к страницам сайта и картинкам обслуживаются на edge **с 0 мс CPU Worker** и без CORS-проблем (единый origin для сайта и `/api/*`).
   - Только запросы `/api/*` попадают в код Worker (`worker/src/index.ts`).
 

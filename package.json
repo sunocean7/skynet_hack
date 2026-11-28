@@ -11,7 +11,6 @@
     "db:migrate:local": "npx.cmd wrangler d1 migrations apply skynet-assistant-db --local",
     "db:migrate:remote": "npx.cmd wrangler d1 migrations apply skynet-assistant-db --remote",
     "dev": "npx.cmd wrangler dev --local",
-    "dev:worker": "npx.cmd wrangler dev --local --assets .wrangler/empty-assets",
     "deploy": "npx.cmd wrangler deploy",
     "typecheck": "npx.cmd tsc --noEmit -p worker/tsconfig.json"
   },

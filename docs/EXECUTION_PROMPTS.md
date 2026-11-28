@@ -241,6 +241,7 @@
 Изменить:
 - `skynet-site/next.config.ts` (переключить `output: "standalone"` → `output: "export"`, добавить `trailingSlash: true`)
 - `skynet-site/src/app/layout.tsx` (смонтировать `<AssistantWidget />` как соседа `<div className="skynet">` внутри `<body>`, не меняя сам `<div className="skynet">` и его детей)
+- `wrangler.jsonc` (переключить `assets.directory` с `"./worker/assets-placeholder"` на `"./skynet-site/out"`)
 - `package.json` в корне (при необходимости добавить единую команду `build:all` = сборка `skynet-site` + сид/проверка Worker)
 
 Запрещено трогать:
