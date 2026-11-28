@@ -77,6 +77,7 @@ self.onmessage = ({data}) => {
   queue = queue.then(async () => {
     let desk;
     try {
+      if (data.path === "/api/session") Promise.resolve(cloud()).then(service => service?.status());
       runtime ??= boot(data.saved);
       desk = await runtime;
       let cloudHint = null;
@@ -88,10 +89,7 @@ self.onmessage = ({data}) => {
       const [paper, interpretation] = await Promise.all([paperFor(data, desk), cloudHint]);
       const answer = desk.respond(data.method, data.path, data.payload, paper, interpretation ?? null);
       self.postMessage({id: data.id, ...JSON.parse(answer)});
-      if (data.path === "/api/session") {
-        warmHelpSearch();
-        (await cloud())?.status();
-      }
+      if (data.path === "/api/session") warmHelpSearch();
     } catch (error) {
       console.error("Скай: ошибка подготовки браузерной версии", error);
       self.postMessage({id: data.id, bootFailed: !desk, status: 503,

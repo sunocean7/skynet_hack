@@ -15,7 +15,7 @@ export function createConsultation(send = fetch) {
       try {
         const res = await send(gateway + "/api/demo-ai/status", {
           credentials: "omit", referrerPolicy: "no-referrer", cache: "no-store",
-          signal: AbortSignal.timeout(1800)
+          signal: AbortSignal.timeout(6500)
         });
         if (!res.ok) return false;
         const body = await res.json();
