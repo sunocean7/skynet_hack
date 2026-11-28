@@ -165,21 +165,22 @@ def _port_limit(router):
     return min(wan, router.get("lan_mbps", wan))
 
 
-def _wired_performance(speed, wan):
+def _wired_performance(speed, wan, terminal_cap=None):
     if wan is None:
         return None, None
-    limit = min(speed, wan)
+    limit = min(speed, wan, terminal_cap or speed)
     # 50 decimal GB = 400,000 megabits. Figures are ideal lower bounds.
     return limit, round(400_000 / limit / 60, 1)
 
 
-def _plan_comparison(state, offers):
+def _plan_comparison(state, offers, terminal_cap=None):
     if len(offers) != 2:
         return None
     router = ROUTERS.get(state["router"], {})
     rows = []
     for plan in sorted(offers, key=lambda o: o["speed_mbps"]):
-        limit, minutes = _wired_performance(plan["speed_mbps"], _port_limit(router))
+        limit, minutes = _wired_performance(plan["speed_mbps"], _port_limit(router),
+                                            terminal_cap if plan.get("access_technology") == "PON" else None)
         rows.append({"offer_id": plan["id"], "name": plan["name"], "speed_mbps": plan["speed_mbps"],
                      "external_ip_listed": plan["id"] in CATALOG["external_ip_listed"],
                      "limit_mbps": limit, "download_minutes": minutes, "recurring_rub": plan["recurring_rub"],
@@ -189,7 +190,7 @@ def _plan_comparison(state, offers):
     if equal is None:
         note = "Назовите модель роутера: предел проводного порта и время загрузки пока неизвестны."
     elif equal:
-        note = f"С вашим роутером оба тарифа дают один предел по кабелю — {slow['limit_mbps']} Мбит/с."
+        note = f"С вашим оборудованием оба тарифа дают один предел по кабелю — {slow['limit_mbps']} Мбит/с."
     else:
         note = "Время для 50 ГБ указано при полной загрузке канала по кабелю. Фактическая скорость по Wi-Fi может быть ниже."
     lower_start_offer = None
@@ -205,7 +206,7 @@ def _plan_comparison(state, offers):
             if slow["limit_mbps"] is not None else None}
 
 
-def _comparison(state, offer):
+def _comparison(state, offer, terminal_cap=None):
     own = ROUTERS.get(state["router"], {})
     replacement_id = REPLACEMENT["router"]
     replacement = ROUTERS[replacement_id]
@@ -216,7 +217,8 @@ def _comparison(state, offer):
     rows = []
     for equipment, label, router_id, router, price in scenarios:
         wan = router.get("wan_mbps")
-        limit, minutes = _wired_performance(offer["speed_mbps"], _port_limit(router))
+        limit, minutes = _wired_performance(offer["speed_mbps"], _port_limit(router),
+                                            terminal_cap if offer.get("access_technology") == "PON" else None)
         rows.append({
             "equipment": equipment, "label": label, "router_id": router_id,
             "router_label": router.get("label"), "wan_mbps": wan, "lan_mbps": router.get("lan_mbps"), "wifi": router.get("wifi"), "limit_mbps": limit,
@@ -242,7 +244,7 @@ def _base_quote(state, home, offer):
     }
 
 
-def view(state: dict, *, allow_promos=True) -> dict:
+def view(state: dict, *, allow_promos=True, terminal_cap=None) -> dict:
     """Compute a customer view and an isolated operator receipt using published facts."""
     state = apply_changes(state, {}, allow_promos=allow_promos)
     home = HOMES.get(state["home"], {})
@@ -255,7 +257,7 @@ def view(state: dict, *, allow_promos=True) -> dict:
     ]
     selected = _selected_offer(state, allow_promos)
     offer = next((item for item in offers if item["id"] == selected), None)
-    comparison = _comparison(state, offer) if offer else []
+    comparison = _comparison(state, offer, terminal_cap) if offer else []
     coverage = home.get("coverage", "pending")
     quote = None
     ready = False
@@ -339,7 +341,7 @@ def view(state: dict, *, allow_promos=True) -> dict:
         "usage_label": USAGES.get(state["usage"]), "offers": offers,
         "available_offer_ids": available, "comparison": comparison, "budget_note": budget_note, "budget_no_match": budget_no_match,
         "billing_options":payment_options,
-        "comparison_note": CATALOG["estimate_note"], "plan_comparison": _plan_comparison(state, offers),
+        "comparison_note": CATALOG["estimate_note"], "plan_comparison": _plan_comparison(state, offers, terminal_cap),
         "quote": quote, "ready": ready,
         "order_kind": quote["kind"] if quote else None, "evidence": evidence,
     }

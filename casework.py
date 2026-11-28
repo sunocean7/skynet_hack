@@ -35,13 +35,61 @@ def synthetic_address(street, number, corpus=None):
     return {"label": label, "ref": ref}
 
 
-def address_in_message(text):
-    match = re.search(r"\b(учебн(?:ая|ой|ую)|тестов(?:ая|ой|ую))\s*[,.:—-]?\s*(?:д(?:ом)?\.?\s*)?([1-9]\d{0,2})\b"
-                      r"(?:\s*[, ]\s*(?:корпус|корп\.?|к\.)\s*([1-9]\d?)\b)?", text, re.I)
-    if not match:
+FIXTURE_ADDRESS = re.compile(
+    r"\b(учебн(?:ая|ой|ую)|тестов(?:ая|ой|ую))\s*[,.:—-]?\s*(?:д(?:ом)?\.?\s*)?([1-9]\d{0,2})"
+    r"(?:\s*,?\s*(?:корпус(?:е)?|корп\.?|к\.?)\s*([1-9]\d?|перв(?:ый|ом)|втор(?:ой|ом)))?\b", re.I)
+PAST_ADDRESS = re.compile(r"\b(?:стар(?:ый|ая|ом|ой)|прежн(?:ий|яя|ем|ей)|раньше|прежде|проживал[аи]?|"
+                          r"жил[аи]?|жили|съезжа\w*|переехал[аи]?\s+с|переезжа\w*\s+с)\b")
+TARGET_ADDRESS = re.compile(r"\b(?:нов(?:ый|ая|ом|ой)|нынешн\w*|текущ\w*|верн(?:ый|ая)|правильн\w*|"
+                            r"сейчас|теперь|подключить|подключайте|подключите|переезжа\w*\s+на)\b")
+OTHER_ADDRESS = re.compile(r"\b(?:у|для)\s+(?:(?:моего|моей)\s+)?(?:друг[а-я]*|сосед\w*|брат\w*|подруг\w*|знаком\w*)\b")
+CORPUS_CORRECTION = re.compile(
+    r"\b(?:точнее|поправка|вернее|нужен|правильн\w*|а|теперь)\s*[,.:—-]?\s*"
+    r"(?:(?:во?|на)\s+)?(?:корпус(?:е)?\s+([1-9]\d?|перв\w*|втор\w*)|"
+    r"(перв\w*|втор\w*|[1-9]\d?)\s+корпус(?:е)?)\b")
+
+
+def stated_addresses(text):
+    """Select the delivery address, keeping historical mentions out of the draft.
+
+    Return None for no fixture, an empty list for a purely contextual address,
+    or multiple candidates when the customer still needs to choose.
+    """
+    text = text.casefold().replace("ё", "е")
+    matches = list(FIXTURE_ADDRESS.finditer(text))
+    if not matches:
         return None
-    return synthetic_address("Учебная" if match[1].casefold().startswith("учеб") else "Тестовая",
-                             int(match[2]), int(match[3]) if match[3] else None)
+    candidates, preferred = [], []
+    end = 0
+    for index, m in enumerate(matches):
+        before = re.split(r"[!?;]|\.(?=\s)|,\s*(?:а|но)\s+|\s+зато\s+", text[end:m.start()])[-1]
+        end = m.end()
+        # For "переезжаю с ... на ..." the old address is not the destination.
+        if (re.search(r"\b(?:не|кроме|вместо)\s*$", before) or OTHER_ADDRESS.search(before)
+                or PAST_ADDRESS.search(before) and not TARGET_ADDRESS.search(before)
+                or re.search(r"\b(?:если|допустим|гипотетически)\b", before)):
+            continue
+        value = m[3]
+        after = text[m.end():matches[index+1].start() if index+1 < len(matches) else len(text)]
+        correction = CORPUS_CORRECTION.search(after)
+        if correction and not re.search(r"\b(?:если|допустим|гипотетически|или|либо)\b", after[:correction.end()]):
+            value = correction[1] or correction[2]
+        if value and not value.isdecimal():
+            value = "1" if value.startswith("перв") else "2"
+        corpus = int(value) if value else None
+        address = synthetic_address("Учебная" if m[1].startswith("учеб") else "Тестовая", int(m[2]), corpus)
+        if address and address not in candidates:
+            candidates.append(address)
+        if address and TARGET_ADDRESS.search(before) and address not in preferred:
+            preferred.append(address)
+    if len(candidates) > 1 and re.search(r"\b(?:или|либо|между)\b", text):
+        return candidates
+    return preferred or candidates
+
+
+def address_in_message(text):
+    candidates = stated_addresses(text)
+    return candidates[0] if candidates and len(candidates) == 1 else None
 
 
 def install(db):
@@ -71,6 +119,10 @@ def form_packet(session):
     if view.get("optical_terminal") == "missing":
         form["first_payment_rub"] = None
     return {"revision": session["revision"], "kind": view.get("order_kind"),
+            "home": view.get("home"), "address_ref": quote.get("address_ref"),
+            "offer": view.get("offer"), "available_offers": view.get("available_offer_ids", []),
+            "address_note": view.get("coverage_reason"),
+            "advice": (view.get("budget_note") if view.get("budget_no_match") else None) or view.get("eligibility_note"),
             "ready": view["ready"], "form": form, "order": session["order"]}
 
 
@@ -116,17 +168,21 @@ def billing_issue(text):
 
 def service_outage(text):
     words = " ".join(text.casefold().replace("ё", "е").split())
-    if re.search(r"\b(?:если|гипотетически|раньше|в случае|у соседа|у соседки|хочу подключ\w*|"
-                 r"на дороге|дтп|водопровод\w*|газопровод\w*|"
-                 r"авари[ий] нет|уже (?:вернул\w*|восстанов\w*|заработ\w*))\b", words):
-        return False
-    if re.search(r"\b(?:авари[яию]|сбо[йи]|неполадк[аи]|работы на сети)\b", words):
-        return bool(re.search(r"\b(?:сейчас|сегодня|у вас|у провайдера|на (?:моей|нашей) улице|в (?:моем|нашем) доме)\b", words))
-    if re.search(r"\b(?:в спальне|в ванной|на кухне|за стеной|в дальней комнате|на одном устройстве)\b", words):
-        return False
     subject = r"(?:домашний )?(?:интернет|связь|сигнал)"
     failure = r"(?:пропал[аи]?|исчез(?:ла)?|отключил(?:ся|ась)|перестал[аи]? работать|не работает)"
-    return bool(re.search(rf"\b(?:{failure} {subject}|{subject} {failure}|нет (?:дома )?интернета)\b", words))
+    # Earlier conditions can coexist with a new incident or a later recovery.
+    for clause in reversed(re.split(r"[.!?;]+|,?\s+(?:но|а теперь|а сейчас)\s+", words)):
+        if re.search(r"\b(?:аварии нет|(?:уже|снова|теперь|сейчас) (?:все |интернет |связь )?(?:работает|вернул\w*|восстанов\w*|заработ\w*))\b", clause):
+            return False
+        if re.search(r"\b(?:если|гипотетически|раньше|в случае|у сосед\w*|у друга|хочу подключ\w*|"
+                     r"на дороге|дтп|водопровод\w*|газопровод\w*|в спальне|в ванной|на кухне|за стеной|в дальней комнате|на одном устройстве)\b", clause):
+            continue
+        if re.search(r"\b(?:авари[яию]|сбо[йи]|неполадк[аи]|работы на сети)\b", clause):
+            if re.search(r"\b(?:сейчас|сегодня|у вас|у провайдера|на (?:моей|нашей) улице|в (?:моем|нашем) доме)\b", clause):
+                return True
+        if re.search(rf"\b(?:{failure} {subject}|{subject} {failure}|нет (?:дома )?интернета)\b", clause):
+            return True
+    return False
 
 
 def support_reply(text, previous, open_tickets):
@@ -278,6 +334,7 @@ def list_tickets(db, sid):
         ticket["status"] = statuses.get(ticket["id"], "received")
         ticket["status_label"] = STATUSES[ticket["status"]]
         ticket["outcome"] = outcomes.get(ticket["id"])
+        ticket["outcome_label"] = OUTCOMES.get(ticket["outcome"])
     return sorted(tickets, key=lambda item: (item["created_at"], item["id"]), reverse=True)
 
 

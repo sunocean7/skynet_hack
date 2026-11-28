@@ -4,6 +4,22 @@ import re
 
 
 DASH = r"[\s\-‐‑–]*"
+_ARCHER_NUMBERS = {"пятьдесят": 50, "пятьдесят четыре": 54, "шестьдесят четыре": 64}
+_SPOKEN_ARCHER = re.compile(
+    r"\b(?:(?:арчер|archer)\s+)?(?:си|цэ|це|си́|[сc])[-\s]+"
+    r"(шестьдесят[-\s]+четыре|пятьдесят(?:[-\s]+четыре)?)(?![\w-])"
+    r"(?!\s+(?:один|два|три|четыре|пять|шесть|семь|восемь|девять)\b)", re.I)
+
+
+def normalize_spoken_model(text):
+    """Decode a spoken model code; ordinary speed and price numbers stay unchanged."""
+    def replace(match):
+        number = " ".join(re.split(r"[-\s]+", match[1].casefold()))
+        return f"C{_ARCHER_NUMBERS[number]}"
+
+    return _SPOKEN_ARCHER.sub(replace, text)
+
+
 DEVICE_PATTERN = re.compile(
     r"(?<!\w)(?:" +
     "|".join(f"(?P<{key}>{pattern})" for key, pattern in {

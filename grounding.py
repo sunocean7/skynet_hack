@@ -41,8 +41,17 @@ def retrieve(question):
     query = normal(question)
     needles = set(terms(query))
     candidates = []
+    # Label abbreviations are useful together; an isolated MAC or serial number
+    # can refer to a different support problem. Game symptoms need game context.
+    label_fields = re.findall(r"\b(?:model|модель|s/n|serial|mac|ver)\b", query)
+    gaming = re.search(r"\b(?:игр\w*|геймер\w*|персонаж\w*|матч\w*|рублюсь|шутер\w*)\b", query)
+    lag = re.search(r"\b(?:прыга\w*|откат\w*|телепорт\w*|рывк\w*|дерга\w*|фриз\w*|лаг\w*|задерж\w*)\b", query)
     for passage in PASSAGES:
         anchors = sum(anchor in query for anchor in passage["anchors"])
+        if passage["id"] == "model-label" and len(set(label_fields)) >= 2:
+            anchors += 3
+        if passage["id"] == "gaming-latency" and gaming and lag:
+            anchors += 3
         if not anchors:
             continue
         counts = INDEX[passage["id"]]

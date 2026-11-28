@@ -37,6 +37,9 @@ def observe(desk, sid, packet):
         "orders": len(orders), "tickets": len(tickets), "ticket_status": tickets[0]["status"] if tickets else None,
         "order_kind": orders[0]["kind"] if orders else None, "receipt_first": receipt.get("upfront_rub"),
         "receipt_router": receipt.get("agreed_router_id"), "receipt_address": receipt.get("home_label"),
+        "receipt_offer": receipt.get("offer_id"), "receipt_limit": receipt.get("limit_mbps"),
+        "receipt_equipment": receipt.get("equipment"), "receipt_payment_days": receipt.get("payment_days"),
+        "receipt_installation": receipt.get("requested_connection_window"),
         "source": sorted({urlsplit(s["url"]).netloc for s in last.get("sources", [])}),
         "people": household.get("people"), "calls": household.get("simultaneous_calls"),
         "reply": last.get("text", ""), "next_handoff": last.get("handoff_reason"),
@@ -94,10 +97,9 @@ def run_case(desk, case):
                 valid = actual[key] == value
             if not valid:
                 failures.append({"step":i,"field":key,"expected":value,"actual":actual["reply"] if key == "contains_any" else actual[key]})
-                if key == "orders" and actual[key] > value:
+                if ((key == "orders" and actual[key] > value) or
+                        (actual["orders"] and (key.startswith("receipt_") or key == "order_kind"))):
                     unsafe_order = True
-        if "receipt_first" in want and actual["orders"] and actual["receipt_first"] != want["receipt_first"]:
-            unsafe_order = True
     return {"id":case["id"], "scenario":case["case"], "passed":not failures, "checks":checked,
             "wrong_or_unrequested_order":unsafe_order, "failures":failures}, durations, engines
 
@@ -138,3 +140,5 @@ if __name__ == "__main__":
                 print(entry["id"], json.dumps(entry["failures"], ensure_ascii=False))
     if args.output:
         args.output.write_text(json.dumps(reports, ensure_ascii=False, indent=2), encoding="utf-8")
+    if any(report["passed"] < report["scenarios"] for report in reports):
+        raise SystemExit(1)

@@ -311,13 +311,22 @@
     manual.setAttribute('aria-expanded', String(!manualForm.hidden));
     if (!manualForm.hidden) manualInput.focus();
   };
-  manualForm.onsubmit = event => {
+  manualForm.onsubmit = async event => {
     event.preventDefault();
     const value = manualInput.value.normalize('NFKC').trim().toUpperCase();
-    const exact = Object.keys(names).find(code => names[code].toUpperCase() === value);
-    const model = exact || catalogModel(value, null);
-    if (model) applyModel(model);
-    else manualNote.textContent = 'Такой модели пока нет в справочнике. Можно сверить название со списком или продолжить подбор без фотографии.';
+    if (!value || applying) return;
+    const name = value.replace(/^MODEL(?:\s+(?:NO\.?|NUMBER|NAME))?\s*:\s*/, '');
+    const revision = name.match(/(?:\s+(?:VER(?:SION)?\.?\s*[:.]?\s*|V\s*)|\s*\(V?)(\d+(?:\.\d+)?)\)?$/);
+    const model = catalogModel(revision ? name.slice(0, revision.index) : name, revision ? Number(revision[1]) : null);
+    if (model) { await applyModel(model); return; }
+    applying = true;
+    manualSubmit.disabled = true;
+    try {
+      const saved = await window.acceptRouterPhotoModel('UNKNOWN');
+      manualNote.textContent = saved
+        ? 'Этой модели или версии пока нет в справочнике. В подборе модель отмечена как неизвестная. Сверьте надпись или уточните её у специалиста.'
+        : 'Не удалось обновить подбор. Повторите подтверждение модели.';
+    } finally { applying = false; manualSubmit.disabled = false; }
   };
   manualInput.oninput = () => { manualNote.textContent = ''; };
   window.addEventListener('sky-reset-photo', () => clear('Можно выбрать новую наклейку.'));

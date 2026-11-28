@@ -273,7 +273,7 @@ function drawStep(view) {
   if (more) container.append(more);
 }
 
-function fieldSelect(key, label, value, placeholderText = "Выберите…") {
+function fieldSelect(key, label, value, placeholderText = "Выберите…", customLabel = null) {
   const field = node("div", "field");
   const caption = node("label", "", label);
   caption.htmlFor = "pick-" + key;
@@ -283,10 +283,16 @@ function fieldSelect(key, label, value, placeholderText = "Выберите…")
   const placeholder = new Option(placeholderText, "");
   placeholder.disabled = true;
   select.add(placeholder);
+  if (customLabel) {
+    const current = new Option(customLabel, "current-address");
+    current.disabled = true;
+    select.add(current);
+  }
   for (const [code, text] of Object.entries(choices[key])) select.add(new Option(text, code));
-  select.value = value || "";
+  const initialValue = customLabel ? "current-address" : value || "";
+  select.value = initialValue;
   select.addEventListener("change", async () => {
-    if (!await change(key, select.value)) select.value = session.view[key] || "";
+    if (!await change(key, select.value)) select.value = initialValue;
   });
   field.append(caption, select);
   return field;
@@ -489,7 +495,9 @@ function evidenceSection(items) {
 
 function displayReceipt(order) {
   const block = node("div", "receipt");
-  block.append(node("strong", "", order.status_label || "Принято в учебную очередь"), node("p", "", "Номер обращения " + order.id));
+  const label = order.status === "received" ? "Принято в учебную очередь" : order.status_label || "Заявка оформлена";
+  block.append(node("strong", "", label), node("p", "", "Номер обращения " + order.id));
+  if (order.outcome_label) block.append(node("p", "", order.outcome_label));
   const link = node("a", "", "Посмотреть статус обращения");
   link.href = "/status";
   if (embedded) link.target = "_top";
@@ -697,8 +705,9 @@ function drawSummary(view) {
   const focused = container.contains(document.activeElement) ? document.activeElement.id : "";
   const fields = node("div", "fields");
   const needsDemoAddress = view.coverage === "unknown" && !view.ready && !view.quote?.address_ref;
+  const customAddress = view.home === "UNKNOWN" && view.quote?.address_ref && view.quote.address_ref !== "DEMO-099";
   fields.append(needsDemoAddress ? fieldSelect("home", "Адрес", null, "Адрес вне справочника") :
-    fieldSelect("home", "Адрес", view.home));
+    fieldSelect("home", "Адрес", view.home, "Выберите…", customAddress ? view.home_label : null));
   if (isAmount(view.monthly_budget_rub)) fields.append(budgetField(view.monthly_budget_rub));
   if (view.coverage === "connected" || view.coverage === "pending") {
     fields.append(fieldSelect("usage", "Для чего", view.usage), fieldSelect("router", "Роутер", view.router));
@@ -813,6 +822,7 @@ function operatorCard(order) {
   const title = order.kind === "coverage" ? "Проверка покрытия" :
     order.kind === "consultation" ? quote.reason || "Консультация" : "Заявка на подключение";
   card.append(node("h2", "", title), node("p", "case-state", order.status_label || "Принято"));
+  if (order.outcome_label) card.append(node("p", "helper", order.outcome_label));
   card.append(node("p", "order-meta", "Обращение " + order.id));
   if (quote.next_step) card.append(node("p", "helper", quote.next_step));
   const list = node("dl", "costs");
@@ -943,6 +953,16 @@ async function start() {
     const tabs = node("nav", "embed-tabs");
     tabs.setAttribute("aria-label", "Разделы помощника");
     const setTab = summary => {
+      if (summary && session?.order && !busy) {
+        const current = session;
+        request("/api/session").then(fresh => {
+          if (!busy && session === current && fresh.revision === current.revision && fresh.order &&
+              (fresh.order.status !== current.order.status || fresh.order.outcome !== current.order.outcome)) {
+            session.order = fresh.order;
+            drawSummary(session.view);
+          }
+        }).catch(() => notice("Не удалось обновить статус заявки. Откройте «Мои обращения», чтобы проверить его снова."));
+      }
       document.body.classList.toggle("view-summary", summary);
       dialogue.setAttribute("aria-pressed", String(!summary));
       calculation.setAttribute("aria-pressed", String(summary));

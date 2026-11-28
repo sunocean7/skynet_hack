@@ -178,7 +178,8 @@
   const formRoot = $('#sky-application');
   if (!formRoot) return;
   const fromOffer=new URLSearchParams(location.search).get('offer');
-  if ([...Object.values(offerPages),...Object.values(pairedOffers)].includes(fromOffer)) document.body.dataset.skyOffer=fromOffer;
+  let requestedOffer = [...Object.values(offerPages),...Object.values(pairedOffers)].includes(fromOffer) ? fromOffer : null;
+  if (requestedOffer) document.body.dataset.skyOffer = requestedOffer;
   const selection = make('select','',{id:'sky-home'});
   selection.append(new Option('Выберите учебный адрес',''));
   for (const [id,label] of Object.entries(homes)) selection.append(new Option(label,id));
@@ -189,8 +190,10 @@
   const actions = make('div','',{class:'sky-form-actions'});
   const talk = button('Подобрать с помощником','sky-secondary');talk.dataset.openSky='';
   const submit = button('Подтвердить и отправить заявку','sky-primary');
+  const alternative = button('', 'sky-secondary');
+  alternative.hidden = true;
   const queue = make('a','Посмотреть статус заявки →',{href:'/status',class:'sky-queue-link'});
-  actions.append(talk,submit,queue);
+  actions.append(talk,alternative,submit,queue);
   const checker = make('div','',{class:'sky-address-check'});
   const pretty = make('label','Адрес подключения', {for:'sky-home'});
   checker.append(pretty,selection,check);
@@ -201,14 +204,14 @@
   for (const [label,control] of [['Учебная улица',street],['Дом',number],['Корпус',corpus]]) {
     const wrap=make('label',label,{for:control.id});wrap.append(control);custom.append(wrap);
   }
-  selection.onchange=()=>{custom.hidden=selection.value!=='CUSTOM';};
   checker.append(custom);
   const hint = make('p',(document.body.dataset.skyOffer ? 'Вы выбрали «'+offerName(document.body.dataset.skyOffer)+'». Проверим доступность по адресу. ' : '')+'Используйте адрес из учебной базы.',{class:'sky-form-hint'});
   formRoot.append(hint,checker,status,fields,actions);
-  let revision = null;
+  let draft = null;
+  let dirty = false;
+  let checkedAddress = '';
   let loading = false;
-  let seenOrder = null;
-  let displayVersion = 0;
+  let refreshQueued = false;
   function statusLine(text) {status.textContent=text;}
   async function call(path,data) {
     const response = await fetch(path, data===undefined ? {cache:'no-store'} :
@@ -223,85 +226,171 @@
     const input=make('input','',{type:'text',readonly:'',tabindex:'-1'});input.value=value;
     el.append(input);fields.append(el);
   }
-  async function refresh(keepMessage=false) {
-    const seq=++displayVersion;
+  function addressKey() {
+    return selection.value === 'CUSTOM'
+      ? JSON.stringify([street.value, number.value, corpus.value])
+      : selection.value;
+  }
+
+  function addressEdited() {
+    dirty = true;
+    custom.hidden = selection.value !== 'CUSTOM';
+    fields.hidden = submit.hidden = alternative.hidden = queue.hidden = true;
+    statusLine('Адрес изменён. Нажмите «Проверить адрес», чтобы пересчитать условия.');
+  }
+  selection.addEventListener('change', addressEdited);
+  street.addEventListener('change', addressEdited);
+  number.addEventListener('input', addressEdited);
+  corpus.addEventListener('input', addressEdited);
+
+  function consumeOffer() {
+    requestedOffer = null;
+    delete document.body.dataset.skyOffer;
+    const url = new URL(location.href);
+    url.searchParams.delete('offer');
+    history.replaceState(history.state, '', url);
+    hint.textContent = 'Используйте адрес из учебной базы.';
+  }
+
+  function showAddress(view) {
+    selection.value = view.home || '';
+    if (view.home === 'UNKNOWN' && !view.address_ref) selection.value = '';
+    if (view.home === 'UNKNOWN' && view.address_ref && view.address_ref !== 'DEMO-099') {
+      const match = /^(Учебная|Тестовая), (\d+)(?:, корпус (\d+))?$/.exec(view.form.address || '');
+      if (match) {
+        selection.value = 'CUSTOM';
+        street.value = match[1];
+        number.value = match[2];
+        corpus.value = match[3] || '';
+      }
+    }
+    custom.hidden = selection.value !== 'CUSTOM';
+    checkedAddress = addressKey();
+  }
+
+  function draw(info) {
+    if (dirty) { addressEdited(); return; }
+    showAddress(draft);
+    const f = draft.form;
+    const differentOffer = Boolean(requestedOffer && requestedOffer !== draft.offer && draft.home);
+    const previousConnection = differentOffer && draft.kind !== 'coverage';
+    fields.replaceChildren();
+    field('Тип обращения', draft.kind === 'coverage' ? 'Проверка возможности подключения' : (f.tariff ? 'Подключение домашнего интернета' : ''));
+    field('Адрес', f.address);
+    field('Тариф', f.tariff);
+    field('Оборудование', f.equipment);
+    if (draft.kind !== 'coverage') {
+      field('Роутер клиента', f.router);
+      if (Number.isFinite(f.speed_mbps)) field('Предел скорости по кабелю', f.speed_mbps + ' Мбит/с');
+    }
+    field('Оптическое подключение', f.optical_note);
+    if (f.payment_days > 30) field('Оплачиваемый период', f.payment_days + ' дней');
+    if (typeof f.first_payment_rub === 'number') field('Первый платёж', f.first_payment_rub.toLocaleString('ru-RU') + ' ₽');
+    if ((draft.ready || draft.order) && !previousConnection) {
+      field('Имя для связи', f.customer_name);
+      field('Телефон для связи', f.phone);
+      field('Учебный контакт', f.contact_ref);
+    }
+    fields.hidden = !fields.childElementCount;
+    submit.hidden = !draft.ready || Boolean(draft.order) || previousConnection;
+    queue.hidden = !draft.order || previousConnection;
+    alternative.hidden = !previousConnection || !f.tariff || !draft.available_offers.includes(draft.offer);
+    if (!alternative.hidden) alternative.textContent = 'Выбрать «' + f.tariff + '»';
+    talk.textContent = draft.ready ? 'Изменить с помощником' : 'Подобрать с помощником';
+    if (draft.order && !queue.hidden) {
+      const progress = draft.order.status === 'received' ? ' принята в учебную очередь.' : ' · ' + draft.order.status_label + '.';
+      statusLine('Заявка ' + draft.order.id + progress + (draft.order.outcome_label ? ' ' + draft.order.outcome_label + '.' : ''));
+    } else if (differentOffer) {
+      const message = 'Для «' + offerName(requestedOffer) + '» доступность по этому адресу не подтверждена.';
+      statusLine(message + (!alternative.hidden ? ' Доступен «' + f.tariff + '». Выберите его, если он подходит.' :
+        (draft.kind === 'coverage' ? ' Можно отправить запрос на проверку адреса.' : ' Уточните условия с помощником.')));
+    } else {
+      statusLine(info || (draft.ready ? 'Sky заполнил форму. Проверьте условия перед отправкой.' :
+        f.address ? (draft.advice || draft.address_note || 'Адрес выбран. Уточните задачу и роутер в чате.') :
+          'Выберите адрес или перенесите сюда подбор из чата.'));
+    }
+  }
+
+  async function loadForm(info = '') {
+    draft = await call('/api/application');
+    if (!dirty && requestedOffer && draft.available_offers.includes(requestedOffer)) {
+      if (draft.offer !== requestedOffer) {
+        await call('/api/action', {revision:draft.revision, changes:{offer:requestedOffer}});
+        window.dispatchEvent(new Event('sky:revision-changed'));
+        draft = await call('/api/application');
+      }
+      if (draft.offer === requestedOffer) consumeOffer();
+    }
+    draw(info);
+  }
+
+  async function update(action) {
+    if (loading) {
+      if (!action) refreshQueued = true;
+      return;
+    }
+    loading = true;
+    const controls = [check, submit, alternative, selection, street, number, corpus];
+    controls.forEach(control => { control.disabled = true; });
     try {
-      const session = await call('/api/session');
-      const draft = await call('/api/application');
-      if (seq!==displayVersion) return;
-      const f = draft.form || {};
-      revision=draft.revision;seenOrder=draft.order?.id || null;
-      if (session.state?.home && !(session.state.home==='UNKNOWN' && !session.view?.quote?.address_ref)) {
-        selection.value=session.state.home;
-        if (session.state.home==='UNKNOWN' && session.view.quote?.address_ref!=='DEMO-099') {
-          const captured=/^(Учебная|Тестовая), (\d+)(?:, корпус (\d+))?$/.exec(f.address || '');
-          if (captured) {selection.value='CUSTOM';street.value=captured[1];number.value=captured[2];corpus.value=captured[3]||'';}
-        }
-        custom.hidden=selection.value!=='CUSTOM';
+      const info = action ? await action() : '';
+      await loadForm(info);
+    } catch (error) {
+      draft = null;
+      fields.hidden = submit.hidden = alternative.hidden = queue.hidden = true;
+      if (error.status === 409) {
+        try { await loadForm('Подбор обновился. Проверьте новые условия перед отправкой.'); }
+        catch { statusLine('Не удалось обновить условия. Повторите проверку адреса.'); }
+      } else {
+        statusLine(error.message || 'Не удалось получить актуальный расчёт. Повторите проверку адреса.');
       }
-      fields.replaceChildren();
-      field('Тип обращения',draft.kind === 'coverage'?'Проверка возможности подключения':(f.tariff?'Подключение домашнего интернета':''));
-      field('Адрес',f.address);field('Тариф',f.tariff);field('Оборудование',f.equipment);
-      if (draft.kind!=='coverage') {
-        field('Роутер клиента',f.router);
-        if (Number.isFinite(f.speed_mbps)) field('Предел скорости по кабелю',f.speed_mbps+' Мбит/с');
-      }
-        if (f.optical_note) field('Оптическое подключение', f.optical_note);
-        if (f.payment_days > 30) field('Оплачиваемый период',f.payment_days+' дней');
-      if (typeof f.first_payment_rub==='number') field('Первый платёж',f.first_payment_rub.toLocaleString('ru-RU')+' ₽');
-      if (draft.ready || seenOrder) {
-        field('Имя для связи',f.customer_name);field('Телефон для связи',f.phone);field('Учебный контакт',f.contact_ref);
-      }
-      fields.hidden=!fields.childElementCount;submit.hidden=!draft.ready || !!seenOrder;queue.hidden=!seenOrder;
-      talk.textContent = draft.ready ? 'Изменить с помощником' : 'Подобрать с помощником';
-      if (seenOrder) statusLine('Заявка '+seenOrder+' принята в учебную очередь.');
-      else if (!keepMessage) statusLine(draft.ready ? 'Sky заполнил форму. Проверьте условия перед отправкой.' :
-        f.address ? (session.view?.budget_no_match && session.view?.budget_note || session.view?.eligibility_note || session.view?.coverage_reason || 'Адрес выбран. Уточните задачу и роутер в чате.') :
-        'Выберите адрес или перенесите сюда подбор из чата.');
-    } catch {
-      if (seq!==displayVersion) return;
-      submit.hidden=true;queue.hidden=true;fields.hidden=true;statusLine('Форма временно недоступна. Обновите страницу, чтобы повторить.');
+    } finally {
+      loading = false;
+      controls.forEach(control => { control.disabled = false; });
+      if (refreshQueued) { refreshQueued = false; update(); }
     }
   }
-  async function act(fn) {
-    if (loading) return;
-    ++displayVersion;loading=true;check.disabled=true;submit.disabled=true;selection.disabled=true;
-    try { await fn(); }
-    catch(e) { await refresh(); statusLine(e.status===409 ? 'Подбор обновился. Сверьте условия и повторите подтверждение.' : String(e.message || 'Не удалось выполнить запрос.')); }
-    finally {loading=false;check.disabled=false;submit.disabled=false;selection.disabled=false;}
-  }
-  check.onclick=()=>act(async()=>{
-    const home=selection.value;
-    if (!Object.hasOwn(homes,home) && home!=='CUSTOM') {statusLine('Сначала выберите учебный адрес.');return;}
-    const before=await call('/api/session');
-    let session;
-    if (home==='CUSTOM') {
-      if (!/^[1-9]\d{0,2}$/.test(number.value) || (corpus.value && !/^(?:[1-9]|1[0-9]|20)$/.test(corpus.value))) {
-        statusLine('Введите номер дома от 1 до 999 и при необходимости корпус от 1 до 20.');return;
-      }
-      session=await call('/api/action',{revision:before.revision,changes:{home:'UNKNOWN'},
-        address_fixture:{street:street.value,number:Number(number.value),corpus:corpus.value?Number(corpus.value):null}});
-    } else session=await call('/api/action',{revision:before.revision,changes:{home}});
-    const available=session.view.available_offer_ids || session.view.offers.map(item=>item.id);
-    if (document.body.dataset.skyOffer && available.includes(document.body.dataset.skyOffer)) {
-      session=await call('/api/action',{revision:session.revision,changes:{offer:document.body.dataset.skyOffer}});
+
+  check.onclick = () => {
+    const home = selection.value;
+    if (!Object.hasOwn(homes, home) && home !== 'CUSTOM') {statusLine('Сначала выберите учебный адрес.');return;}
+    if (home === 'CUSTOM' && (!/^[1-9]\d{0,2}$/.test(number.value) || (corpus.value && !/^(?:[1-9]|1[0-9]|20)$/.test(corpus.value)))) {
+      statusLine('Введите номер дома от 1 до 999 и при необходимости корпус от 1 до 20.');
+      return;
     }
-    let summary=session.view.coverage_reason || 'Адрес проверен.';
-    if (document.body.dataset.skyOffer && !available.includes(document.body.dataset.skyOffer)) {
-      summary+=' У тарифа «'+offerName(document.body.dataset.skyOffer)+'» нет подтверждения доступности в этом доме.';
-    }
-    if (available.length) summary+=' Доступны '+available.map(offerName).join(', ')+'.';
-    statusLine(summary);await refresh(true);
-    window.dispatchEvent(new Event('sky:revision-changed'));
-  });
-  submit.onclick=()=>act(async()=>{
-    if (!Number.isInteger(revision)) return;
-    await call('/api/confirm',{revision});
-    window.dispatchEvent(new Event('sky:revision-changed'));await refresh();
-  });
-  window.addEventListener('sky:widget-close',()=>refresh());
-  window.addEventListener('focus',()=>{if (!loading) refresh();});
-  document.addEventListener('visibilitychange',()=>{if (!document.hidden && !loading) refresh();});
-  submit.hidden=true;queue.hidden=true;refresh();
+    update(async () => {
+      const revision = (draft || await call('/api/application')).revision;
+      const data = {revision, changes:{home:home === 'CUSTOM' ? 'UNKNOWN' : home}};
+      if (home === 'CUSTOM') data.address_fixture = {street:street.value, number:Number(number.value), corpus:corpus.value ? Number(corpus.value) : null};
+      const session = await call('/api/action', data);
+      dirty = false;
+      window.dispatchEvent(new Event('sky:revision-changed'));
+      const available = session.view.available_offer_ids;
+      return (session.view.coverage_reason || 'Адрес проверен.') +
+        (available.length ? ' Доступны ' + available.map(offerName).join(', ') + '.' : '');
+    });
+  };
+
+  alternative.onclick = () => {
+    if (!draft || dirty || alternative.hidden || checkedAddress !== addressKey()) return;
+    update(async () => {
+      await call('/api/action', {revision:draft.revision, changes:{offer:draft.offer}});
+      consumeOffer();
+    });
+  };
+
+  submit.onclick = () => {
+    if (dirty || checkedAddress !== addressKey()) {addressEdited();return;}
+    if (loading || !draft?.ready || draft.order || submit.hidden) return;
+    update(async () => {
+      await call('/api/confirm', {revision:draft.revision});
+      window.dispatchEvent(new Event('sky:revision-changed'));
+    });
+  };
+  window.addEventListener('sky:widget-close', () => update());
+  window.addEventListener('focus', () => update());
+  document.addEventListener('visibilitychange', () => {if (!document.hidden) update();});
+  submit.hidden = queue.hidden = true;
+  update();
 })();
 

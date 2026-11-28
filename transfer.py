@@ -76,7 +76,7 @@ def answer(text, quote):
             wan = quote.get("wan_mbps")
             if not wan:
                 return target + "Скорость порта вашего роутера пока неизвестна. Уточните его модель или укажите измеренную скорость в Мбит/с.", sources
-            mbps = min(quote["speed_mbps"], wan, quote.get("lan_mbps") or wan, mbps or quote["speed_mbps"])
+            mbps = min(quote.get("limit_mbps") or wan, mbps or quote["speed_mbps"])
             sources.append(quote["agreed_router_id"])
         if not mbps:
             return "Для расчёта нужна скорость больше нуля в Мбит/с.", sources

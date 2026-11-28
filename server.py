@@ -45,26 +45,25 @@ def cash(value):
 
 
 def resolve_stated_context(parsed, statement):
-    """Use only a customer's own facts for equipment and demo coverage."""
-    if not statement or parsed["intent"] in ("offtopic", "hold", "submit"):
+    """Keep the selected home and the operator's fixture address consistent."""
+    if not statement or parsed["intent"] == "offtopic":
+        return
+    choices = casework.stated_addresses(statement)
+    if choices is None:
         return
     changes = parsed.setdefault("changes", {})
-    subject = statement.casefold().replace("ё", "е")
-    other_owner = re.search(r"\b(?:у (?:моего |моей )?(?:сосед\w*|брат\w*|друзей|друга|подруги)|(?:сосед|друг|брат) (?:купил|взял))\b", subject)
-    shopping = re.search(r"\b(?:на витрине|в каталоге|в магазине|на вашем сайте|на сайте вижу)\b", subject)
-    if (other_owner or shopping) and "router" in changes:
-        clauses = re.split(r"[.!?;]|,\s*а\s+|\s+а\s+у\s+(?=меня|нас)", subject)
-        own = [part for part in clauses if re.search(r"\b(?:у меня|у нас|мой|моя|моей|свой|наклейке|этикетке|наш роутер)\b", part)
-               and not re.search(r"\b(?:сосед\w*|витрине|каталоге|магазине|если|допустим)\b", part)]
-        owned = language.interpret_facts(". ".join(own), {}).get("changes", {}).get("router") if own else None
-        if owned:
-            changes["router"] = owned
-        else:
-            changes.pop("router", None)
-    if other_owner or re.search(r"\b(?:если|допустим|гипотетически|или|либо|между)\b", subject):
+    if not choices:
+        changes.pop("home", None)
+        if parsed.get("clarify") == "home":
+            parsed.pop("clarify")
         return
-    fixture = casework.address_in_message(statement)
-    if not fixture:
+    if len(choices) > 1:
+        changes.pop("home", None)
+        parsed["clarify"] = "home"
+        return
+    fixture = choices[0]
+    if (parsed.get("clarify") == "home"
+            and re.search(r"\b(?:или|либо|между)\b", statement, re.I)):
         return
     if fixture["ref"] == "DEMO-010":
         if changes.get("home") in ("H1", "H2"):
@@ -80,7 +79,10 @@ def resolve_stated_context(parsed, statement):
 def update_eligibility(context, state, text):
     if not text or "если" in text or "?" in text:
         return
-    if re.search(r"\b(?:я (?:уже (?:ваш |действующий )?|действующий (?:ваш )?|ваш )(?:абонент|клиент)|мы уже (?:ваши |действующие )?(?:абоненты|клиенты))\b", text):
+    current = re.search(r"\b(?:я (?:уже (?:ваш |действующий )?|действующий (?:ваш )?|ваш )(?:абонент|клиент)|мы уже (?:ваши |действующие )?(?:абоненты|клиенты))\b", text)
+    uses_service = re.search(r"(?<!не )\b(?:пользуюсь|пользуемся)\s+(?:уже\s+)?(?:вашим(?:и)?|вашей)\s+"
+                             r"(?:домашним\s+)?(?:интернет\w*|сетью|услуг\w*|связью)\b", text)
+    if current or uses_service:
         context["existing_customer"] = True
     elif re.search(r"\b(?:я новый (?:абонент|клиент)|мы новые (?:абоненты|клиенты))\b", text):
         context.pop("existing_customer", None)
@@ -103,7 +105,7 @@ def promotion_policy(state, context):
     if context.get("existing_customer") or state.get("home") in context.get("previously_connected", []):
         return False
     day = context.get("installation_window")
-    if day:
+    if day and day != installation.UNCONFIRMED:
         return frozenset(key for key, plan in domain.OFFERS.items() if plan["promo_days"] and installation.eligible(day, plan))
     return True
 
@@ -111,9 +113,13 @@ def promotion_policy(state, context):
 def enrich_view(state, context, pending):
     home_id = state.get("home")
     allow_promos = promotion_policy(state, context)
-    view = domain.view(state, allow_promos=allow_promos)
+    terminal = context.get("optical_terminal")
+    view = domain.view(state, allow_promos=allow_promos, terminal_cap=optics.port_cap(terminal))
     window = context.get("installation_window")
-    if window:
+    if window == installation.UNCONFIRMED:
+        view["ready"] = False
+        view["schedule_note"] = "На какое число планируете подключение? Уточню, будет ли действовать акция, прежде чем оформлять заявку."
+    elif window:
         label = installation.label(window)
         view["requested_connection_window"] = window
         view["schedule_note"] = f"Запрошенная дата подключения — {label}." if len(window) == 10 else f"Запрошенный месяц подключения — {label}."
@@ -203,6 +209,10 @@ def reply(parsed, view, *, ask_user_count=False):
     if intent == "hold":
         if topic == "browsing":
             return "Конечно. Посмотрите в своём темпе. Если понадобится объяснить цену или проверить роутер, я здесь."
+        if topic == "price" and quote and isinstance(quote.get("upfront_rub"), int):
+            return f"Первый платёж за выбранные условия — {cash(quote['upfront_rub'])}. Заявку не отправляю."
+        if quote and parsed.get("changes"):
+            return f"В подборе «{quote['offer_label']}», первый платёж — {cash(quote['upfront_rub'])}. Заявку не отправляю."
         return "Хорошо, приостановил оформление. Ваши уточнения остались в расчёте. Чтобы передать его оператору, потребуется ваше подтверждение."
     if view.get("optical_terminal") == "missing" and intent == "submit":
         return optics.MISSING_NOTE
@@ -337,13 +347,20 @@ class Desk:
     @staticmethod
     def order(row):
         return {"id": row["id"], "revision": row["rev"], "kind": row["kind"],
+                "status": row["status"], "status_label": casework.STATUSES[row["status"]],
+                "outcome": row["outcome"], "outcome_label": casework.OUTCOMES.get(row["outcome"]),
                 "quote": json.loads(row["snapshot"]), "created_at": row["created_at"]} if row else None
+
+    ORDER_ROWS = """SELECT o.*, coalesce(s.status, 'received') AS status, r.outcome
+                    FROM orders AS o LEFT JOIN ticket_status AS s ON s.sid=o.sid AND s.ref=o.id
+                    LEFT JOIN consultation_results AS r ON r.sid=o.sid AND r.ref=o.id
+                    WHERE o.sid=?"""
 
     def read(self, sid):
         with self.lock, closing(self.connect()) as db:
             row = db.execute("SELECT * FROM sessions WHERE sid=?", (sid,)).fetchone()
             state = json.loads(row["state"])
-            order = self.order(db.execute("SELECT * FROM orders WHERE sid=? AND rev=?", (sid, row["rev"])).fetchone())
+            order = self.order(db.execute(self.ORDER_ROWS + " AND o.rev=?", (sid, row["rev"])).fetchone())
             chat = self.chat(sid)
             pending = json.loads(row["pending"])
             view = enrich_view(state, json.loads(row["context"]), pending)
@@ -354,7 +371,7 @@ class Desk:
 
     def orders(self, sid):
         with closing(self.connect()) as db:
-            rows = db.execute("SELECT * FROM orders WHERE sid=? ORDER BY rowid DESC", (sid,))
+            rows = db.execute(self.ORDER_ROWS + " ORDER BY o.rowid DESC", (sid,))
             return {"orders": [self.order(row) for row in rows]}
 
     def compare_home(self, sid, alternative):
@@ -529,9 +546,9 @@ class Desk:
                     parsed["intent"] = "update"
                 elif asserted is not None and not cited and billing.mentioned_term(text.casefold()) and re.search(r"\bесли\b|абонемент", text, re.I):
                     parsed["term_preview"] = billing.mentioned_term(text.casefold())
-                date_request = installation.requested(text, domain.CATALOG["checked_at"], bool(current["view"].get("requested_connection_window")))
+                date_request = installation.requested(text, domain.CATALOG["checked_at"], bool(current["view"].get("schedule_note")))
                 if date_request:
-                    date_assertion = installation.requested(statement, domain.CATALOG["checked_at"], bool(current["view"].get("requested_connection_window")))
+                    date_assertion = installation.requested(statement, domain.CATALOG["checked_at"], bool(current["view"].get("schedule_note")))
                     if date_assertion and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
                         parsed["installation_window"] = date_assertion
                     else:
@@ -633,7 +650,7 @@ class Desk:
                 next_context = copy.deepcopy(context)
                 if state.get("home") and "home" in changes and changes["home"] != state["home"]:
                     next_context.pop("optical_terminal", None)
-                if terminal_report:
+                if terminal_report and not (terminal_report == "installed" and optics.port_cap(next_context.get("optical_terminal"))):
                     next_context["optical_terminal"] = terminal_report
                 if parsed.get("installation_window"):
                     next_context["installation_window"] = parsed["installation_window"]

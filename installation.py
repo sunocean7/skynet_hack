@@ -7,34 +7,59 @@ import re
 
 MONTHS = ("январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр")
 MONTH = r"январ[ьяе]|феврал[ьяе]|март[ае]?|апрел[ьяе]|ма[йея]|июн[ьяе]|июл[ьяе]|август[ае]?|сентябр[ьяе]|октябр[ьяе]|ноябр[ьяе]|декабр[ьяе]"
+UNCONFIRMED = "unconfirmed"
+WINDOW = re.compile(
+    rf"\b(?:(?P<day>\d{{1,2}})[./](?P<month>\d{{1,2}})(?:[./](?P<year>20\d{{2}}))?"
+    rf"|(?:(?P<named_day>\d{{1,2}})\s+)?(?P<named_month>{MONTH})(?:\s+(?P<named_year>20\d{{2}}))?"
+    r"|(?P<relative>послезавтра|завтра|сегодня)"
+    r"|через\s+(?:(?P<count>\d{1,3}|одну|один|две|два|три)\s+)?(?P<unit>недел\w*|день|дня|дней))\b"
+)
+
+
+def _as_iso(match, reference, after):
+    if match["relative"]:
+        offset = {"сегодня": 0, "завтра": 1, "послезавтра": 2}[match["relative"]]
+        return (reference + timedelta(days=offset)).isoformat()
+    if match["unit"]:
+        words = {"одну": 1, "один": 1, "две": 2, "два": 2, "три": 3}
+        count = match["count"] or "1"
+        days = int(count) if count.isdigit() else words[count]
+        return (reference + timedelta(days=days * (7 if match["unit"].startswith("недел") else 1))).isoformat()
+    month = (int(match["month"]) if match["month"] else
+             next(i for i, name in enumerate(MONTHS, 1) if match["named_month"].startswith(name)))
+    year = int(match["year"] or match["named_year"] or reference.year + int(month < reference.month))
+    day = int(match["day"] or match["named_day"] or 0)
+    try:
+        value = date(year, month, day or 1)
+    except ValueError:
+        return UNCONFIRMED
+    if after:
+        value += timedelta(days=1 if day else monthrange(year, month)[1])
+    return value.isoformat() if day else value.strftime("%Y-%m")
 
 
 def requested(text, reference, has_previous=False):
     t = text.casefold().replace("ё", "е")
     task = re.search(r"подключ(?:ение|ени[яеи]|иться|ите|ить|аться|аемся|усь|имся)|переезжа\w*|переезд\w*|монтаж\w*", t)
-    correction = has_previous and re.search(r"перенес\w*|исправ\w*|поправк\w*|новая дата|давайте|точнее", t)
+    correction = has_previous and (re.search(r"перенес\w*|исправ\w*|поправк\w*|новая дата|давайте|точнее", t)
+                                   or WINDOW.fullmatch(t.strip(" .!")))
     if not (task or correction):
         return None
     if re.search(r"\b(?:оплач\w*|спиш\w*|плачу|купил\w*|подключилс[ья])\b", t) and not correction:
         return None
     reference = date.fromisoformat(reference)
-    match = re.search(r"\b(\d{1,2})[./](\d{1,2})[./](20\d{2})\b", t)
-    if match:
-        d, m, y = map(int, match.groups())
-    else:
-        match = re.search(r"\b(?:(\d{1,2})\s+)?(" + MONTH + r")(?:\s+(20\d{2}))?\b", t)
-        if not match:
-            return None
-        m = next(i for i, name in enumerate(MONTHS, 1) if match[2].startswith(name))
-        y = int(match[3]) if match[3] else reference.year + int(m < reference.month)
-        d = int(match[1]) if match[1] else 0
-    try:
-        value = date(y, m, d or 1)
-    except ValueError:
-        return None
-    if re.search(r"\bпосле\s*$", t[:match.start()]):
-        value += timedelta(days=1 if d else monthrange(y,m)[1])
-    return value.isoformat() if d else value.strftime("%Y-%m")
+    dates = []
+    last = 0
+    for match in WINDOW.finditer(t):
+        prefix = t[last:match.start()]
+        last = match.end()
+        if re.search(r"\b(?:точнее|перенес\w* на|вместо этого|а лучше)\s*$", prefix):
+            dates.clear()
+        if not re.search(r"\b(?:не|вместо)\s*(?:на\s+)?$", prefix):
+            dates.append(_as_iso(match, reference, bool(re.search(r"\bпосле\s*$", prefix))))
+    if not dates:
+        return UNCONFIRMED if last else None
+    return dates[0] if len(set(dates)) == 1 else UNCONFIRMED
 
 
 def eligible(window, offer):
