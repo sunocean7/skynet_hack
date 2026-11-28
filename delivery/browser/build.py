@@ -74,6 +74,7 @@ static = source / "static"
 dst = dist / "static"
 dst.mkdir(exist_ok=True)
 for name in ("brand.woff2", "demo-label.png", "demo-unreadable.png", "Inter-OFL.txt", "photo.js",
+             "quality.css", "quality.js", "quality-results.json",
              "site-embed.css", "site.css", "site.js", "styles.css", "voice.js", "sky.webp"):
     shutil.copy2(static / name, dst / name)
 shutil.copytree(static / "brandsite" / "assets", dst / "brandsite" / "assets", dirs_exist_ok=True)
@@ -90,6 +91,7 @@ site = static / "site.html"
 index = static / "index.html"
 pages = json.loads((static / "brandsite" / "pages.json").read_text(encoding="utf-8"))["pages"]
 pages = {"/": site, "/site/": site, "/assistant/": index, "/operator/": index, "/status/": index,
+         "/quality/": static / "quality.html",
          **{"/site" + path: static / file for path, file in pages.items()}}
 
 def write(path, content):
@@ -114,8 +116,7 @@ for path, original in pages.items():
     if original == index:
         html = html.replace('id="nav-chat" href="/"', 'id="nav-chat" href="/assistant/"')
         html = html.replace('<div id="notice"', '<p style="margin:.45em 0;color:#30452a">Учебный подбор #1HP. Правила и справочник работают в браузере без Qwen. Заявки остаются в этой вкладке.</p><div id="notice"')
-        html = html.replace('href="/quality" class="text-action">Как проверяли консультанта', 'href="/assistant/" class="text-action">Вернуться к подбору')
-    else:
+    elif original != static / "quality.html":
         html = html.replace("официальный сайт · демо", "учебная копия команды #1HP")
         pos = html.index(">", html.index("<body")) + 1
         html = html[:pos] + ('<div style="text-align:center;background:#213322;color:white;padding:5px 12px;font:14px/1.35 Arial,sans-serif">'
