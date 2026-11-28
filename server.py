@@ -606,7 +606,7 @@ class Desk:
                     parsed["term_preview"] = billing.mentioned_term(text.casefold())
                 limit = budget.parse(text)
                 if limit:
-                    if budget.parse(statement) and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
+                    if budget.parse(statement) and not budget.HYPOTHESIS.search(statement):
                         parsed.setdefault("changes", {}).update(limit)
                         parsed["budget_requested"] = True
                         parsed["intent"] = "update"

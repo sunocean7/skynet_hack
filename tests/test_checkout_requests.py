@@ -69,7 +69,11 @@ class CheckoutRequests(unittest.TestCase):
 
     def test_installation_limit_is_separate_from_monthly_budget_and_recomputed(self):
         self.send("action", changes={"home":"H4", "offer":"T400", "equipment":"keep"})
-        st = self.send("message", text="На монтаж максимум 300 рублей; в месяц готов платить до 1800 рублей.")
+        preview = self.send("message", text="Допустим, на монтаж максимум 300 рублей. Это возможно?")
+        self.assertTrue(preview["view"]["ready"])
+        capped = self.send("message", text="Монтаж для меня допустим только до 300 рублей.")
+        self.assertFalse(capped["view"]["ready"])
+        st = self.send("message", text="Монтаж для меня допустим только до 300 рублей; в месяц готов платить до 1800 рублей.")
         self.assertEqual(st["view"]["monthly_budget_rub"], 1800)
         self.assertIn("300", st["view"]["review_question"])
         self.assertFalse(st["view"]["ready"])

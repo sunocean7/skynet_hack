@@ -18,6 +18,7 @@ FEE_RELEASE = re.compile(r"\b(?:снимаю|снимаем|снимите|от�
                          r"\bбез (?:ограничения|лимита)\b")
 CLAUSES = re.compile(r"[;!?]|\.(?!\d)|,\s*(?=(?:а|но|и|ежемесячно|на тариф|в месяц|за монтаж)\b)|"
                      r"\s+и\s+(?=(?:в месяц|за монтаж|на установку|за подключение)\b)")
+HYPOTHESIS = re.compile(r"\b(?:если|гипотетически)\b|(?:^|[.,;!?]\s*|давайте\s+)допустим\b", re.I)
 
 
 def connection_fee_change(text, quoted_fee=None):
@@ -25,7 +26,7 @@ def connection_fee_change(text, quoted_fee=None):
     words = text.casefold().replace("ё", "е")
     change = {}
     for clause in CLAUSES.split(words):
-        if re.search(r"\b(?:если|допустим|гипотетически|можно ли)\b", clause):
+        if re.search(r"\b(?:если|гипотетически|можно ли)\b|^\s*(?:ну\s+)?допустим\b", clause):
             continue
         if FEE_RELEASE.search(clause) and (FEE.search(clause) or re.search(r"разов\w*\s+(?:плат[её]ж|плат\w*)", clause)):
             if not re.search(r"\bне\s+(?:сним|отмен|убир)", clause):

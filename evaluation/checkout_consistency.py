@@ -112,6 +112,50 @@ def router_label(context, base):
     return "3 equipment updates"
 
 
+def ask(chat, text):
+    replies = chat.locator("#messages .bubble:not(.user)")
+    expect(replies.first).to_be_visible()
+    previous_count = replies.count()
+    chat.get_by_role("textbox", name="Сообщение помощнику").fill(text)
+    chat.get_by_role("button", name="Отправить сообщение").click()
+    expect(replies).to_have_count(previous_count + 1)
+    return replies.last
+
+
+def product_specification(context, base):
+    page = context.new_page()
+    page.goto(base + "/site/", wait_until="domcontentloaded")
+    page.locator("sky-mascot-widget .launcher").click()
+    chat = page.frame_locator("sky-mascot-widget iframe")
+    reply = ask(chat, "У Cudy WR3000 антенны снимаются?")
+    expect(reply).to_contain_text(re.compile(r"4|четыре", re.I))
+    expect(reply).to_contain_text(re.compile(r"несъ[её]мн", re.I))
+    source = reply.locator('a[href^="https://www.cudy.com/"]').first
+    expect(source).to_be_visible()
+    return source.get_attribute("href")
+
+
+def conditional_order(context, base):
+    page = seeded(context, base, "H4")
+    page.locator("sky-mascot-widget .launcher").click()
+    chat = page.frame_locator("sky-mascot-widget iframe")
+    for request, answer in [
+        ("Монтаж для меня допустим только до 300 рублей.", re.compile(r"300")),
+        ("Снимаю ограничение на подключение. Интернет мне подходит только вместе с платным пакетом спортивных каналов.", re.compile(r"канал|пакет", re.I)),
+    ]:
+        expect(ask(chat, request)).to_contain_text(answer)
+        status = page.evaluate("""async () => {
+            const {revision} = await (await fetch('/api/session')).json();
+            return (await fetch('/api/confirm', {method:'POST', headers:{'Content-Type':'application/json'},
+                body:JSON.stringify({revision})})).status;
+        }""")
+        assert status == 422 and not read(page, "orders")["orders"]
+    page.goto(base + "/site/order/")
+    expect(page.locator(".sky-form-status")).to_contain_text("ТВ")
+    expect(page.get_by_role("button", name="Подтвердить и отправить заявку")).to_be_hidden()
+    return "2 confirmations refused, no orders"
+
+
 def stale_checkout(context, base):
     page = seeded(context, base)
     page.goto(base + "/site/order/")
@@ -181,6 +225,8 @@ if __name__ == "__main__":
         timeout = 75000 if args.base else 10000
         expect.set_options(timeout=timeout)
         cases = [
+            ("cited router specification", product_specification),
+            ("conditional order", conditional_order),
             ("address and completed receipt", prepared_at_home),
             ("eligible tariff card", lambda c, b: tariff_card(c, b, "H1")),
             ("ineligible tariff card", lambda c, b: tariff_card(c, b, "H2")),
