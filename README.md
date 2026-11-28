@@ -2,7 +2,7 @@
 
 Прототип команды **#1HP** для пятого кейса SkyNet Signal. Попробуйте посмотреть гигабитный тариф с роутером Archer C54, а затем исправить модель на C64. Из первого платежа исчезнет покупка за 3 500 ₽. Историю можно пройти в том же интерфейсе, который видит жюри в ролике.
 
-[Устройство приложения на одном примере](HOW-IT-WORKS.md) · [Конкурсный ролик, 58 секунд](SkyNet-Signal-final.mp4) · [Презентация со встроенным роликом](delivery/SkyNet-Signal-1HP.pptx) · [Сценарии для проверки](research/product_cases.json) · [Сравнение моделей](evaluation/model_comparison.json).
+[Конкурсный ролик, 58 секунд](SkyNet-Signal-final.mp4) · [Презентация со встроенным роликом](delivery/SkyNet-Signal-1HP.pptx) · [Сценарии для проверки](research/product_cases.json) · [Сравнение моделей](evaluation/model_comparison.json).
 
 ## Запуск сайта
 
