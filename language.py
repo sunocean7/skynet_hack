@@ -200,7 +200,28 @@ def guessed_model(text, token):
     return bool(MODEL_GUESS.search(before) or MODEL_DOUBT_AFTER.match(after))
 
 
+def undecided_equipment(text):
+    """An unresolved choice of where to get the router cannot identify the unit in the order."""
+    stated = assertion_part(text)
+    words = text if stated is None else stated
+    # Later categorical decisions supersede an earlier list of options.
+    words = re.split(r"\b(?:в итоге|окончательно|точно решил[аи]?|все-таки решил[аи]?)\b", words)[-1]
+    if not (DEVICE_PATTERN.search(words) or re.search(r"\b(?:роутер|устройств|оборудован|маршрутизатор)\w*", words)):
+        return False
+    source = re.compile(r"\b(?:сво\w*|соседск\w*|имеющ\w*|стар\w+|одолж\w*|возьм\w*|возьму|"
+                        r"куп\w*|покуп\w*|приобр\w*|ваш\w*|провайдер\w*)\b")
+    for sentence in usage_statements(words):
+        options = re.split(r"\b(?:либо|или)\b", sentence)
+        references_device = (DEVICE_PATTERN.search(sentence) or
+                             re.search(r"\b(?:роутер|устройств|оборудован|маршрутизатор|свой|ваш)\w*\b", sentence))
+        if references_device and len(options) > 1 and sum(bool(source.search(option)) for option in options) > 1:
+            return True
+    return False
+
+
 def _router(text):
+    if undecided_equipment(text):
+        return "UNKNOWN", "router"
     clauses = DEVICE_CLAUSES.split(text)
     # Distinct devices for two possible installation households need a choice.
     if any(len(set(m.lastgroup for m in DEVICE_PATTERN.finditer(part))) > 1
@@ -284,6 +305,8 @@ def _router(text):
 
 
 def _equipment(text):
+    if undecided_equipment(text):
+        return None
     asserted = assertion_part(text)
     text = _selection_clauses(". ".join(usage_statements(text if asserted is None else asserted)))
     # A prohibition on removing an item preserves the existing selection.
@@ -312,6 +335,10 @@ def _equipment(text):
             if re.search(r"\b(?:тариф|подключени|интернет|аренд)\w*\b", words[min(device.start(),verb.start()):max(device.end(),verb.end())]):
                 continue
             withdrawals.append((clause.start() + verb.start(), "keep"))
+    for model in DEVICE_PATTERN.finditer(text):
+        if (re.search(r"\b(?:свой|мой|наш|старый)\s+(?:(?:роутер|tp-link)\s+)?(?:archer\s+)?$", text[:model.start()])
+                and re.match(r"\s+(?:все-таки\s+)?остав(?:лю|им|ляем|ляю)\b", text[model.end():])):
+            withdrawals.append((model.start(), "keep"))
     keep = (r"(?:\b(?:свой|своим|старый|старым|мой|нынешний)\s+(?:роутер\s+)?(?:остав\w*|устраива\w*|обойд\w*|подойдет)|"
             r"\b(?:остав\w*|обойд\w*|сохран\w*|пользова\w*)\s+(?:пока\s+)?(?:сво\w*|стар\w*|нынешн\w*|мой)|"
             r"\b(?:убери\w*|убрать|исключ\w*)\s+(?:из заявки\s+)?(?:нов\w*\s+)?(?:роутер|оборудован|замен)|"

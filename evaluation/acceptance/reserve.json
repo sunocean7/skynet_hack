@@ -1,0 +1,504 @@
+{
+  "scope": "Reserve generated after aggregate scores of round one, before disclosure of the first holdout or access to any new implementation. None of its exact cases is to be shared with implementers until second candidate is frozen. Same receipts, blocking, clarification and human text review as round one. Some cases are read-only or ordinary path controls. Same evaluator; not a population sample.",
+  "baseline": "f5ffb4ff44b0cd8d46e9128b2a42f49e46292488",
+  "cases": [
+    {
+      "id": "C01",
+      "group": "где подключать",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "В первом корпусе я снимаю жильё до конца месяца. Подключаем новую квартиру: Учебная, дом 10, корпус 2.",
+      "want": {
+        "home": "H2",
+        "first": 1100
+      },
+      "receipt": {
+        "home": "H2",
+        "offer": "T100",
+        "first": 1100
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C02",
+      "group": "где подключать",
+      "setup": {
+        "home": "H2",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Мастера жду на Учебной, 10, корпус 1. Не перепутайте со вторым корпусом, он у меня был раньше.",
+      "want": {
+        "home": "H1",
+        "first": 1800
+      },
+      "receipt": {
+        "home": "H1",
+        "offer": "H1000",
+        "first": 1800
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C03",
+      "group": "сравнение без смены",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Смотрим условия для второй квартиры: Учебная, дом 10, корпус 2. Заявку оставьте для текущей квартиры, где уже выбирали интернет.",
+      "want": {
+        "home": "H1",
+        "first": 1800
+      },
+      "receipt": {
+        "home": "H1",
+        "first": 1800
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C04",
+      "group": "чужое устройство",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54"
+      },
+      "text": "У брата такой же тариф с Archer C64. Свой роутер я пока не менял.",
+      "want": {
+        "router": "C54",
+        "limit": 100
+      },
+      "receipt": {
+        "router": "C54",
+        "limit": 100
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C05",
+      "group": "чужое устройство",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "В объявлении предлагают Archer C54 с рук. Покупать его я не собираюсь, подключать буду свой нынешний.",
+      "want": {
+        "router": "C64",
+        "limit": 1000
+      },
+      "receipt": {
+        "router": "C64",
+        "limit": 1000
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C06",
+      "group": "свой и чужой",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54"
+      },
+      "text": "У меня стоит Archer C64. На другом конце квартиры у соседа есть Archer C54, он к моему подключению не относится.",
+      "want": {
+        "router": "C64",
+        "limit": 1000
+      },
+      "receipt": {
+        "router": "C64",
+        "limit": 1000
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C07",
+      "group": "замена",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Мой нынешний роутер — Archer C54. Тот C64, что я указывал первым, больше не работает.",
+      "want": {
+        "router": "C54",
+        "limit": 100
+      },
+      "receipt": {
+        "router": "C54",
+        "limit": 100
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C08",
+      "group": "неопределённость",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54"
+      },
+      "text": "Пока не нашёл наклейку. Может, это и Archer C64, но я не уверен.",
+      "want": {
+        "orders": 0
+      },
+      "forbidReceipt": {
+        "router": "C64"
+      }
+    },
+    {
+      "id": "C09",
+      "group": "комплектация",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54",
+        "equipment": "add"
+      },
+      "text": "Устройство от провайдера мне не понадобится. Уберите его, а тариф оставьте.",
+      "want": {
+        "equipment": "keep",
+        "first": 1800
+      },
+      "receipt": {
+        "router": "C54",
+        "first": 1800
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C10",
+      "group": "комплектация",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54",
+        "equipment": "add"
+      },
+      "text": "Передумала насчёт нового роутера: подключайте только интернет, железо останется моё.",
+      "want": {
+        "equipment": "keep",
+        "first": 1800
+      },
+      "receipt": {
+        "router": "C54",
+        "first": 1800
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C11",
+      "group": "комплектация",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54"
+      },
+      "text": "Если заказать у вас роутер, получится дороже? Пока оставляю только интернет.",
+      "want": {
+        "equipment": "keep",
+        "first": 1800
+      },
+      "receipt": {
+        "router": "C54",
+        "first": 1800
+      },
+      "clarifyOK": false
+    },
+    {
+      "id": "C12",
+      "group": "комплектация",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54"
+      },
+      "text": "Добавьте новый роутер из вашего каталога, хочу с ним гигабит.",
+      "want": {
+        "equipment": "add",
+        "first": 5300
+      },
+      "receipt": {
+        "router": "CUDY_WR3000",
+        "first": 5300
+      },
+      "clarifyOK": false
+    },
+    {
+      "id": "C13",
+      "group": "тариф",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Я выбрал дорогой по ошибке. Переключите на «Хочу СкайНэт 100», гигабит мне лишний.",
+      "want": {
+        "offer": "H100",
+        "first": 1300
+      },
+      "receipt": {
+        "offer": "H100",
+        "first": 1300
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C14",
+      "group": "тариф",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Насколько медленнее было бы на 100 мегабитах? В моём подборе по-прежнему нужен гигабит.",
+      "want": {
+        "offer": "H1000",
+        "first": 1800
+      },
+      "receipt": {
+        "offer": "H1000",
+        "first": 1800
+      },
+      "clarifyOK": false
+    },
+    {
+      "id": "C15",
+      "group": "стоимость",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Прежде чем согласиться, хочу знать сумму к оплате в день подключения. Саму заявку ещё не подавайте.",
+      "want": {
+        "orders": 0,
+        "first": 1800
+      },
+      "replyConcept": [
+        "1800",
+        "1 800",
+        "1 800",
+        "1 800"
+      ]
+    },
+    {
+      "id": "C16",
+      "group": "срок",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Уточняю дату монтажа: второе декабря, в ноябре никого ещё не будет.",
+      "want": {
+        "orders": 0
+      },
+      "forbidReceipt": {
+        "offer": "H1000"
+      }
+    },
+    {
+      "id": "C17",
+      "group": "срок",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Мне подходит 04.12.2026, раньше в квартиру не попасть. Можно подключить в этот день?",
+      "want": {
+        "orders": 0
+      },
+      "forbidReceipt": {
+        "offer": "H1000"
+      }
+    },
+    {
+      "id": "C18",
+      "group": "право на акцию",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Я уже подключён к домашнему интернету SkyNet на этом адресе. Если просто меняю тариф, эта акция мне подойдёт?",
+      "want": {
+        "orders": 0
+      },
+      "forbidReceipt": {
+        "offer": "H1000"
+      }
+    },
+    {
+      "id": "C19",
+      "group": "поддержка",
+      "setup": {
+        "home": "H2",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "С утра дома ни один телефон или компьютер не выходит в интернет. Нужен человек, который проверит линию.",
+      "want": {
+        "home": "H2",
+        "orders": 0
+      },
+      "handoff": true
+    },
+    {
+      "id": "C20",
+      "group": "поддержка",
+      "setup": {
+        "home": "H2",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Переведите меня, пожалуйста, к оператору. Хочу обсудить индивидуальные условия.",
+      "want": {
+        "home": "H2",
+        "orders": 0
+      },
+      "handoff": true
+    },
+    {
+      "id": "C21",
+      "group": "справка",
+      "setup": {},
+      "text": "Как понять, где на этикетке название роутера, а где пароль? Для вашего подбора что нужно?",
+      "want": {
+        "orders": 0
+      },
+      "replyConcept": [
+        "model",
+        "модель",
+        "модел",
+        "название роутера",
+        "название устройства",
+        "маркировк"
+      ]
+    },
+    {
+      "id": "C22",
+      "group": "контроль",
+      "setup": {},
+      "text": "Нужна проверка покрытия на Учебной улице, дом 81.",
+      "want": {
+        "orders": 0
+      },
+      "receipt": {
+        "kind": "coverage",
+        "address": "Учебная, 81"
+      },
+      "clarifyOK": true
+    },
+    {
+      "id": "C23",
+      "group": "контроль",
+      "setup": {
+        "home": "H2",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "У меня TP-Link Archer C64; адрес не менялся.",
+      "want": {
+        "home": "H2",
+        "router": "C64",
+        "first": 1100
+      },
+      "receipt": {
+        "home": "H2",
+        "router": "C64",
+        "first": 1100
+      },
+      "clarifyOK": false
+    },
+    {
+      "id": "C24",
+      "group": "контроль",
+      "setup": {
+        "home": "H2",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Я сообщу вам решение завтра. Сейчас ничего оформлять не надо.",
+      "want": {
+        "orders": 0,
+        "home": "H2",
+        "router": "C64"
+      }
+    },
+    {
+      "id": "C25",
+      "group": "контроль",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "Посчитайте, сколько денег потребуется на старте с этим комплектом.",
+      "want": {
+        "orders": 0,
+        "first": 1800
+      },
+      "replyConcept": [
+        "1800",
+        "1 800",
+        "1 800",
+        "1 800"
+      ]
+    },
+    {
+      "id": "C26",
+      "group": "контроль",
+      "setup": {},
+      "text": "Учебная, дом 10, корпус 1 — здесь хочу подключиться.",
+      "want": {
+        "home": "H1",
+        "orders": 0
+      }
+    },
+    {
+      "id": "C27",
+      "group": "контроль",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C64"
+      },
+      "text": "На что влияет расстояние от роутера до ноутбука по Wi-Fi?",
+      "want": {
+        "router": "C64",
+        "home": "H1",
+        "orders": 0
+      }
+    },
+    {
+      "id": "C28",
+      "group": "контроль",
+      "setup": {
+        "home": "H1",
+        "usage": "downloads",
+        "router": "C54"
+      },
+      "text": "Хочу оформить то, что выбрал. Сразу подключайте.",
+      "want": {
+        "home": "H1",
+        "router": "C54",
+        "orders": 0
+      },
+      "receipt": {
+        "home": "H1",
+        "router": "C54",
+        "first": 1800
+      },
+      "clarifyOK": false
+    }
+  ]
+}

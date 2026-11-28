@@ -7,9 +7,10 @@ from device_text import DEVICE_PATTERN, unmatched_device
 
 
 CATALOGUE = Path(__file__).with_name("rag-data") / "catalog.json"
-ROWS = {chunk["data"]["Параметр"]: chunk for chunk in json.loads(CATALOGUE.read_text(encoding="utf-8"))["chunks"]
-        if chunk["source"]["path"] == "PRODUCT_RAG.md" and chunk["kind"] == "table_row"
-        and chunk["source"]["line_start"] <= 37 and "Параметр" in (chunk["data"] or {})}
+PRODUCT_ROWS = [chunk for chunk in json.loads(CATALOGUE.read_text(encoding="utf-8"))["chunks"]
+                if chunk["source"]["path"] == "PRODUCT_RAG.md" and chunk["source"]["line_start"] <= 37]
+ROWS = {chunk["data"]["Параметр"]: chunk for chunk in PRODUCT_ROWS if "Параметр" in (chunk["data"] or {})}
+PRICE_ROW = next(chunk for chunk in PRODUCT_ROWS if (chunk["data"] or {}).get("product_id") == "cudy-wr3000")
 FIELDS = (
     ("Питание", r"\b(?:питани\w*|напряжени\w*|вольт\w*|ампер\w*|ток)\b"),
     ("Антенны", r"\bантенн\w*\b"),
@@ -33,17 +34,22 @@ OTHER_MAKE = re.compile(r"\b(?:archer|арчер|deco|деко|asus|keenetic|к�
 
 def answer(q, state):
     fields = [name for name, pattern in FIELDS if re.search(pattern, q)]
-    if not fields:
+    discount = re.search(r"\bскидк\w*\b", q) and re.search(r"\b(?:покупк\w*|роутер\w*|wr\s*-?\s*3000)\b", q)
+    if not fields and not discount:
+        return None
+    if "?" not in q and not re.search(r"\b(?:како\w*|кака\w*|каки\w*|сколько|подскаж\w*|можно ли)\b", q):
         return None
     models = list(DEVICE_PATTERN.finditer(q))
     if OTHER_MAKE.search(q) or unmatched_device(q, models) or any(m.lastgroup != "CUDY_WR3000" for m in models):
+        if any(field in ("Питание", "Антенны", "Размещение") for field in fields):
+            return {"topic": "unverified_device", "text": "Для указанной модели в нашей базе нет проверенных сведений "
+                    "об этой характеристике. Подскажите её точное обозначение и аппаратную версию с наклейки.",
+                    "sources": []}
         return None
     if not models:
         refers_to_router = re.search(r"\b(?:мо\w* роутер\w*|у роутера|эт\w* роутер\w*|у него|у него же|в нем|его антенн\w*)\b", q)
         if state.get("router") != "CUDY_WR3000" or not refers_to_router or re.search(r"\b(?:cudy|куди)\s+\w+", q):
             return None
-    if "?" not in q and not re.search(r"\b(?:како\w*|кака\w*|каки\w*|сколько|подскаж\w*|можно ли)\b", q):
-        return None
     rev = VERSION.match(q[models[0].end():]) if models else None
     revision = rev[1].replace(",", ".") if rev else None
     if revision and revision not in ("1", "1.0", "2", "2.0"):
@@ -51,10 +57,16 @@ def answer(q, state):
                 "Для другой версии уточните характеристики по полному обозначению с наклейки.",
                 "sources": [{"title": title, "url": url} for title, url in (SOURCES["1"], SOURCES["2"])]}
     fragments, links, positions = [], [], []
+    if discount:
+        fields.append("Цена покупки")
     for name in fields:
-        row = ROWS[name]
-        value = row["data"]["Значение"]
-        if value is None:
+        row = PRICE_ROW if name == "Цена покупки" else ROWS[name]
+        value = row["data"].get("Значение")
+        if name == "Цена покупки":
+            fragments.append(f"В карточке SkyNet цена покупки {row['data']['Цена покупки, ₽']} ₽. "
+                             "Сведений о скидке на устройство в карточке нет.")
+            keys = ["shop"]
+        elif value is None:
             fragments.append(f"Условия SkyNet по пункту «{name}» уточнит оператор.")
             keys = ["shop"]
         else:

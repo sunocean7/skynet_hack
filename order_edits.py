@@ -10,6 +10,8 @@ QUESTIONS = {
     "router": "Какую модель роутера учесть? Назовите её с наклейки или выберите в карточке.",
     "billing_days": "За какой период вы хотите заплатить? Укажите срок или выберите его в расчёте.",
     "date": "На какую дату планируется подключение? Напишите день и месяц.",
+    "extras": "Отдельная платная опция в расчёт не включена. Её условия уточнит оператор. Если подходит только интернет, напишите «без дополнительных услуг».",
+    "tv": "Платная опция ТВ в расчёт не включена. Оператор может проверить пакет и нужный телеканал. Если подходит один интернет, напишите «без ТВ».",
 }
 EDIT = re.compile(r"\b(?:поменя\w*|меняем|сменить|смените|меняйте|вместо|исправ\w*|поправьте|замен\w*|"
                   r"убер\w*|убрать|вычерк\w*|исключ\w*|отмен\w*|перенес\w*|переоформ\w*|измен\w*|передумал[аи]?)\b|"
@@ -25,11 +27,20 @@ SUBJECTS = {
 }
 DEVICE = re.compile(r"\b(?:роутер\w*|оборудован\w*|маршрутизатор\w*|устройств\w*|модел\w*|железо)\b")
 PAID = re.compile(r"\b(?:покуп\w*|доплат\w*|платн\w*|из (?:заявки|заказа|расчета)|нов\w* роутер\w*)\b")
+ADDON = re.compile(r"\b(?:тв|телевидени\w*|пакет каналов|подписк\w*|телефони\w*|дополнительн\w* услуг\w*)\b")
+ADD_SERVICE = re.compile(r"\b(?:добав\w*|включ\w*|подключ\w*|нуж(?:ен|но|на)|обязательно|только (?:если|при условии))\b")
 
 
 def instructions(statement):
     changes, stays = set(), set()
     for clause in re.split(r"[;!?]|\.\s|,\s*(?=(?:а |но |зато ))", statement.casefold().replace("ё", "е")):
+        if re.search(r"\b(?:только интернет|без (?:дополнительных услуг|платных опций))\b", clause):
+            stays.update(("extras", "tv"))
+        elif re.search(r"\bбез (?:тв|телевидения)\b", clause):
+            stays.add("tv")
+        elif ADDON.search(clause) and ADD_SERVICE.search(clause) and not re.search(
+                r"\b(?:уже включен\w*|включен[аоы]? в|если бы|не (?:нуж\w*|добав\w*|подключ\w*))\b", clause):
+            changes.add("tv" if re.search(r"\b(?:тв|телевидени\w*|канал\w*)\b", clause) else "extras")
         if (not EDIT.search(clause) and not KEEP.search(clause)) or re.search(r"\b(?:если|возможно ли|можно ли)\b", clause):
             continue
         fields = {field for field, pattern in SUBJECTS.items() if re.search(pattern, clause)}
@@ -40,3 +51,7 @@ def instructions(statement):
         else:
             changes.update(fields)
     return changes, stays
+
+
+def explicitly_different(statement):
+    return bool(re.search(r"\b(?:на\s+друг\w*|друг(?:ой|ую|ие)\s+(?:тариф|адрес|модел|роутер))", statement, re.I))

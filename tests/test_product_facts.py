@@ -40,6 +40,7 @@ class SharedCatalogue(unittest.TestCase):
                 ("Можно повесить WR3000 на стену?", ("настенное",), [32]),
                 ("Сколько портов у Cudy WR3000 версии 2.0?", ("Один WAN", "три LAN"), [24]),
                 ("Есть ли гарантия и рассрочка на Cudy WR3000?", ("уточнит оператор",), [15, 16]),
+                ("Какая скидка при покупке Cudy WR3000?", ("Сведений о скидке на устройство",), [9]),
             ]:
                 with self.subTest(question=question):
                     message = ask(question)
@@ -52,6 +53,8 @@ class SharedCatalogue(unittest.TestCase):
             for question in ("Какое питание у Archer C54?", "Какое питание у WR3000 v3?",
                              "Какое питание у WR3000S?", "Какое питание у Cudy M3000?"):
                 with self.subTest(question=question):
-                    self.assertNotIn("12 В", ask(question)["text"])
+                    response = ask(question)["text"]
+                    self.assertNotIn("12 В", response)
+                    self.assertRegex(response, "нет проверенных|другой версии")
             unknown = ask("Какой диаметр штекера питания у Cudy WR3000?")
             self.assertIn("нет подтверждения", unknown["text"])

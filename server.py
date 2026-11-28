@@ -680,7 +680,11 @@ class Desk:
                     self.append(chat, "assistant", f"Обновил сведения в обращении {ref}. Номер сохранился.")
             elif operation in ("message", "action"):
                 changes = parsed.get("changes") or {}
-                satisfied = set(changes) | {field for field in retained_fields if state.get(field) is not None}
+                if requested_edits and order_edits.explicitly_different(text):
+                    # Quoting the old value is not a replacement when the
+                    # visitor explicitly requested a different selection.
+                    changes = {k:v for k,v in changes.items() if not (k in requested_edits and state.get(k) == v)}
+                satisfied = set(changes) | {field for field in retained_fields if field in ("extras", "tv") or state.get(field) is not None}
                 if operation == "message" and len(pending) == 1 and not requested_edits and re.fullmatch(
                         r"(?:нет[, ]+)?(?:оставьте|оставляем|верните) (?:как (?:было|есть)|прежний вариант)[. !]*", text, re.I):
                     satisfied.add(pending[0])
@@ -747,8 +751,9 @@ class Desk:
                     chosen = action_text(changes, after)
                     if chosen:
                         self.append(chat, "user", chosen)
-                if updated_pending and (requested_edits or any(k not in ("home", "router") for k in updated_pending)):
-                    self.append(chat, "assistant", order_edits.QUESTIONS[updated_pending[0]])
+                if updated_pending and (requested_edits or any(k not in ("home", "router") for k in updated_pending)) and not parsed.get("handoff"):
+                    self.append(chat, "assistant", order_edits.QUESTIONS[updated_pending[0]],
+                                handoff_reason="account" if updated_pending[0] in ("extras", "tv") else None)
                 elif parsed.get("handoff") and parsed.get("intent") != "hold":
                     reason = parsed["handoff"]
                     active = casework.open_consultations(db, sid).get(reason)

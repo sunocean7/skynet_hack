@@ -119,3 +119,14 @@ class PurchaseConditions(unittest.TestCase):
         self.perform("action", changes=dict(home="H1", router="C64", usage="downloads"))
         view = self.perform("message", text="Я уже подключён к домашнему интернету SkyNet на этом адресе. Если меняю тариф, эта акция мне подойдёт?")
         self.assertNotIn("H1000", view["available_offer_ids"])
+
+    def test_paid_service_condition_cannot_disappear_from_an_internet_order(self):
+        self.perform("action", changes={"home":"H4", "offer":"T400"})
+        view = self.perform("message", text="Поменяйте тариф на Т-100 и подключите платное ТВ, но только с нужным каналом.")
+        self.assertFalse(view["ready"])
+        self.assertIn("опция", view["review_question"])
+        with self.assertRaises(Problem):
+            self.perform("confirm")
+        self.assertTrue(self.perform("message", text="Оформляйте без дополнительных услуг.")["ready"])
+        self.perform("confirm")
+        self.assertEqual(self.session["order"]["quote"]["offer_id"], "T100")
