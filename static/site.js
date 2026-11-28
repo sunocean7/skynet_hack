@@ -305,7 +305,7 @@
       statusLine(message + (!alternative.hidden ? ' Доступен «' + f.tariff + '». Выберите его, если он подходит.' :
         (draft.kind === 'coverage' ? ' Можно отправить запрос на проверку адреса.' : ' Уточните условия с помощником.')));
     } else {
-      statusLine(info || (draft.ready ? 'Sky заполнил форму. Проверьте условия перед отправкой.' :
+      statusLine(draft.review_question || info || (draft.ready ? 'Sky заполнил форму. Проверьте условия перед отправкой.' :
         f.address ? (draft.advice || draft.address_note || 'Адрес выбран. Уточните задачу и роутер в чате.') :
           'Выберите адрес или перенесите сюда подбор из чата.'));
     }

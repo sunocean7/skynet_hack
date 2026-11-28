@@ -175,7 +175,7 @@ def vendor_files(engine, model, runtime):
 def inputs(engine, model_id, runtime):
     model = LAPTOP_MODELS[model_id]
     files = application_modules()
-    files.update({name: ROOT / name for name in ("Start.cmd","catalog.json","support_passages.json")})
+    files.update({name: ROOT / name for name in ("Start.cmd","catalog.json","support_passages.json","rag-data/catalog.json")})
     for file in sorted((ROOT / "static").rglob("*")):
         if not file.is_file():
             continue

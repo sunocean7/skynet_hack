@@ -728,6 +728,7 @@ function drawSummary(view) {
     budget.append(node("p", "helper", view.budget_note));
     container.append(budget);
   }
+  if (view.review_question) container.append(node("p", "status-line", view.review_question));
   if (view.schedule_note) container.append(node("p", "status-line", view.schedule_note));
   if (view.optical_note) container.append(node("p", view.optical_terminal === "missing" ? "changes" : "status-line", view.optical_note));
   if (view.eligibility_note) {

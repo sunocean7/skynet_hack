@@ -29,6 +29,7 @@ import casework
 import grounding
 import self_check
 import optics
+import order_edits
 from site_routes import snapshot_path
 
 
@@ -89,7 +90,13 @@ def update_eligibility(context, state, text):
         and not re.search(r"\b(?:за (?:маму|папу|бабушку|родителей|друга)|у родителей|в гостях)\b", clause)
         for clause in language.usage_statements(text)
     )
-    if current or uses_service or pays_for_service:
+    connected = any(
+        re.search(r"\b(?:я|мы)\s+(?:уже\s+|давно\s+|сейчас\s+)?подключен(?:а|ы)?\s+к\s+", clause)
+        and re.search(r"\b(?:skynet|скай\s?н[еэ]т|ваш\w*)\b", clause)
+        and re.search(r"\b(?:интернет\w*|сет\w*|услуг\w*)\b", clause)
+        for clause in language.usage_statements(text)
+    )
+    if current or uses_service or pays_for_service or connected:
         context["existing_customer"] = True
     elif re.search(r"\b(?:я новый (?:абонент|клиент)|мы новые (?:абоненты|клиенты))\b", text):
         context.pop("existing_customer", None)
@@ -170,6 +177,9 @@ def enrich_view(state, context, pending):
                                     "У акций этого учебного дома есть условие первого подключения. Обычный тариф по этому адресу должен подтвердить оператор.")
     if pending:
         view["ready"] = False
+        outstanding = next((key for key in pending if key in order_edits.QUESTIONS), None)
+        if outstanding:
+            view["review_question"] = order_edits.QUESTIONS[outstanding]
     optics.describe(view, domain.HOMES.get(home_id, {}), domain.OFFERS.get(view.get("offer"), {}),
                     context.get("optical_terminal"))
     return view
@@ -210,14 +220,16 @@ def summarize_change(before, after):
     return items
 
 
-def reply(parsed, view, *, ask_user_count=False):
+def reply(parsed, view, *, ask_user_count=False, question=""):
     intent, topic, clarify = (parsed.get(key) for key in ("intent", "topic", "clarify"))
     quote = view.get("quote") or {}
     if intent == "hold":
+        if (topic == "price" or knowledge.asks_first_payment(question)) and isinstance(quote.get("upfront_rub"), int):
+            if view.get("optical_terminal") == "missing":
+                return f"По выбранному комплекту — {cash(quote['upfront_rub'])}. Стоимость оптического терминала ещё не известна, поэтому точный первый платёж уточнит специалист. Заявку не отправляю."
+            return f"Первый платёж за выбранные условия — {cash(quote['upfront_rub'])}. Заявку не отправляю."
         if topic == "browsing":
             return "Конечно. Посмотрите в своём темпе. Если понадобится объяснить цену или проверить роутер, я здесь."
-        if topic == "price" and quote and isinstance(quote.get("upfront_rub"), int):
-            return f"Первый платёж за выбранные условия — {cash(quote['upfront_rub'])}. Заявку не отправляю."
         if quote and parsed.get("changes"):
             return f"В подборе «{quote['offer_label']}», первый платёж — {cash(quote['upfront_rub'])}. Заявку не отправляю."
         return "Хорошо, приостановил оформление. Ваши уточнения остались в расчёте. Чтобы передать его оператору, потребуется ваше подтверждение."
@@ -250,6 +262,13 @@ def reply(parsed, view, *, ask_user_count=False):
         return "В справочнике этот адрес относится к деловому объекту. Домашние тарифы здесь недоступны для расчёта. Посмотрите предложенный следующий шаг в карточке."
     if coverage == "pending":
         return "Для проверки нужен учебный адрес. Выберите Учебную, дом 10, корпус 1 или 2. Доступность определяет конкретный дом."
+    if (intent == "update" and topic in ("general", "router") and parsed.get("changes", {}).get("equipment") == "keep"
+            and quote.get("equipment_rub") == 0 and isinstance(quote.get("upfront_rub"), int)
+            and view.get("optical_terminal") != "missing"):
+        text = f"В расчёте «{quote['offer_label']}» со своим роутером. Оборудование — 0 ₽, при подключении — {cash(quote['upfront_rub'])}."
+        if quote.get("limit_mbps"):
+            text += f" С этим роутером по кабелю — до {quote['limit_mbps']} Мбит/с."
+        return text
     if topic in ("comparison", "router"):
         choices = [c for c in view.get("comparison", []) if c.get("limit_mbps")]
         if choices:
@@ -454,15 +473,19 @@ class Desk:
             self.check_revision(body.get("revision"), rev)
         text, parsed, cited, asserted, address_fixture = "", {}, None, None, None
         terminal_report = handoff_receipt = None
+        requested_edits, retained_fields = set(), set()
         if operation == "message":
             text = body.get("text")
             if not isinstance(text, str) or not 0 < len(text.strip()) <= 1200:
                 raise Problem(400, "Введите от 1 до 1200 символов.")
             text = text.strip()
+            asserted = language.assertion_part(text)
+            if current["view"].get("quote"):
+                requested_edits, retained_fields = order_edits.instructions(text if asserted is None else asserted)
             with self.lock:
                 chat = self.chat(sid)
                 support = casework.support_reply(text, chat["messages"][-1], current["view"]["open_consultations"])
-                if support:
+                if support and not requested_edits:
                     message, answer, offer, mode = support
                     chat.pop("regional_reference", None)
                     chat["mode"] = "rules"
@@ -470,7 +493,7 @@ class Desk:
                     self.append(chat, "assistant", answer, trace={"mode": mode}, handoff_reason=offer)
                     return self.read(sid)
                 regional = knowledge.regional_reference(text, chat.get("regional_reference"))
-                if regional:
+                if regional and not requested_edits:
                     with closing(self.connect()) as db, db:
                         db.execute("BEGIN IMMEDIATE")
                         row = db.execute("SELECT rev,journey FROM sessions WHERE sid=?", (sid,)).fetchone()
@@ -483,7 +506,7 @@ class Desk:
                                 {"mode": "catalog", "source_date": domain.CATALOG["checked_at"]})
                     return self.read(sid)
                 chat.pop("regional_reference", None)
-            if casework.status_query(text):
+            if casework.status_query(text) and not requested_edits:
                 with self.lock, closing(self.connect()) as db:
                     chat = self.chat(sid)
                     self.append(chat, "user", text)
@@ -497,7 +520,6 @@ class Desk:
                     cited = knowledge.answer_question(question.strip(), current["state"], current["view"])
                     if cited:
                         break
-            asserted = language.assertion_part(text)
             terminal_report = optics.customer_status(text, bool(current["view"].get("optical_terminal")))
             if cited and cited["topic"] == "optical_link" and asserted is None and not terminal_report:
                 asserted = ""
@@ -522,7 +544,7 @@ class Desk:
             elif re.search(r"(?<!не )\b(?:хочу уйти|хочу отключиться|хочу расторгнуть|перехожу к другому провайдеру)\b", text, re.I):
                 parsed["handoff"] = "account"
             elif operator_request:
-                parsed["handoff"] = casework.suggested_reason(current["view"])
+                parsed["handoff"] = casework.suggested_reason(current["view"], text)
             if parsed["intent"] not in ("submit", "hold") and (cited or grounding.question_only(text)):
                 cited = grounding.grounded_reply(text, current["state"], current["view"], cited)
             if asserted is not None and parsed["intent"] != "offtopic":
@@ -556,7 +578,7 @@ class Desk:
             scheduling_context = bool(current["view"].get("schedule_note"))
             date_request = installation.requested(text, domain.CATALOG["checked_at"], scheduling_context)
             if date_request and not re.search(language.OFF_TOPIC, text, re.I):
-                date_assertion = installation.requested(statement, domain.CATALOG["checked_at"], scheduling_context)
+                date_assertion = installation.requested(statement, domain.CATALOG["checked_at"], True)
                 if date_assertion and not re.search(r"\b(?:если|допустим|гипотетически)\b", statement, re.I):
                     parsed["installation_window"] = date_assertion
                 else:
@@ -658,10 +680,19 @@ class Desk:
                     self.append(chat, "assistant", f"Обновил сведения в обращении {ref}. Номер сохранился.")
             elif operation in ("message", "action"):
                 changes = parsed.get("changes") or {}
-                updated_pending = [field for field in pending if field not in changes]
+                satisfied = set(changes) | {field for field in retained_fields if state.get(field) is not None}
+                if operation == "message" and len(pending) == 1 and not requested_edits and re.fullmatch(
+                        r"(?:нет[, ]+)?(?:оставьте|оставляем|верните) (?:как (?:было|есть)|прежний вариант)[. !]*", text, re.I):
+                    satisfied.add(pending[0])
+                if parsed.get("installation_window") and parsed["installation_window"] != installation.UNCONFIRMED:
+                    satisfied.add("date")
+                updated_pending = [field for field in pending if field not in satisfied]
                 unresolved = parsed.get("clarify")
                 if unresolved in ("home", "router") and unresolved not in updated_pending:
                     updated_pending.append(unresolved)
+                for field in sorted(requested_edits - satisfied):
+                    if field not in updated_pending:
+                        updated_pending.append(field)
                 next_context = copy.deepcopy(context)
                 if state.get("home") and "home" in changes and changes["home"] != state["home"]:
                     next_context.pop("optical_terminal", None)
@@ -716,7 +747,9 @@ class Desk:
                     chosen = action_text(changes, after)
                     if chosen:
                         self.append(chat, "user", chosen)
-                if parsed.get("handoff") and parsed.get("intent") != "hold":
+                if updated_pending and (requested_edits or any(k not in ("home", "router") for k in updated_pending)):
+                    self.append(chat, "assistant", order_edits.QUESTIONS[updated_pending[0]])
+                elif parsed.get("handoff") and parsed.get("intent") != "hold":
                     reason = parsed["handoff"]
                     active = casework.open_consultations(db, sid).get(reason)
                     if active:
@@ -777,7 +810,7 @@ class Desk:
                 else:
                     ask_count = (len(after.get("offers", [])) > 1 and not chat.get("asked_user_count")
                                  and not {"people", "simultaneous_users", "simultaneous_calls"}.intersection(facts))
-                    answer = reply(parsed, after, ask_user_count=ask_count)
+                    answer = reply(parsed, after, ask_user_count=ask_count, question=text)
                     self.append(chat, "assistant", answer)
                     if answer == USAGE_AND_USERS_QUESTION:
                         chat["asked_user_count"] = True

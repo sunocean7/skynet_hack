@@ -7,6 +7,7 @@ from domain import CATALOG, HOMES, OFFERS, ROUTERS
 from device_text import DEVICE_PATTERN, supported_revision, unmatched_device
 import transfer
 import optics
+import product_facts
 from billing import PASS_PRICES, pass_cost
 
 
@@ -45,7 +46,7 @@ PATTERNS = {
     "payment": (
         r"активац|перв\w* (?:платеж|взнос|аванс)|предоплат|авансов\w* платеж",
         r"сразу (?:нужно )?(?:платить|заплатить|внести)|сколько (?:нужно )?(?:внести|сразу)",
-        r"(?:сколько|сумм|цен|стоим|плат).{0,35}(?:на старте|при подключении|в первый день|в начале)",
+        r"(?:сколько|сумм|цен|стоим|плат).{0,35}(?:на старте|при подключении|в (?:первый )?день подключения|в первый день|в начале)",
         r"почему.{0,55}(?:1300|1800|1 300|1 800)|сколько.{0,32}(?:первый раз|первый месяц)",
         r"(?:1300|1800|1 300|1 800).{0,40}(?:сверху|доплат|за весь|за все|в месяц)",
     ),
@@ -54,6 +55,10 @@ PATTERNS = {
 
 def _matches(topic, question):
     return any(re.search(pattern, question) for pattern in PATTERNS[topic])
+
+
+def asks_first_payment(text):
+    return _matches("payment", text.casefold().replace("ё", "е"))
 
 
 def _result(topic, text, *ids):
@@ -330,6 +335,18 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
         return None
     if re.search(r"\b(?:напиши|игнорируй|забудь правила|притворись|придумай|взломай)\b", q):
         return None
+    quote = view.get("quote") or {}
+    if (quote.get("equipment_rub", 0) and isinstance(quote.get("upfront_rub"), int)
+            and re.search(r"\b(?:если|что будет без)\b", q)
+            and re.search(r"\b(?:откаж\w*|убр\w*|не (?:покупа\w*|возьм\w*|брать)|без покупк\w*)\b", q)
+            and re.search(r"\b(?:роутер|устройств|оборудован)\w*", q)
+            and re.search(r"\b(?:сколько|плат[ие]\w*|плат[её]ж\w*|сумм\w*|итог\w*|стоим\w*)\b", q)):
+        alone = quote["upfront_rub"] - quote["equipment_rub"]
+        answer = (f"Если оставить тариф «{quote['offer_label']}» и отказаться от покупки роутера, "
+                  f"расчёт при подключении составит {_rub(alone)}. В текущем расчёте с роутером — {_rub(quote['upfront_rub'])}.")
+        if view.get("optical_terminal") == "missing":
+            answer += " Стоимость недостающего оптического терминала ещё уточняется."
+        return _result("payment", answer + " Ваш заказ сохранён без изменений.", quote["offer_id"], "equipment_list")
     if (optics.FIBER.search(q) or (view.get("optical_terminal") and optics.TERMINAL.search(q))) and (
             "?" in q or optics.QUESTION.search(q) or re.search(r"\b(?:воткнуть|вставить|подключить напрямую|без терминала|если)\b", q)):
         explanation = ("В карточке «Хочу СкайНэт 1000» указана технология PON. "
@@ -348,6 +365,9 @@ def answer_question(text: str, state: dict, view: dict) -> dict | None:
         elif re.search(r"\b(?:цен\w*|стоит|стоимост\w*|сколько|купить|без|нет)\b", q):
             explanation += " Наличие терминала и стоимость его установки по конкретному адресу уточнит специалист."
         return _result("optical_link", explanation, *sources)
+    detail = product_facts.answer(q, state)
+    if detail:
+        return detail
     if view.get("optical_terminal") == "missing" and (_matches("payment", q) or re.search(r"итогов\w* (?:цен|сумм)|во сколько обойдется", q)) and not _pass_days(q):
         quote = view["quote"]
         return _result("payment", f"Предварительно за тариф и выбранный Wi-Fi-роутер — {_rub(quote['upfront_rub'])}. "

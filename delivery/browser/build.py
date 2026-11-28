@@ -65,8 +65,9 @@ if hashlib.sha256(wheel.read_bytes()).hexdigest() != entry["sha256"]:
 
 with zipfile.ZipFile(runtime / "rules.zip", "w", compression=zipfile.ZIP_DEFLATED) as archive:
     for name in ("server.py", "domain.py", "device_text.py", "billing.py", "knowledge.py", "language.py",
-                 "budget.py", "evidence.py", "grounding.py", "installation.py", "casework.py", "self_check.py",
-                 "optics.py", "site_routes.py", "transfer.py", "catalog.json", "support_passages.json"):
+                 "budget.py", "evidence.py", "grounding.py", "installation.py", "casework.py", "order_edits.py", "self_check.py",
+                 "optics.py", "site_routes.py", "transfer.py", "product_facts.py", "catalog.json", "support_passages.json",
+                 "rag-data/catalog.json"):
         archive.write(source / name, name)
     archive.write(here / "browser_runtime.py", "browser_runtime.py")
 

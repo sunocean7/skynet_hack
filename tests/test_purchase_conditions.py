@@ -98,3 +98,24 @@ class PurchaseConditions(unittest.TestCase):
             self.assertEqual(self.perform("message", text=example)["offer"], "H1000")
         view = self.perform("message", text="Я оплачиваю домашний интернет SkyNet в этой квартире уже третий год.")
         self.assertNotIn("H1000", view["available_offer_ids"])
+
+    def test_unfinished_edit_survives_generic_confirmation_and_other_field_changes(self):
+        view = self.perform("message", text="Поменяйте тариф на другой.")
+        self.assertFalse(view["ready"])
+        self.assertIn("тариф", view["review_question"])
+        self.perform("action", changes={"router":"C54"})
+        self.perform("message", text="Да, оформляем.")
+        with self.assertRaises(Problem):
+            self.perform("confirm")
+        self.assertTrue(self.perform("action", changes={"offer":"H100"})["ready"])
+        self.perform("confirm")
+        self.assertEqual(self.session["order"]["quote"]["offer_id"], "H100")
+
+    def test_stated_date_in_a_mixed_question_and_existing_connection(self):
+        view = self.perform("message", text="Мне подходит 04.12.2026, раньше в квартиру не попасть. Можно подключить в этот день?")
+        self.assertEqual(view["requested_connection_window"], "2026-12-04")
+        self.assertNotIn("H1000", view["available_offer_ids"])
+        self.perform("reset")
+        self.perform("action", changes=dict(home="H1", router="C64", usage="downloads"))
+        view = self.perform("message", text="Я уже подключён к домашнему интернету SkyNet на этом адресе. Если меняю тариф, эта акция мне подойдёт?")
+        self.assertNotIn("H1000", view["available_offer_ids"])

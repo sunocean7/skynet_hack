@@ -22,7 +22,10 @@ async function load() {
   model.set(new Uint8Array(first));
   model.set(new Uint8Array(second), first.byteLength);
   const session = await ort.InferenceSession.create(model, {executionProviders: ["wasm"]});
-  return {session, dictionary, head};
+  const resources = {session, dictionary, head};
+  // The first run initializes WASM kernels. Creating the session alone does not.
+  await classify("Проверка готовности поиска.", resources);
+  return resources;
 }
 
 // This model uses case-sensitive BERT WordPiece. Separating punctuation keeps C54, 2.4 and Wi-Fi readable.

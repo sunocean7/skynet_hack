@@ -14,6 +14,24 @@ sys.path.insert(0, str(HERE.parent))
 from verify_browser import site_address
 
 
+def send_question(page, text):
+    replies = page.locator("#messages .bubble:not(.user)")
+    count = replies.count()
+    started = time.perf_counter()
+    page.get_by_role("textbox", name="Сообщение помощнику").fill(text)
+    page.get_by_role("button", name="Отправить сообщение").click()
+    expect(replies).to_have_count(count + 1, timeout=10000)
+    message = page.evaluate("async () => (await (await fetch('/api/session')).json()).messages.at(-1)")
+    assert message["role"] == "assistant" and message["text"]
+    return message, time.perf_counter() - started
+
+
+def cited_placement(message):
+    trace = {"mode": "related-material", "model": "RuBERT-tiny2", "passage_ids": ["wifi-placement"]}
+    return (message.get("trace") == trace
+            and any(source["url"].startswith("https://www.tp-link.com/") for source in message.get("sources", [])))
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--directory", type=Path, default=ROOT / ".runtime/browser-site")
@@ -35,7 +53,15 @@ def main():
         expect(page.locator("#mode")).to_contain_text("В браузере", timeout=120000)
         print(f"Cold session {time.perf_counter()-start:.2f} s")
         rules_worker = next(worker for worker in page.workers if urlsplit(worker.url).path == "/runtime/worker.js")
-        # The chat starts the optional encoder in the background after the session boots.
+        text = next(q["text"] for q in corpus if q["id"] == "q01")
+        ready_at_open = rules_worker.evaluate("() => semanticReady")
+        first, elapsed = send_question(page, text)
+        cited = cited_placement(first)
+        print(f"First chat question: {elapsed:.2f} s; ready before typing: {ready_at_open}; "
+              f"answer: {'cited article' if cited else 'baseline'}")
+        if ready_at_open:
+            assert cited, first
+        # A slow initial transfer may legitimately use the bounded fallback.
         rules_worker.evaluate("""async () => {
           const deadline = performance.now() + 60000;
           while (!semanticReady && performance.now() < deadline) {
@@ -43,13 +69,10 @@ def main():
           }
           if (!semanticReady) throw Error("Chat's background article encoder did not load");
         }""")
-        text = next(q["text"] for q in corpus if q["id"] == "q01")
-        page.get_by_role("textbox", name="Сообщение помощнику").fill(text)
-        page.get_by_role("button", name="Отправить сообщение").click()
-        expect(page.get_by_text("Возможно, вам поможет материал", exact=False).last).to_be_visible(timeout=10000)
-        message = page.evaluate("async () => (await (await fetch('/api/session')).json()).messages.at(-1)")
-        assert message["trace"] == {"mode": "related-material", "model": "RuBERT-tiny2", "passage_ids": ["wifi-placement"]}
-        assert message["sources"][0]["url"].startswith("https://www.tp-link.com/")
+        warm, elapsed = send_question(page, text)
+        assert cited_placement(warm), warm
+        expect(page.locator("#messages .bubble:not(.user)").last.get_by_role("link").first).to_be_visible()
+        print(f"Warm chat question: {elapsed:.2f} s; cited article")
         # Open an isolated interpreter with the rules and corpus served by this URL.
         lexical = rules_worker.evaluate("""async queries => {
           const py = await loadPyodide({indexURL: "/runtime/"});

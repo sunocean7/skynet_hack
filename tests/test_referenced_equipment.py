@@ -5,7 +5,7 @@ import unittest
 from unittest.mock import patch
 
 import casework
-from server import Desk
+from server import Desk, Problem
 
 
 class ReferencedEquipment(unittest.TestCase):
@@ -36,3 +36,32 @@ class ReferencedEquipment(unittest.TestCase):
                     view = desk.mutate(sid, op, {"revision": view["revision"], **payload})
                     self.assertEqual((view["view"]["home"], view["view"]["router"]), (home, router))
                     self.assertIsNone(view.get("pending_clarification"))
+
+    def test_comparison_and_guess_require_a_real_selection_before_checkout(self):
+        with TemporaryDirectory() as temp, patch.dict(os.environ, SKYNET_LANGUAGE="rules"):
+            desk = Desk(Path(temp) / "test.sqlite")
+            sid = desk.session_key(None)
+
+            def message(text):
+                return desk.mutate(sid, "message", {"revision": desk.read(sid)["revision"], "text": text})
+
+            desk.mutate(sid, "action", {"revision": desk.read(sid)["revision"],
+                                        "changes": {"home": "H1", "router": "C54", "usage": "downloads"}})
+            preview = message("Сравниваем условия для другой квартиры: Учебная, дом 10, корпус 2. "
+                              "Заявку оставьте для текущей квартиры.")
+            self.assertEqual(preview["view"]["home"], "H1")
+            self.assertEqual(desk.orders(sid)["orders"], [])
+            chosen = message("Мы сравнивали квартиры, а теперь подключите интернет на Учебной, 10к2.")
+            self.assertEqual(chosen["view"]["home"], "H2")
+            uncertain = message("Пока не нашёл наклейку. Может, это и Archer C64, но я не уверен.")
+            self.assertEqual(uncertain["pending_clarification"], "router")
+            self.assertFalse(uncertain["view"]["ready"])
+            self.assertRegex(uncertain["messages"][-1]["text"], "модел|наклейк")
+            with self.assertRaises(Problem):
+                desk.mutate(sid, "confirm", {"revision": uncertain["revision"]})
+            confirmed = message("Сначала казалось, что это C54. Проверил наклейку — у меня Archer C64.")
+            self.assertIsNone(confirmed["pending_clarification"])
+            self.assertEqual(confirmed["view"]["router"], "C64")
+            self.assertTrue(confirmed["view"]["ready"])
+            unrelated = message("У меня точно Archer C64, но я не уверен, нужен ли гигабит.")
+            self.assertEqual(unrelated["view"]["router"], "C64")

@@ -51,7 +51,11 @@ ADDRESS_BELONGS_TO_OTHER = re.compile(
     rf"^[\s,():—–-]*(?:это\s+)?у\s+{ADDRESS_OWNER}\b")
 KEEP_ADDRESS = re.compile(r"\b(?:адрес(?:\s+подключения)?\s+не\s+(?:меняйте|меняем|менялся)|"
                           r"(?:не\s+меняйте|оставьте|оставляем|сохраняем)\s+(?:(?:прежний|выбранный|тот же)\s+)?адрес|"
+                          r"(?:оставьте|сохраните|оставляем)\s+(?:заявку\s+)?(?:для|по|на|в)\s+"
+                          r"(?:текущ\w*|прежн\w*|выбранн\w*)\s+(?:квартир\w*|адрес\w*|дом\w*)|"
                           r"(?:остается|оставьте|сохраните)\s+(?:тот же|прежний|выбранный)\s+адрес)\b")
+COMPARING_ADDRESS = re.compile(r"\b(?:сравнива\w*|посмотр\w*|смотр\w*|проверя\w*|интересу\w*)\b[^.?!;]{0,55}"
+                               r"\b(?:друг\w*|втор\w*|запасн\w*|соседн\w*)\s+(?:квартир\w*|дом\w*|адрес\w*)\b")
 CORPUS_CORRECTION = re.compile(
     r"\b(?:точнее|поправка|вернее|нужен|правильн\w*|а|теперь)\s*[,.:—-]?\s*"
     r"(?:(?:во?|на)\s+)?(?:корпус(?:е)?\s+([1-9]\d?|перв\w*|втор\w*)|"
@@ -76,10 +80,10 @@ def stated_addresses(text):
         after = text[end:matches[index+1].start() if index+1 < len(matches) else len(text)]
         tail = re.split(r"[.!?;]|,\s*(?:а|но)\s+", after, maxsplit=1)[0]
         selected = re.search(r"\b(?:подключите|подключайте|оформите)\b", before) or re.search(
-            r"\b(?:подключите|подключайте|оформите)\s+(?:сюда|туда|здесь|там)\b", after)
+            r"\b(?:подключите|подключайте|оформите)\s+(?:именно\s+)?(?:сюда|туда|здесь|там)\b", after)
         # For "переезжаю с ... на ..." the old address is not the destination.
         if (re.search(r"\b(?:не|кроме|вместо)\s*$", before)
-                or (OTHER_ADDRESS.search(before) or ADDRESS_BELONGS_TO_OTHER.search(tail)
+                or (OTHER_ADDRESS.search(before) or COMPARING_ADDRESS.search(before) or ADDRESS_BELONGS_TO_OTHER.search(tail)
                     or KEEP_ADDRESS.search(text)) and not selected
                 or PAST_ADDRESS.search(before) and not TARGET_ADDRESS.search(before)
                 or re.search(r"\b(?:если|допустим|гипотетически)\b", before)):
@@ -135,7 +139,7 @@ def form_packet(session):
     return {"revision": session["revision"], "kind": view.get("order_kind"),
             "home": view.get("home"), "address_ref": quote.get("address_ref"),
             "offer": view.get("offer"), "available_offers": view.get("available_offer_ids", []),
-            "address_note": view.get("coverage_reason"),
+            "address_note": view.get("coverage_reason"), "review_question": view.get("review_question"),
             "advice": (view.get("budget_note") if view.get("budget_no_match") else None) or view.get("eligibility_note"),
             "ready": view["ready"], "form": form, "order": session["order"]}
 
@@ -143,13 +147,15 @@ def form_packet(session):
 def requested_operator(text):
     """Offer handoff only for a request. Mentioning a human in a question is insufficient."""
     words = " ".join(text.casefold().replace("ё", "е").split())
+    # A parenthetical «пожалуйста» does not split an imperative from its object.
+    words = re.sub(r"\s*,?\s*\bпожалуйста\b\s*,?\s*", " ", words).strip()
     person = r"(?:оператор|специалист|сотрудник|человек)\w*"
-    if re.search(rf"\b(?:без\s+(?:живого\s+)?{person}|не\s+(?:соединя\w*|передава\w*|зови\w*|звать|хочу|надо|нужен).{{0,26}}{person}|{person}.{{0,14}}\bне (?:нуж\w*|надо|хочу))", words):
+    if re.search(rf"\b(?:без\s+(?:живого\s+)?{person}|не\s+(?:соедин\w*|перевод\w*|перевед\w*|переключ\w*|передав\w*|передай\w*|зови\w*|звать|хочу|надо|нужен).{{0,26}}{person}|{person}.{{0,14}}\bне (?:нуж\w*|надо|хочу))", words):
         return False
     direct = re.fullmatch(rf"(?:жив\w+\s+)?{person}(?:[,\s]+пожалуйста)?[.!?]*", words)
     request = re.search(rf"\b(?:позови(?:те)?|соедини(?:те)?|свяжи(?:те)?|переключи(?:те)?|переведи(?:те)?|передай(?:те)?|передать|"
                         rf"хочу (?:поговорить|связаться)|можно(?: ли)?(?: (?:поговорить|позвать))?|нужен)\s+"
-                        rf"(?:(?:меня|вопрос|на|с|к|жив\w+|пожалуйста)\s+){{0,4}}{person}\b", words)
+                        rf"(?:(?:меня|вопрос|на|со?|к|жив\w+)\s+){{0,4}}{person}\b", words)
     return True if direct or request else None
 
 
@@ -234,7 +240,9 @@ def support_reply(text, previous, open_tickets):
     return None
 
 
-def suggested_reason(view):
+def suggested_reason(view, text=""):
+    if re.search(r"\b(?:индивидуальн\w*|персональн\w*)\s+(?:услови\w*|предложени\w*|скидк\w*|тариф\w*)", text, re.I):
+        return "account"
     if view["coverage"] in ("unknown", "unavailable", "no_offers", "business"):
         return "coverage"
     if view.get("optical_terminal") == "missing" or view.get("router") == "UNKNOWN":

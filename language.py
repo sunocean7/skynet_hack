@@ -184,6 +184,20 @@ POSSIBLE_DEVICE = re.compile(
 RETIRED_DEVICE = re.compile(
     r"\b(?:раньше|прежде|раньше стоял|прошл(?:ый|ая)|предыдущ(?:ий|ая)|сгорел\w*|сломал(?:ся|ась|ось)|"
     r"выбросил[аи]?|отдал[аи]?|подарил[аи]?|сдал[аи]?|продал[аи]?|вернул[аи]?|вышел из строя|больше нет)\b")
+MODEL_GUESS = re.compile(r"\b(?:может(?: быть)?[,]?\s+(?:это|у меня|у нас)|может быть|может(?=,)|вроде(?: бы)?|возможно|"
+                         r"кажется|казалось|думал[аи]?,?\s+что|наверное?|предположительно|похоже(?: на)?|"
+                         r"не уверен[аы]?(?:[, ]+что)?|не точно помню)\b")
+MODEL_DOUBT_AFTER = re.compile(r"^[,\s—–-]*(?:(?:но|хотя)\s+)?(?:(?:я|мы|точно|в модели)\s+)*"
+                              r"(?:не уверен[аы]?|не помню точно|могу ошибаться|под вопросом|наверное|кажется)"
+                              r"(?:\s+в (?:названии|модели))?\s*[.!?;]*$")
+
+
+def guessed_model(text, token):
+    before = DEVICE_CLAUSES.split(text[:token.start()])[-1]
+    # A later observation can correct an earlier guess in the same sentence.
+    before = re.split(r"\b(?:точнее|на самом деле|перепроверил[аи]?|оказалось|теперь точно)\b", before)[-1]
+    after = re.split(r"[.!?;]", text[token.end():], maxsplit=1)[0]
+    return bool(MODEL_GUESS.search(before) or MODEL_DOUBT_AFTER.match(after))
 
 
 def _router(text):
@@ -236,6 +250,10 @@ def _router(text):
         return None, None
     positive = [m for m in owned if not _negated_before(text, m.start())]
     if positive:
+        confirmed = [m for m in positive if not guessed_model(text, m)]
+        if not confirmed or confirmed[-1] is not positive[-1]:
+            return "UNKNOWN", "router"
+        positive = confirmed
         if " или " in text and unmatched_device(text, tokens):
             return "UNKNOWN", "router"
         models = {m.lastgroup for m in positive}
@@ -266,16 +284,29 @@ def _router(text):
 
 
 def _equipment(text):
-    text = _selection_clauses(text)
+    asserted = assertion_part(text)
+    text = _selection_clauses(". ".join(usage_statements(text if asserted is None else asserted)))
+    # A prohibition on removing an item preserves the existing selection.
+    protected = r"\bне\s+(?:(?:надо|нужно|следует|стоит|хочу|прошу)\s+)?(?:убир|убер|убра|удал|вычер|исключ|отмен|сним)\w*"
+    text = re.sub(protected, " ", text)
     # A withdrawal targets a line item. Russian allows the object on either
     # side of the verb, with optional words about the order between the two.
     withdrawals = []
+    device_noun = r"(?:роутер|маршрутизатор|оборудован|устройств|желез)\w*"
+    provider_device = rf"(?:\b(?:нов\w+|ваш\w*|предложен\w+)\s+{device_noun}|\b{device_noun}\s+(?:от\s+)?(?:провайдер|оператор)\w*)"
+    last_provider_device = False
     for clause in re.finditer(r"[^.!?;,]+", text):
         words = clause.group()
-        device = re.search(r"\b(?:роутер|маршрутизатор|оборудован|устройств)\w*", words)
+        provider = re.search(provider_device, words)
+        device = re.search(rf"\b{device_noun}", words)
+        if last_provider_device and not device:
+            device = re.search(r"\b(?:его|ее|это устройство)\b", words)
+        last_provider_device = bool(provider)
         if not device:
             continue
-        for verb in re.finditer(r"\b(?:вычерк|убер[ие]|убрать|убира|исключ|отмен|снимите|снять|отказыва)\w*", words):
+        if provider and re.search(r"\b(?:не понадобится|не пригодится|не нуж\w*|передумал[аи]? насчет)\b", words):
+            withdrawals.append((clause.start() + provider.start(), "keep"))
+        for verb in re.finditer(r"\b(?:вычерк|убер[ие]|убрать|убира|удал|исключ|отмен|снимите|снять|отказыва)\w*", words):
             if _negated_before(words, verb.start()):
                 continue
             if re.search(r"\b(?:тариф|подключени|интернет|аренд)\w*\b", words[min(device.start(),verb.start()):max(device.end(),verb.end())]):
@@ -284,6 +315,7 @@ def _equipment(text):
     keep = (r"(?:\b(?:свой|своим|старый|старым|мой|нынешний)\s+(?:роутер\s+)?(?:остав\w*|устраива\w*|обойд\w*|подойдет)|"
             r"\b(?:остав\w*|обойд\w*|сохран\w*|пользова\w*)\s+(?:пока\s+)?(?:сво\w*|стар\w*|нынешн\w*|мой)|"
             r"\b(?:убери\w*|убрать|исключ\w*)\s+(?:из заявки\s+)?(?:нов\w*\s+)?(?:роутер|оборудован|замен)|"
+            rf"\b{device_noun}\s+(?:останется|будет)\s+(?:мое|моя|мой|моим|свое|своя|свой)\b|"
             r"\bбез (?:нового роутера|замены|покупки)|"
             r"\b(?:откаж\w*|отказ\w*|отмен\w*)\s+(?:от\s+)?(?:покуп\w*|заказ\w*)\s+(?:(?:нового|вашего)\s+)?роутер\w*|"
             r"\b(?:роутер|оборудование|замену)\s+(?:покупать|брать|заказывать)\s+не\s+(?:буд\w*|хочу|нужно)|"

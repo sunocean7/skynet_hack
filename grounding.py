@@ -118,7 +118,7 @@ def grounded_reply(text, state, view, cited=None, *, selection_audit=None):
     if not isinstance(text, str) or len(text) > 4096:
         return cited
     if cited and cited.get("topic") != "router_limits":
-        return {**cited, "trace": {"mode": "catalog", "passage_ids": [], "model": None}}
+        return {"trace": {"mode": "catalog", "passage_ids": [], "model": None}, **cited}
     docs = retrieve(text) if question_only(text) else []
     # If the customer names a model, preserve the exact, versioned port spec. For a
     # placement question like «где поставить роутер для хорошей скорости?» use the

@@ -47,7 +47,8 @@ def requested(text, reference, has_previous=False):
         t = "; ".join(s for s in segments if re.search(r"подключ\w*|монтаж\w*", s) or not re.search(
             r"ключи|забирать ключ|забира\w* ключ|передач\w* ключ|получ\w* ключ|переезд|переезжа\w*|оплат\w*", s))
     task = re.search(r"подключ(?:ение|ени[яеи]|иться|ите|ить|аться|аемся|усь|имся)|переезжа\w*|переезд\w*|монтаж\w*", t)
-    correction = has_previous and (re.search(r"перенес\w*|исправ\w*|поправк\w*|новая дата|давайте|точнее", t)
+    correction = has_previous and (re.search(r"перенес\w*|исправ\w*|поправк\w*|новая дата|давайте|точнее|"
+                                             r"\b(?:мне|нам)\s+(?:подходит|удобн\w*)\b|\b(?:выбираю|запишите|согласен на|согласна на)\b", t)
                                    or WINDOW.fullmatch(t.strip(" .!")))
     if not (task or correction):
         return None
