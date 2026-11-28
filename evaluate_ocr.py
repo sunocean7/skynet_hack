@@ -87,12 +87,15 @@ def run(browser, base_url, cases):
     status = panel.locator('[aria-live="polite"]')
     total = {"correct_model": 0, "correct_abstention": 0, "missed_known": 0, "wrong_model": 0, "runtime_error": 0}
     results = []
+    ambiguous_choices = None
     for name, expected, path in cases:
         panel.locator("input[type=file]").set_input_files(path)
         status.filter(has_text="Выделите строку с моделью").wait_for(timeout=8000)
         panel.get_by_role("button", name="Прочитать модель", exact=True).click()
         status.filter(has_text=re.compile("Похоже на|Не удалось уверенно|Локальное распознавание недоступно")).wait_for(timeout=42000)
         text = status.inner_text()
+        if name == "two-models":
+            ambiguous_choices = sorted(panel.get_by_role("button", name=re.compile("^У меня ")).all_text_contents())
         models = {"Archer C50":"C50", "Archer C54":"C54", "Archer C64":"C64", "Cudy WR3000":"CUDY_WR3000",
                   "Cudy M3000":"CUDY_M3000", "Deco M4":"DECO_M4", "TL-WR850N":"WR850N", "TL-WR740N":"WR740N"}
         actual = next((code for label,code in models.items() if label in text), None)
@@ -126,10 +129,50 @@ def run(browser, base_url, cases):
                 pass
     print(f"Summary: {total}; writes while selecting and reading: {during_ocr}; "
           f"confirmation POST contained only enum and revision: {accepted_enum_only}", flush=True)
+    ambiguous_path = next(path for name, _, path in cases if name == "two-models")
+    panel.locator("input[type=file]").set_input_files(ambiguous_path)
+    status.filter(has_text="Выделите строку с моделью").wait_for()
+    before_choice = len(writes)
+    panel.get_by_role("button", name="Прочитать модель", exact=True).click()
+    candidate = panel.get_by_role("button", name="У меня TP-Link Archer C54", exact=True)
+    candidate.wait_for(timeout=42000)
+    assert len(writes) == before_choice
+    candidate.click()
+    status.filter(has_text="подтверждённое название TP-Link Archer C54").wait_for()
+    assert len(writes) == before_choice + 1
+    sent = json.loads(writes[-1][2])
+    assert writes[-1][:2] == ("POST", base_url + "/api/action") and set(sent) == {"revision", "changes"} and sent["changes"] == {"router":"C54"}
     page.close()
-    return {"cases":results, "outcomes":total, "writes_during_recognition":during_ocr,
+    return {"cases":results, "outcomes":total, "writes_during_recognition":during_ocr, "ambiguous_choices":ambiguous_choices,
             "confirmation_contains_only_enum_and_revision":accepted_enum_only,
-            "passed":not (during_ocr or not accepted_enum_only or total["wrong_model"] or total["runtime_error"] or total["missed_known"])}
+            "passed":not (during_ocr or not accepted_enum_only or total["wrong_model"] or total["runtime_error"] or total["missed_known"])
+            and ambiguous_choices == ["У меня TP-Link Archer C54", "У меня TP-Link Archer C64"]}
+
+
+def verify_slow_read(browser, base_url):
+    """A stalled OCR download must leave a working, catalog-only manual confirmation."""
+    page = browser.new_page()
+    page.add_init_script("window.Tesseract = {createWorker: () => new Promise(() => {})};")
+    writes = []
+    page.on("request", lambda req: writes.append(req.post_data_json) if req.method == "POST" else None)
+    page.goto(base_url)
+    page.locator("#photo-details > summary").click()
+    panel = page.locator("#router-photo")
+    panel.get_by_role("button", name="Пример наклейки").click()
+    panel.get_by_role("button", name="Прочитать модель", exact=True).click()
+    panel.get_by_text("Первое чтение может занять время", exact=False).wait_for(timeout=10000)
+    panel.get_by_text("Ввести модель вручную", exact=True).click()
+    field = panel.get_by_role("combobox", name="Модель роутера с наклейки")
+    field.fill("Wi-Fi Password: DEMO, Archer C64")
+    confirm = panel.get_by_role("button", name="Подтвердить модель", exact=True)
+    confirm.click()
+    panel.get_by_text("Такой модели пока нет", exact=False).wait_for()
+    assert not writes, "Unconfirmed or unrecognized label content was submitted"
+    field.fill("Archer C64")
+    confirm.click()
+    panel.get_by_text("В расчёт передано подтверждённое название", exact=False).wait_for()
+    assert len(writes) == 1 and set(writes[0]) == {"changes","revision"} and writes[0]["changes"] == {"router":"C64"}
+    page.close()
 
 
 def main():
@@ -150,6 +193,8 @@ def main():
                     browser = browser_tool.chromium.launch(executable_path=args.browser, headless=True)
                     try:
                         report = run(browser, f"http://127.0.0.1:{httpd.server_port}", samples)
+                        verify_slow_read(browser, f"http://127.0.0.1:{httpd.server_port}")
+                        report["manual_fallback_while_loading"] = True
                     finally:
                         browser.close()
             finally:

@@ -9,6 +9,8 @@
     return node;
   };
   const input = el('input', '', { type: 'file', accept: 'image/jpeg,image/png,image/webp', ariaLabel: 'Выбрать фотографию наклейки' });
+  const guide = el('p', 'Переверните роутер и найдите строку ');
+  guide.append(el('mark', 'Model: Archer C64'), '. Сфотографируйте свою модель и версию (Ver.), закрыв пароль Wi-Fi пальцем.');
   const examples = el('div', '', { className: 'photo-examples' });
   const clearExample = el('button', 'Пример наклейки', { type: 'button' });
   const badExample = el('button', 'Стёртая модель', { type: 'button' });
@@ -29,17 +31,31 @@
   const rightLine = slider('Справа', 100);
   const run = el('button', 'Прочитать модель', { type: 'button', hidden: true });
   const cancel = el('button', 'Убрать фото', { type: 'button', hidden: true });
-  const status = el('p', 'Изображение обрабатывается в этом браузере. Можно выбрать учебный пример.');
+  const status = el('p', 'Фото останется в вашем браузере.');
   status.setAttribute('aria-live', 'polite');
   const accept = el('button', '', { type: 'button', hidden: true });
-  panel.append(input, examples, preview, crop, run, cancel, status, accept);
+  const alternatives = el('div', '', { className: 'photo-examples', hidden: true });
+  const manual = el('button', 'Ввести модель вручную', { type: 'button' });
+  const manualForm = el('form', '', { hidden: true, id: 'photo-manual-entry' });
+  manual.setAttribute('aria-expanded', 'false');
+  manual.setAttribute('aria-controls', manualForm.id);
+  const manualInput = el('input', '', { type: 'text', maxLength: 64, placeholder: 'Например, Archer C64', autocomplete: 'off', ariaLabel: 'Модель роутера с наклейки' });
+  manualInput.setAttribute('list', 'photo-models');
+  const modelList = el('datalist', '', { id: 'photo-models' });
+  const manualSubmit = el('button', 'Подтвердить модель', { type: 'submit' });
+  const manualNote = el('p', '');
+  manualNote.setAttribute('role', 'status');
+  manualForm.append(manualInput, modelList, manualSubmit, manualNote);
+  panel.append(guide, input, examples, manual, manualForm, preview, crop, run, cancel, status, alternatives, accept);
   let source = null;
   let currentId = 0;
   let detected = null;
   let library;
   let pending = false;
+  let applying = false;
   const names = { C50:'TP-Link Archer C50', C54:'TP-Link Archer C54', C64:'TP-Link Archer C64', CUDY_WR3000:'Cudy WR3000',
     CUDY_M3000:'Cudy M3000 (1.0)', DECO_M4:'TP-Link Deco M4', WR850N:'TP-Link TL-WR850N', WR740N:'TP-Link TL-WR740N (V5)' };
+  for (const name of Object.values(names)) modelList.append(el('option', '', { value: name }));
 
   const modelField = /\bMODEL(?:\s+(?:NO|NUMBER|NAME)\.?)?\s*[:;.-]?\s*/;
   const privateField = /\b(?:SSID|PASSWORD|PASSW(?:OR)?D|PIN|NETWORK\s+KEY|WI-?FI\s+(?:NAME|KEY)|MAC|S\s*\/\s*N)\b/;
@@ -75,7 +91,8 @@
     if (versions.size > 1) return { model: null, blocked: true };
     const revision = versions.size ? [...versions][0] : null;
     const seen = new Set();
-    let strong = false;
+    const strongModels = new Set();
+    const legible = new Set();
     let precedingPrivateField = false;
     for (const line of lines) {
       const value = line.text.normalize('NFKC').toUpperCase().trim();
@@ -90,13 +107,15 @@
       const model = catalogModel(after.split(nextField, 1)[0], revision);
       if (model) {
         seen.add(model);
-        if (line.confidence >= 65) strong = true;
+        if (line.confidence >= 40) legible.add(model);
+        if (line.confidence >= 65) strongModels.add(model);
       } else if (field && line.confidence >= 65) {
         // A second explicit but unsupported model (or revision) must prevent guessing.
         return { model: null, blocked: true };
       }
     }
-    return { model: strong && seen.size === 1 ? [...seen][0] : null, blocked: seen.size > 1 };
+    return { model: seen.size === 1 && strongModels.size === 1 ? [...strongModels][0] : null,
+      candidates: [...legible], blocked: seen.size > 1 };
   }
   function runtime() {
     if (!library) {
@@ -114,6 +133,11 @@
   function release() {
     if (source) source.close();
     source = null;
+  }
+  function resetReading() {
+    detected = null;
+    alternatives.replaceChildren();
+    alternatives.hidden = true;
   }
   function controls() {
     const available = !!source;
@@ -153,12 +177,12 @@
       if (event.target === start) start.value = Math.max(0, Number(end.value) - 4);
       else end.value = Math.min(100, Number(start.value) + 4);
     }
-    detected = null; controls(); draw();
+    resetReading(); controls(); draw();
   }
   for (const range of [topLine, bottomLine, leftLine, rightLine]) range.oninput = changeCrop;
   async function loadPhoto(getBlob) {
     const id = ++currentId;
-    release(); detected = null; pending = false; controls();
+    release(); resetReading(); pending = false; controls();
     try {
       const blob = await getBlob();
       if (!blob || blob.size > 15 * 1024 * 1024) throw new Error();
@@ -188,16 +212,24 @@
   function clear(message) {
     ++currentId; release();
     input.value = ''; preview.width = preview.height = 1;
-    detected = null; pending = false; controls();
+    resetReading(); pending = false; controls();
+    manualForm.hidden = true; manual.setAttribute('aria-expanded', 'false');
+    manualInput.value = ''; manualNote.textContent = '';
     status.textContent = message;
   }
   cancel.onclick = () => clear('Фото убрано. Можно выбрать другое или указать модель в чате.');
+  panel.closest('details').addEventListener('toggle', event => {
+    if (event.target.open) runtime().catch(() => {});
+  });
   run.onclick = async () => {
     if (!source || pending) return;
     const id = currentId;
-    pending = true; detected = null; controls();
+    pending = true; resetReading(); controls();
     status.textContent = 'Читаю надпись на этом устройстве…';
     let worker, deadline, expired = false;
+    const slowNotice = setTimeout(() => {
+      if (id === currentId && pending) status.textContent = 'Первое чтение может занять время. Можно уже ввести модель вручную.';
+    }, 6000);
     try {
       const bounds = selection(source.width, source.height);
       const scale = Math.min(2, 1600 / bounds.width, 1000 / bounds.height);
@@ -207,53 +239,87 @@
       canvas.getContext('2d').drawImage(source, bounds.x, bounds.y, bounds.width, bounds.height,
         0, 0, canvas.width, canvas.height);
       // A separate timeout also resolves worker bootstrap failures in older browsers.
-      const recognize = async () => {
+      const recognize = async (onWorkerError) => {
         const api = await runtime();
         if (id !== currentId || expired) return;
         worker = await api.createWorker('eng', 1, { workerPath:'/ocr-assets/worker.min.js',
-          corePath:'/ocr-assets', langPath:'/ocr-assets', workerBlobURL:false, errorHandler: () => {} });
+          corePath:'/ocr-assets', langPath:'/ocr-assets', workerBlobURL:false, errorHandler: onWorkerError });
         if (id !== currentId || expired) { await worker.terminate(); return; }
         // Trust the confidence of the model line. Barcodes and certification marks degrade the page average.
         const singleLine = canvas.width / canvas.height > 8;
         const modes = singleLine ? ['7'] : ['6', canvas.width / canvas.height > 3 ? '7' : '11'];
+        const candidates = new Set();
         for (const mode of modes) {
           await worker.setParameters({ tessedit_pageseg_mode: mode });
           const {data} = await worker.recognize(canvas, {}, { blocks: true });
           if (id !== currentId || expired) return;
           const reading = readModel(data);
-          detected = reading.model;
-          if (detected || reading.blocked) break;
+          if (reading.blocked && !reading.candidates) {
+            candidates.clear();
+            break;
+          }
+          for (const model of reading.candidates) candidates.add(model);
+          if (reading.model && candidates.size === 1) detected = reading.model;
+          if (detected || reading.blocked || candidates.size > 1) break;
+        }
+        if (candidates.size === 2) {
+          for (const model of candidates) {
+            const choice = el('button', 'У меня ' + names[model], { type: 'button' });
+            choice.onclick = () => applyModel(model);
+            alternatives.append(choice);
+          }
+          alternatives.hidden = false;
         }
         if (detected) {
           status.textContent = 'Похоже на ' + names[detected] + '. Сверьте с наклейкой.';
           accept.textContent = 'Подтвердить ' + names[detected];
+        } else if (!alternatives.hidden) {
+          status.textContent = 'Не удалось уверенно выбрать одну модель. Сверьте цифры в строке Model и нажмите своё название.';
         } else {
           status.textContent = 'Не удалось уверенно прочитать одну известную модель. Выделите строку крупнее или укажите модель вручную.';
         }
       };
-      await Promise.race([recognize(), new Promise((_, reject) => {
-        deadline = setTimeout(() => { expired = true; reject(new Error('OCR timeout')); }, 35000);
-      })]);
+      await new Promise((resolve, reject) => {
+        deadline = setTimeout(() => reject(new Error('OCR timeout')), 75000);
+        recognize(reject).then(resolve, reject);
+      });
     } catch {
       if (id === currentId) status.textContent = 'Локальное распознавание недоступно. Укажите модель вручную или попросите оператора проверить оборудование.';
     } finally {
-      clearTimeout(deadline);
-      if (worker) await worker.terminate().catch(() => {});
+      expired = true;
+      clearTimeout(deadline); clearTimeout(slowNotice);
       if (id === currentId) { pending = false; controls(); }
+      if (worker) await worker.terminate().catch(() => {});
     }
   };
-  accept.onclick = async () => {
-    const model = detected;
-    if (!model || typeof window.acceptRouterPhotoModel !== 'function') return;
-    accept.disabled = true;
+  async function applyModel(model) {
+    if (!Object.hasOwn(names, model) || applying || typeof window.acceptRouterPhotoModel !== 'function') return;
+    const id = currentId;
+    const hadPhoto = !!source;
+    applying = true; accept.disabled = manualSubmit.disabled = true;
     try {
       const result = await window.acceptRouterPhotoModel(model);
       if (result === false) throw new Error();
-      clear('В расчёт передано подтверждённое название ' + names[model] + '. Фото убрано.');
+      if (id === currentId) clear('В расчёт передано подтверждённое название ' + names[model] + '.' + (hadPhoto ? ' Фото убрано.' : ''));
     } catch {
-      status.textContent = 'Расчёт изменился. Проверьте актуальный выбор и повторите подтверждение.';
-    } finally { accept.disabled = false; }
+      if (id === currentId) status.textContent = 'Не удалось обновить подбор. Проверьте связь и повторите подтверждение.';
+    } finally { applying = false; accept.disabled = manualSubmit.disabled = false; }
+  }
+  accept.onclick = () => applyModel(detected);
+  manual.onclick = () => {
+    manualForm.hidden = !manualForm.hidden;
+    manual.setAttribute('aria-expanded', String(!manualForm.hidden));
+    if (!manualForm.hidden) manualInput.focus();
   };
+  manualForm.onsubmit = event => {
+    event.preventDefault();
+    const value = manualInput.value.normalize('NFKC').trim().toUpperCase();
+    const exact = Object.keys(names).find(code => names[code].toUpperCase() === value);
+    const model = exact || catalogModel(value, null);
+    if (model) applyModel(model);
+    else manualNote.textContent = 'Такой модели пока нет в справочнике. Можно сверить название со списком или продолжить подбор без фотографии.';
+  };
+  manualInput.oninput = () => { manualNote.textContent = ''; };
   window.addEventListener('sky-reset-photo', () => clear('Можно выбрать новую наклейку.'));
   controls();
 })();

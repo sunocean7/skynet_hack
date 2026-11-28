@@ -8,4 +8,4 @@
 *.mp4 binary
 *.pptx binary
 # The manufacturer-label trials pin the exact shipped browser OCR program.
-static/photo.js -text
+static/photo.js -text whitespace=trailing-space,space-before-tab,cr-at-eol
