@@ -40,6 +40,16 @@ python -m unittest discover -s tests
 python evaluate_product.py --mode rules
 ```
 
+На 24 учебных историях версия с Qwen прошла 24, версия с одними правилами — 22. Оба варианта сохранили правильную цену и количество заявок во всех случаях, где проверялось оформление. Люди в испытании не участвовали. [Сценарии](research/product_cases.json) · [Результат по каждой истории](evaluation/product_results_4b.json).
+
+Для повтора сравнения запустите полную версию через `Start.cmd`. Во втором окне PowerShell из корня репозитория выполните команды ниже. Проверка создаёт отдельную временную базу.
+
+```powershell
+$env:SKYNET_LOCAL_URL = 'http://127.0.0.1:18772/v1'
+$env:SKYNET_LOCAL_MODEL = 'Qwen3.5-4B'
+python evaluate_product.py --mode both
+```
+
 [Протокол браузерных сценариев](evaluation/laptop_browser_4b.json) · [Проверка чтения заводских наклеек](evaluation/ocr_reserve_results.json) · [Сравнение локальных моделей](evaluation/laptop_model_results.json). Результаты получены на учебных сценариях.
 
 На 24 новых вопросах обычный поиск выбрал подходящую статью или верно пропустил вопрос в 14 случаях. С RuBERT — в 19. Для одного из шести вопросов вне базы модель предложила материал о частотах Wi-Fi вместо отказа. [Вопросы](evaluation/semantic_questions.json) · [Ответы и условия проверки](evaluation/semantic_holdout_results.json).
