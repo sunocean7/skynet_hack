@@ -8,3 +8,14 @@
 /dataSources.local.xml
 /.idea
 /ai-website-cloner-template/
+
+# Secrets & local env
+.dev.vars
+.env
+.env.*
+!.dev.vars.example
+
+# Dependencies, Wrangler & build artifacts
+node_modules/
+.wrangler/
+worker/dist/

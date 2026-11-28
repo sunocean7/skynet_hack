@@ -1,0 +1,17 @@
+# LLM provider: workers-ai | gemini | openai-compatible
+LLM_PROVIDER=workers-ai
+LLM_MODEL=@cf/qwen/qwen2.5-7b-instruct-fp8-fast
+
+# Required only when LLM_PROVIDER is gemini or openai-compatible
+LLM_API_KEY=
+LLM_BASE_URL=
+
+# Optional demo date override (YYYY-MM-DD) for testing promos after 2026-11-30
+DEMO_DATE_OVERRIDE=
+
+# Admin bearer token for GET /api/metrics
+ADMIN_TOKEN=change-me-local-admin-token
+
+# Offline Vectorize indexing script only (scripts/index-vectorize.mjs)
+CF_ACCOUNT_ID=90c7f91ac7e96d15b3e603761c65ee0c
+CF_API_TOKEN=

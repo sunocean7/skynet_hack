@@ -1,0 +1,22 @@
+{
+  "name": "skynet-assistant-workspace",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Cloudflare Worker + RAG backend and scripts for SkyNet Assistant",
+  "scripts": {
+    "rag:export": "py -3 .agents/skills/rag-markdown-to-json/scripts/export_rag.py TARIFS_RAG.md PRODUCT_RAG.md --output rag-data/catalog.json",
+    "rag:seed": "node scripts/build-rag-and-seed.mjs",
+    "rag:vectorize:dry": "node scripts/index-vectorize.mjs --dry-run",
+    "rag:vectorize": "node scripts/index-vectorize.mjs",
+    "db:migrate:local": "npx.cmd wrangler d1 migrations apply skynet-assistant-db --local",
+    "db:migrate:remote": "npx.cmd wrangler d1 migrations apply skynet-assistant-db --remote",
+    "dev": "npx.cmd wrangler dev --local",
+    "dev:worker": "npx.cmd wrangler dev --local --assets .wrangler/empty-assets",
+    "deploy": "npx.cmd wrangler deploy",
+    "typecheck": "npx.cmd tsc --noEmit -p worker/tsconfig.json"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^4.20250101.0",
+    "typescript": "^5.8.2"
+  }
+}

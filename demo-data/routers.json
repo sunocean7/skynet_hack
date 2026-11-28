@@ -1,22 +1,93 @@
 ﻿{
-    "source":  "mixed",
-    "routers":  [
-                    {
-                        "id":  "cudy-wr3000",
-                        "model":  "Cudy WR3000",
-                        "hardware_revision":  null,
-                        "wan_port_mbps":  1000,
-                        "max_lan_port_mbps":  1000,
-                        "wifi_standard":  "Wi-Fi 6",
-                        "measured_routing_mbps":  null,
-                        "measured_wifi_mbps":  null,
-                        "offer":  {
-                                      "type":  "purchase",
-                                      "price_rub":  3500
-                                  },
-                        "source":  "../PRODUCT_RAG.md",
-                        "snapshot_date":  "2026-11-27",
-                        "requires_ont_for_pon":  true
-                    }
-                ]
+  "source": "mixed",
+  "routers": [
+    {
+      "id": "cudy-wr3000",
+      "model": "Cudy WR3000",
+      "hardware_revision": null,
+      "wan_port_mbps": 1000,
+      "max_lan_port_mbps": 1000,
+      "wifi_standard": "Wi-Fi 6",
+      "measured_routing_mbps": null,
+      "measured_wifi_mbps": null,
+      "offer": {
+        "type": "purchase",
+        "price_rub": 3500
+      },
+      "source": "../PRODUCT_RAG.md",
+      "snapshot_date": "2026-11-27",
+      "requires_ont_for_pon": true,
+      "device_role": "router"
+    },
+    {
+      "id": "demo-router-r100",
+      "model": "DemoRouter R100",
+      "hardware_revision": null,
+      "wan_port_mbps": 100,
+      "max_lan_port_mbps": 100,
+      "wifi_standard": "Wi-Fi 4 (802.11n)",
+      "measured_routing_mbps": null,
+      "measured_wifi_mbps": null,
+      "offer": null,
+      "source": "synthetic_demo",
+      "snapshot_date": "2026-11-27",
+      "requires_ont_for_pon": true,
+      "device_role": "router"
+    },
+    {
+      "id": "eltex-ntu-1l",
+      "model": "Eltex NTU-1L",
+      "hardware_revision": null,
+      "wan_port_mbps": 1000,
+      "max_lan_port_mbps": 1000,
+      "wifi_standard": null,
+      "measured_routing_mbps": null,
+      "measured_wifi_mbps": null,
+      "offer": {
+        "type": "purchase_or_rent",
+        "price_rub": 1800,
+        "monthly_rent_rub": 100
+      },
+      "source": "../PRODUCT_RAG.md",
+      "snapshot_date": "2026-11-27",
+      "requires_ont_for_pon": false,
+      "device_role": "ont"
+    },
+    {
+      "id": "cudy-m3000",
+      "model": "Cudy M3000 (1-Pack)",
+      "hardware_revision": null,
+      "wan_port_mbps": 2500,
+      "max_lan_port_mbps": 1000,
+      "wifi_standard": "Wi-Fi 6",
+      "measured_routing_mbps": null,
+      "measured_wifi_mbps": null,
+      "offer": {
+        "type": "purchase",
+        "price_rub": 4500
+      },
+      "source": "../PRODUCT_PEOPLE.md",
+      "snapshot_date": "2026-11-27",
+      "requires_ont_for_pon": true,
+      "device_role": "router"
+    },
+    {
+      "id": "tp-link-deco-m4-3",
+      "model": "TP-Link Deco M4 (3-Pack)",
+      "hardware_revision": null,
+      "wan_port_mbps": 1000,
+      "max_lan_port_mbps": 1000,
+      "wifi_standard": "Wi-Fi 5",
+      "measured_routing_mbps": null,
+      "measured_wifi_mbps": null,
+      "offer": {
+        "type": "purchase",
+        "price_rub": 16000
+      },
+      "source": "../PRODUCT_PEOPLE.md",
+      "snapshot_date": "2026-11-27",
+      "requires_ont_for_pon": true,
+      "device_role": "router"
+    }
+  ]
 }
