@@ -1,0 +1,24 @@
+diff --git a/skynet-site/src/components/assistant/assistant-widget.tsx b/skynet-site/src/components/assistant/assistant-widget.tsx
+--- a/skynet-site/src/components/assistant/assistant-widget.tsx
++++ b/skynet-site/src/components/assistant/assistant-widget.tsx
+@@ -305,7 +305,7 @@
+             <div className="skynet-bot-header-title">
+               <MascotBadgeIcon size={34} animated={loading} />
+               <div>
+-                <strong>Порт — помощник SkyNet</strong>
++                <strong>Скай — помощник SkyNet</strong>
+                 <small>{loading ? loadingLabel : "Подбор тарифа и проверка роутера"}</small>
+               </div>
+             </div>
+diff --git a/skynet-site/src/components/assistant/mascot-launcher.tsx b/skynet-site/src/components/assistant/mascot-launcher.tsx
+--- a/skynet-site/src/components/assistant/mascot-launcher.tsx
++++ b/skynet-site/src/components/assistant/mascot-launcher.tsx
+@@ -46,7 +46,7 @@
+       <button
+         type="button"
+         className="skynet-bot-launcher-btn"
+-        aria-label="Открыть чат с помощником Портом для подбора тарифа SkyNet"
++        aria-label="Открыть чат с помощником Скаем для подбора тарифа SkyNet"
+         aria-expanded={open}
+         onClick={onToggle}
+       >
