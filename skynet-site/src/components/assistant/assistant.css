@@ -1,0 +1,738 @@
+.skynet-bot-root {
+  --bot-green: #6fb316;
+  --bot-green-dark: #5b9610;
+  --bot-dark: #273035;
+  --bot-bg: #ffffff;
+  --bot-surface: #f5f7f8;
+  --bot-border: #dce2e6;
+  --bot-text: #1f2937;
+  --bot-muted: #556068;
+  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Arial, sans-serif;
+  font-size: 14px;
+  line-height: 1.45;
+  letter-spacing: normal;
+  color: var(--bot-text);
+  box-sizing: border-box;
+}
+
+.skynet-bot-root *,
+.skynet-bot-root *::before,
+.skynet-bot-root *::after {
+  box-sizing: border-box;
+  letter-spacing: normal;
+}
+
+.skynet-bot-root button,
+.skynet-bot-root input,
+.skynet-bot-root textarea {
+  font-family: inherit;
+  font-size: inherit;
+  line-height: inherit;
+}
+
+.skynet-bot-root button:focus-visible,
+.skynet-bot-root input:focus-visible,
+.skynet-bot-root textarea:focus-visible,
+.skynet-bot-root summary:focus-visible {
+  outline: 2px solid var(--bot-green);
+  outline-offset: 2px;
+}
+
+.skynet-bot-root .skynet-bot-launcher {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 40;
+  transition: bottom 180ms ease;
+}
+
+.skynet-bot-root .skynet-bot-launcher--above-cookie {
+  bottom: 132px;
+}
+
+.skynet-bot-root .skynet-bot-launcher-btn {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 14px;
+  border: 1px solid rgba(255, 255, 255, 0.2);
+  border-radius: 999px;
+  background: var(--bot-dark);
+  color: #ffffff;
+  box-shadow: 0 10px 26px rgba(15, 23, 42, 0.25);
+  cursor: pointer;
+  transition: transform 150ms ease, background 150ms ease;
+}
+
+.skynet-bot-root .skynet-bot-launcher-btn:hover {
+  transform: translateY(-2px);
+  background: #1f272c;
+}
+
+.skynet-bot-root .skynet-bot-mascot-avatar {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.skynet-bot-root .skynet-bot-launcher-text {
+  display: flex;
+  flex-direction: column;
+  text-align: left;
+  line-height: 1.2;
+}
+
+.skynet-bot-root .skynet-bot-launcher-text strong {
+  font-size: 13.5px;
+  font-weight: 600;
+}
+
+.skynet-bot-root .skynet-bot-launcher-text small {
+  font-size: 11.5px;
+  color: #cbd5e1;
+}
+
+.skynet-bot-root .skynet-bot-launcher-icon {
+  color: var(--bot-green);
+  margin-left: 2px;
+}
+
+.skynet-bot-root .skynet-bot-panel {
+  position: fixed;
+  right: 20px;
+  bottom: 20px;
+  z-index: 50;
+  width: min(440px, calc(100vw - 32px));
+  height: min(680px, calc(100dvh - 40px));
+  display: flex;
+  flex-direction: column;
+  background: var(--bot-bg);
+  border: 1px solid var(--bot-border);
+  border-radius: 14px;
+  box-shadow: 0 18px 48px rgba(15, 23, 42, 0.28);
+  overflow: hidden;
+}
+
+.skynet-bot-root .skynet-bot-header {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 12px 14px;
+  background: var(--bot-dark);
+  color: #ffffff;
+}
+
+.skynet-bot-root .skynet-bot-header-title {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+}
+
+.skynet-bot-root .skynet-bot-header-title strong {
+  display: block;
+  font-size: 14.5px;
+  font-weight: 600;
+}
+
+.skynet-bot-root .skynet-bot-header-title small {
+  display: block;
+  font-size: 11.5px;
+  color: #cbd5e1;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.skynet-bot-root .skynet-bot-dot {
+  width: 10px;
+  height: 10px;
+  border-radius: 999px;
+  background: var(--bot-green);
+  flex-shrink: 0;
+}
+
+.skynet-bot-root .skynet-bot-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.skynet-bot-root .skynet-bot-icon-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: #e2e8f0;
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-icon-btn:hover {
+  background: rgba(255, 255, 255, 0.12);
+  color: #ffffff;
+}
+
+.skynet-bot-root .skynet-bot-status-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 7px 12px;
+  background: var(--bot-surface);
+  border-bottom: 1px solid var(--bot-border);
+  font-size: 12px;
+  color: var(--bot-muted);
+}
+
+.skynet-bot-root .skynet-bot-status-bar > span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.skynet-bot-root .skynet-bot-status-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.skynet-bot-root .skynet-bot-mini-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--bot-border);
+  background: #ffffff;
+  color: var(--bot-text);
+  font-size: 11.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-mini-btn--green {
+  border-color: var(--bot-green);
+  background: var(--bot-green);
+  color: #ffffff;
+}
+
+.skynet-bot-root .skynet-bot-messages,
+.skynet-bot-root .skynet-bot-body {
+  flex: 1;
+  overflow-y: auto;
+  padding: 12px;
+  background: #f9fafb;
+}
+
+.skynet-bot-root .skynet-bot-messages {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skynet-bot-root .skynet-bot-starters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-bottom: 4px;
+}
+
+.skynet-bot-root .skynet-bot-starter-chip {
+  text-align: left;
+  padding: 6px 10px;
+  border-radius: 10px;
+  border: 1px solid #d5e3c2;
+  background: #f4faeb;
+  color: #2c4a08;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-starter-chip:hover {
+  background: #e8f5d6;
+}
+
+.skynet-bot-root .skynet-bot-msg {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  max-width: 100%;
+}
+
+.skynet-bot-root .skynet-bot-msg--user {
+  align-items: flex-end;
+}
+
+.skynet-bot-root .skynet-bot-msg--assistant {
+  align-items: flex-start;
+}
+
+.skynet-bot-root .skynet-bot-bubble {
+  max-width: 90%;
+  padding: 9px 12px;
+  border-radius: 12px;
+  white-space: pre-wrap;
+  word-break: break-word;
+  font-size: 13.5px;
+}
+
+.skynet-bot-root .skynet-bot-msg--user .skynet-bot-bubble {
+  background: var(--bot-dark);
+  color: #ffffff;
+  border-bottom-right-radius: 4px;
+}
+
+.skynet-bot-root .skynet-bot-msg--assistant .skynet-bot-bubble {
+  background: #ffffff;
+  color: var(--bot-text);
+  border: 1px solid var(--bot-border);
+  border-bottom-left-radius: 4px;
+}
+
+.skynet-bot-root .skynet-bot-cards {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.skynet-bot-root .skynet-bot-card {
+  background: #ffffff;
+  border: 1px solid var(--bot-border);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.skynet-bot-root .skynet-bot-card--selected {
+  border-color: var(--bot-green);
+  box-shadow: 0 0 0 1px var(--bot-green);
+}
+
+.skynet-bot-root .skynet-bot-card--summary {
+  border-color: #b7d98b;
+  background: #f9fdf4;
+}
+
+.skynet-bot-root .skynet-bot-card-head {
+  display: flex;
+  justify-content: space-between;
+  align-items: flex-start;
+  gap: 8px;
+}
+
+.skynet-bot-root .skynet-bot-card-title-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+}
+
+.skynet-bot-root .skynet-bot-card-sub {
+  font-size: 12px;
+  color: var(--bot-muted);
+}
+
+.skynet-bot-root .skynet-bot-card-price {
+  text-align: right;
+  white-space: nowrap;
+}
+
+.skynet-bot-root .skynet-bot-card-price strong {
+  font-size: 16px;
+  color: var(--bot-dark);
+}
+
+.skynet-bot-root .skynet-bot-card-price small {
+  display: block;
+  font-size: 11px;
+  color: var(--bot-muted);
+}
+
+.skynet-bot-root .skynet-bot-card-copy {
+  margin: 0;
+  font-size: 12.5px;
+  color: var(--bot-text);
+}
+
+.skynet-bot-root .skynet-bot-badge {
+  display: inline-block;
+  padding: 2px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.skynet-bot-root .skynet-bot-badge--green {
+  background: #e9f5d8;
+  color: #3a6407;
+}
+
+.skynet-bot-root .skynet-bot-badge--amber {
+  background: #fef3c7;
+  color: #92400e;
+}
+
+.skynet-bot-root .skynet-bot-badge--red {
+  background: #fee2e2;
+  color: #991b1b;
+}
+
+.skynet-bot-root .skynet-bot-periods {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+}
+
+.skynet-bot-root .skynet-bot-period-btn {
+  padding: 4px 8px;
+  border-radius: 6px;
+  border: 1px solid var(--bot-border);
+  background: var(--bot-surface);
+  color: var(--bot-text);
+  font-size: 11.5px;
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-period-btn.is-active {
+  border-color: var(--bot-green);
+  background: #edf7df;
+  color: #2f5504;
+  font-weight: 600;
+}
+
+.skynet-bot-root .skynet-bot-meta-line {
+  font-size: 12px;
+  color: var(--bot-muted);
+}
+
+.skynet-bot-root .skynet-bot-tags {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.skynet-bot-root .skynet-bot-tags span {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 7px;
+  border-radius: 6px;
+  background: var(--bot-surface);
+  color: var(--bot-muted);
+  font-size: 11.5px;
+}
+
+.skynet-bot-root .skynet-bot-warning {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  padding: 6px 8px;
+  border-radius: 7px;
+  background: #fffbeb;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 12px;
+}
+
+.skynet-bot-root .skynet-bot-unknown-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.skynet-bot-root .skynet-bot-unknown-list li {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  font-size: 11.5px;
+  color: #7c2d12;
+}
+
+.skynet-bot-root .skynet-bot-ont-box {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding-top: 4px;
+  border-top: 1px dashed var(--bot-border);
+}
+
+.skynet-bot-root .skynet-bot-card-actions,
+.skynet-bot-root .skynet-bot-inline-cta {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
+.skynet-bot-root .skynet-bot-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-btn:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.skynet-bot-root .skynet-bot-btn--primary {
+  background: var(--bot-green);
+  color: #ffffff;
+}
+
+.skynet-bot-root .skynet-bot-btn--primary:hover:not(:disabled) {
+  background: var(--bot-green-dark);
+}
+
+.skynet-bot-root .skynet-bot-btn--secondary {
+  background: #ffffff;
+  border-color: var(--bot-green);
+  color: #467808;
+}
+
+.skynet-bot-root .skynet-bot-btn--full {
+  width: 100%;
+  padding: 9px 14px;
+}
+
+.skynet-bot-root .skynet-bot-sources {
+  font-size: 11.5px;
+  color: var(--bot-muted);
+  background: #ffffff;
+  border: 1px solid var(--bot-border);
+  border-radius: 8px;
+  padding: 6px 10px;
+}
+
+.skynet-bot-root .skynet-bot-sources summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.skynet-bot-root .skynet-bot-sources ul {
+  margin: 6px 0 0;
+  padding-left: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.skynet-bot-root .skynet-bot-loading {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--bot-border);
+  color: var(--bot-muted);
+  font-size: 12px;
+}
+
+.skynet-bot-root .skynet-bot-error {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #fef2f2;
+  border: 1px solid #fecaca;
+  color: #991b1b;
+  font-size: 12.5px;
+}
+
+.skynet-bot-root .skynet-bot-composer {
+  display: flex;
+  gap: 8px;
+  padding: 10px 12px;
+  background: #ffffff;
+  border-top: 1px solid var(--bot-border);
+}
+
+.skynet-bot-root .skynet-bot-composer input {
+  flex: 1;
+  min-width: 0;
+  padding: 8px 10px;
+  border: 1px solid var(--bot-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--bot-text);
+}
+
+.skynet-bot-root .skynet-bot-composer button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 38px;
+  height: 38px;
+  border: 0;
+  border-radius: 8px;
+  background: var(--bot-green);
+  color: #ffffff;
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-composer button:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.skynet-bot-root .skynet-bot-form {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+}
+
+.skynet-bot-root .skynet-bot-form-top h3,
+.skynet-bot-root .skynet-bot-form-result h3 {
+  margin: 6px 0 0;
+  font-size: 15px;
+  font-weight: 700;
+  color: var(--bot-dark);
+}
+
+.skynet-bot-root .skynet-bot-link-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: #467808;
+  font-size: 12.5px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-snapshot,
+.skynet-bot-root .skynet-bot-summary-grid {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--bot-border);
+  font-size: 12.5px;
+}
+
+.skynet-bot-root .skynet-bot-snapshot span,
+.skynet-bot-root .skynet-bot-summary-grid span {
+  font-weight: 600;
+  color: var(--bot-dark);
+}
+
+.skynet-bot-root .skynet-bot-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.skynet-bot-root .skynet-bot-field label {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--bot-dark);
+}
+
+.skynet-bot-root .skynet-bot-field input,
+.skynet-bot-root .skynet-bot-field textarea {
+  width: 100%;
+  padding: 8px 10px;
+  border: 1px solid var(--bot-border);
+  border-radius: 8px;
+  background: #ffffff;
+  color: var(--bot-text);
+}
+
+.skynet-bot-root .skynet-bot-checkbox {
+  display: flex;
+  align-items: flex-start;
+  gap: 8px;
+  font-size: 12px;
+  color: var(--bot-text);
+  cursor: pointer;
+}
+
+.skynet-bot-root .skynet-bot-checkbox input {
+  margin-top: 2px;
+}
+
+.skynet-bot-root .skynet-bot-form-result {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
+}
+
+.skynet-bot-root .skynet-bot-ok-icon {
+  color: var(--bot-green);
+}
+
+.skynet-bot-root .skynet-bot-spin {
+  animation: skynet-bot-rotate 1s linear infinite;
+}
+
+@keyframes skynet-bot-rotate {
+  from {
+    transform: rotate(0deg);
+  }
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (max-width: 1023px) {
+  .skynet-bot-root .skynet-bot-launcher--above-cookie {
+    bottom: 86px;
+  }
+}
+
+@media (max-width: 767px) {
+  .skynet-bot-root .skynet-bot-launcher {
+    right: 12px;
+    bottom: 14px;
+  }
+
+  .skynet-bot-root .skynet-bot-launcher--above-cookie {
+    bottom: 84px;
+  }
+
+  .skynet-bot-root .skynet-bot-launcher-text small {
+    display: none;
+  }
+
+  .skynet-bot-root .skynet-bot-panel {
+    inset: 0;
+    width: 100%;
+    height: 100dvh;
+    border-radius: 0;
+    border: 0;
+  }
+}

@@ -1,0 +1,440 @@
+import type {
+  AddressInput,
+  AddressRecord,
+  AddressResolutionResult,
+  PropertyType,
+  ZoneRecord,
+} from "../types.ts";
+
+interface AddressRow {
+  id: string;
+  region: string;
+  locality: string;
+  municipal_area: string | null;
+  street: string;
+  house: string;
+  building: string | null;
+  property_type: PropertyType;
+  technology: "Ethernet" | "PON" | null;
+  coverage_status: "demo_confirmed" | "unknown" | "unavailable";
+  promo_eligibility: "demo_eligible" | "demo_ineligible" | "unknown";
+  zone_id: string | null;
+}
+
+interface ZoneRow {
+  raw_json: string;
+}
+
+export function normalizeText(value: string | null | undefined): string {
+  if (!value) return "";
+  return value
+    .trim()
+    .toLowerCase()
+    .replace(/ё/g, "е")
+    .replace(/[.,]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeStreet(street: string | null | undefined): string {
+  return normalizeText(street)
+    .replace(/\b(улица|ул|проспект|пр-кт|пр|переулок|пер|шоссе|ш|бульвар|б-р|набережная|наб)\b/g, "")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+function normalizeHouse(house: string | null | undefined): string {
+  return normalizeText(house).replace(/^(д|дом)\s+/i, "").trim();
+}
+
+function normalizeBuilding(building: string | null | undefined): string {
+  return normalizeText(building)
+    .replace(/^(корпус|корп|к|строение|стр)\s*/i, "")
+    .trim();
+}
+
+function inferRegionAndLocality(input: AddressInput): {
+  region: string | null;
+  locality: string | null;
+  municipalArea: string | null;
+} {
+  const rawLocality = input.locality?.trim() || null;
+  const rawRegion = input.region?.trim() || null;
+  const rawArea = input.municipal_area?.trim() || null;
+
+  const locNorm = normalizeText(rawLocality);
+  const regNorm = normalizeText(rawRegion);
+  const areaNorm = normalizeText(rawArea);
+
+  let locality = rawLocality;
+  if (locNorm === "спб" || locNorm === "питер" || locNorm === "петербург" || locNorm === "санкт петербург") {
+    locality = "Санкт-Петербург";
+  } else if (locNorm === "выборг") {
+    locality = "Выборг";
+  }
+
+  let region = rawRegion;
+  if (regNorm === "спб" || regNorm === "санкт петербург") {
+    region = "Санкт-Петербург";
+  } else if (
+    regNorm === "ло" ||
+    regNorm === "ленобласть" ||
+    regNorm === "ленинградская область"
+  ) {
+    region = "Ленинградская область";
+  }
+
+  // Distinguish Vyborgsky district of Saint Petersburg from Vyborgsky district of Leningrad Oblast
+  if (!region) {
+    if (locality === "Санкт-Петербург" || areaNorm.includes("санкт-петербург") || areaNorm.includes("санкт петербург")) {
+      region = "Санкт-Петербург";
+    } else if (
+      locality === "Выборг" ||
+      areaNorm.includes("ленинградской области") ||
+      areaNorm.includes("учебный район") ||
+      (locality && locality !== "Санкт-Петербург")
+    ) {
+      region = "Ленинградская область";
+    }
+  }
+
+  let municipalArea = rawArea;
+  if (!municipalArea && locality === "Выборг") {
+    municipalArea = "Выборгский район Ленинградской области";
+  } else if (
+    areaNorm.includes("выборг") &&
+    region === "Ленинградская область" &&
+    !areaNorm.includes("санкт")
+  ) {
+    municipalArea = "Выборгский район Ленинградской области";
+  }
+
+  return { region, locality, municipalArea };
+}
+
+export function resolveZoneIdFromFields(params: {
+  region: string | null;
+  locality: string | null;
+  municipalArea: string | null;
+  propertyType: PropertyType | null;
+  urbanShowcaseConfirmed?: boolean;
+}): {
+  zoneId: string | null;
+  needsUrbanShowcaseConfirmation: boolean;
+  missingFields: string[];
+} {
+  const { region, locality, municipalArea, propertyType, urbanShowcaseConfirmed } = params;
+  const missing: string[] = [];
+  if (!region && !locality) missing.push("locality");
+  if (!propertyType) missing.push("property_type");
+
+  if (!propertyType || !region) {
+    return {
+      zoneId: null,
+      needsUrbanShowcaseConfirmation: false,
+      missingFields: missing,
+    };
+  }
+
+  if (region === "Санкт-Петербург" && propertyType === "apartment") {
+    return {
+      zoneId: "spb-apartment",
+      needsUrbanShowcaseConfirmation: false,
+      missingFields: [],
+    };
+  }
+
+  const isVyborgLo =
+    region === "Ленинградская область" &&
+    (normalizeText(locality) === "выборг" ||
+      normalizeText(municipalArea).includes("выборгский район"));
+
+  if (isVyborgLo && propertyType === "private_house") {
+    return {
+      zoneId: "vyborg-private",
+      needsUrbanShowcaseConfirmation: false,
+      missingFields: [],
+    };
+  }
+
+  if (isVyborgLo && propertyType === "apartment") {
+    return {
+      zoneId: "vyborg-apartment",
+      needsUrbanShowcaseConfirmation: false,
+      missingFields: [],
+    };
+  }
+
+  if (region === "Ленинградская область" && propertyType === "private_house") {
+    return {
+      zoneId: "lo-private",
+      needsUrbanShowcaseConfirmation: false,
+      missingFields: [],
+    };
+  }
+
+  if (region === "Ленинградская область" && propertyType === "apartment") {
+    if (urbanShowcaseConfirmed) {
+      return {
+        zoneId: "spb-apartment",
+        needsUrbanShowcaseConfirmation: false,
+        missingFields: [],
+      };
+    }
+    return {
+      zoneId: null,
+      needsUrbanShowcaseConfirmation: true,
+      missingFields: !municipalArea ? ["municipal_area", "urban_showcase_confirmed"] : ["urban_showcase_confirmed"],
+    };
+  }
+
+  return {
+    zoneId: null,
+    needsUrbanShowcaseConfirmation: false,
+    missingFields: ["region", "property_type"],
+  };
+}
+
+export function formatAddressText(input: {
+  region?: string | null;
+  locality?: string | null;
+  municipal_area?: string | null;
+  street?: string | null;
+  house?: string | null;
+  building?: string | null;
+}): string {
+  const parts: string[] = [];
+  if (input.locality) parts.push(input.locality);
+  else if (input.region) parts.push(input.region);
+  if (input.municipal_area && input.municipal_area !== input.locality) {
+    parts.push(input.municipal_area);
+  }
+  if (input.street) parts.push(input.street);
+  if (input.house) parts.push(`д. ${input.house}`);
+  if (input.building) parts.push(`корп. ${input.building}`);
+  return parts.join(", ");
+}
+
+async function fetchZone(db: D1Database, zoneId: string | null): Promise<ZoneRecord | null> {
+  if (!zoneId) return null;
+  const row = await db
+    .prepare("SELECT raw_json FROM zones WHERE id = ?")
+    .bind(zoneId)
+    .first<ZoneRow>();
+  return row ? (JSON.parse(row.raw_json) as ZoneRecord) : null;
+}
+
+function mapAddressRow(row: AddressRow): AddressRecord {
+  return {
+    id: row.id,
+    region: row.region,
+    locality: row.locality,
+    municipal_area: row.municipal_area,
+    street: row.street,
+    house: row.house,
+    building: row.building,
+    property_type: row.property_type,
+    technology: row.technology,
+    coverage_status: row.coverage_status,
+    promo_eligibility: row.promo_eligibility,
+    zone_id: row.zone_id,
+  };
+}
+
+/**
+ * Resolves a user-provided address against the demo address registry and territorial zone rules.
+ */
+export async function resolveAddress(
+  db: D1Database,
+  input: AddressInput
+): Promise<AddressResolutionResult> {
+  const { region, locality, municipalArea } = inferRegionAndLocality(input);
+  const streetQuery = normalizeStreet(input.street);
+  const houseQuery = normalizeHouse(input.house);
+  const buildingQuery = normalizeBuilding(input.building);
+
+  const missingBase: string[] = [];
+  if (!locality && !region) missingBase.push("locality");
+  if (!streetQuery) missingBase.push("street");
+  if (!houseQuery) missingBase.push("house");
+
+  const rowsResult = await db
+    .prepare(
+      "SELECT id, region, locality, municipal_area, street, house, building, property_type, technology, coverage_status, promo_eligibility, zone_id FROM addresses"
+    )
+    .all<AddressRow>();
+  const allAddresses = (rowsResult.results ?? []).map(mapAddressRow);
+
+  // Filter candidate matches in addresses DB when street + house are given
+  const matched =
+    streetQuery && houseQuery
+      ? allAddresses.filter((addr) => {
+          const streetMatches = normalizeStreet(addr.street) === streetQuery;
+          const houseMatches = normalizeHouse(addr.house) === houseQuery;
+          if (!streetMatches || !houseMatches) return false;
+          if (locality && normalizeText(addr.locality) !== normalizeText(locality)) {
+            return false;
+          }
+          if (input.property_type && addr.property_type !== input.property_type) {
+            return false;
+          }
+          return true;
+        })
+      : [];
+
+  // Infer property_type if missing and DB matches uniquely share one property_type
+  let effectivePropertyType = input.property_type ?? null;
+  if (!effectivePropertyType && matched.length > 0) {
+    const uniqueTypes = new Set(matched.map((m) => m.property_type));
+    if (uniqueTypes.size === 1) {
+      effectivePropertyType = matched[0].property_type;
+    }
+  }
+
+  // Case: ambiguous building in known DB (e.g., Демо-улица, 20 without корпус)
+  if (matched.length > 1 && !buildingQuery) {
+    const hasBuildings = matched.some((m) => Boolean(m.building));
+    const inferredZoneId = matched[0].zone_id;
+    const zone = await fetchZone(db, inferredZoneId);
+    return {
+      status: hasBuildings ? "ambiguous_building" : "multiple_matches",
+      zoneId: inferredZoneId,
+      zone,
+      address: null,
+      formattedAddress: formatAddressText({
+        region: region ?? matched[0].region,
+        locality: locality ?? matched[0].locality,
+        municipal_area: municipalArea ?? matched[0].municipal_area,
+        street: input.street ?? matched[0].street,
+        house: input.house ?? matched[0].house,
+      }),
+      candidates: matched,
+      needsUrbanShowcaseConfirmation: false,
+      coverageStatus: "unknown",
+      promoEligibility: "unknown",
+      technology: null,
+      missingFields: hasBuildings ? ["building"] : ["building", "locality"],
+      message: hasBuildings
+        ? "По этому адресу найдено несколько корпусов. Уточните, пожалуйста, номер корпуса."
+        : "Найдено несколько совпадений адреса. Уточните, пожалуйста, вариант.",
+    };
+  }
+
+  // Filter by building if provided
+  const exactMatches = buildingQuery
+    ? matched.filter((addr) => normalizeBuilding(addr.building) === buildingQuery)
+    : matched;
+
+  if (exactMatches.length === 1 && !missingBase.length) {
+    const found = exactMatches[0];
+    // If matched address had a building and user didn't specify one, still ask if needed;
+    // when single row has null building or building matches, resolve directly.
+    if (found.building && !buildingQuery) {
+      const zone = await fetchZone(db, found.zone_id);
+      return {
+        status: "ambiguous_building",
+        zoneId: found.zone_id,
+        zone,
+        address: null,
+        formattedAddress: formatAddressText(found),
+        candidates: [found],
+        needsUrbanShowcaseConfirmation: false,
+        coverageStatus: "unknown",
+        promoEligibility: "unknown",
+        technology: null,
+        missingFields: ["building"],
+        message: "Уточните, пожалуйста, номер корпуса для точной проверки дома.",
+      };
+    }
+
+    const zone = await fetchZone(db, found.zone_id);
+    return {
+      status: "resolved",
+      zoneId: found.zone_id,
+      zone,
+      address: found,
+      formattedAddress: formatAddressText(found),
+      candidates: [found],
+      needsUrbanShowcaseConfirmation: false,
+      coverageStatus: found.coverage_status,
+      promoEligibility: found.promo_eligibility,
+      technology: found.technology,
+      missingFields: [],
+      message:
+        found.coverage_status === "demo_confirmed"
+          ? "Адрес подтверждён в учебной базе."
+          : "Адрес найден в зоне, но точное покрытие по дому требует отдельной проверки.",
+    };
+  }
+
+  // Not found directly in addresses table -> resolve zone from territorial rules
+  const zoneResolution = resolveZoneIdFromFields({
+    region,
+    locality,
+    municipalArea,
+    propertyType: effectivePropertyType,
+    urbanShowcaseConfirmed: input.urban_showcase_confirmed,
+  });
+
+  const zone = await fetchZone(db, zoneResolution.zoneId);
+  const formattedAddress = formatAddressText({
+    region,
+    locality,
+    municipal_area: municipalArea,
+    street: input.street,
+    house: input.house,
+    building: input.building,
+  });
+
+  if (zoneResolution.needsUrbanShowcaseConfirmation) {
+    return {
+      status: "zone_uncertain",
+      zoneId: null,
+      zone: null,
+      address: null,
+      formattedAddress,
+      candidates: [],
+      needsUrbanShowcaseConfirmation: true,
+      coverageStatus: "unknown",
+      promoEligibility: "unknown",
+      technology: null,
+      missingFields: [...new Set([...missingBase, ...zoneResolution.missingFields])],
+      message:
+        "Для квартиры в Ленинградской области вне Выборгского района нужно подтвердить, относится ли дом к городской витрине Санкт-Петербурга.",
+    };
+  }
+
+  if (missingBase.length > 0 || !zoneResolution.zoneId) {
+    return {
+      status: "needs_clarification",
+      zoneId: zoneResolution.zoneId,
+      zone,
+      address: null,
+      formattedAddress,
+      candidates: [],
+      needsUrbanShowcaseConfirmation: false,
+      coverageStatus: "unknown",
+      promoEligibility: "unknown",
+      technology: null,
+      missingFields: [...new Set([...missingBase, ...zoneResolution.missingFields])],
+      message:
+        "Уточните, пожалуйста, населённый пункт, тип жилья (квартира или частный дом), улицу и номер дома.",
+    };
+  }
+
+  return {
+    status: "zone_only_unknown_house",
+    zoneId: zoneResolution.zoneId,
+    zone,
+    address: null,
+    formattedAddress,
+    candidates: [],
+    needsUrbanShowcaseConfirmation: false,
+    coverageStatus: "unknown",
+    promoEligibility: "unknown",
+    technology: null,
+    missingFields: [],
+    message:
+      "Точный дом отсутствует в учебной базе, поэтому покрытие и доступность акций не подтверждены. Показываю каталог тарифов вашей зоны и могу оформить запрос на проверку технической возможности.",
+  };
+}

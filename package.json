@@ -2,6 +2,7 @@
   "name": "skynet-assistant-workspace",
   "version": "0.1.0",
   "private": true,
+  "type": "module",
   "description": "Cloudflare Worker + RAG backend and scripts for SkyNet Assistant",
   "scripts": {
     "rag:export": "py -3 .agents/skills/rag-markdown-to-json/scripts/export_rag.py TARIFS_RAG.md PRODUCT_RAG.md --output rag-data/catalog.json",
@@ -12,10 +13,12 @@
     "db:migrate:remote": "npx.cmd wrangler d1 migrations apply skynet-assistant-db --remote",
     "dev": "npx.cmd wrangler dev --local",
     "deploy": "npx.cmd wrangler deploy",
-    "typecheck": "npx.cmd tsc --noEmit -p worker/tsconfig.json"
+    "typecheck": "npx.cmd tsc --noEmit -p worker/tsconfig.json",
+    "test": "node --test worker/tests/*.test.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^4.20250101.0",
+    "@types/node": "^24.0.0",
     "typescript": "^5.8.2"
   }
 }
