@@ -53,7 +53,12 @@ function mergeCards(existing: ChatCard[], incoming: ChatCard[]): ChatCard[] {
     if (idx >= 0) result[idx] = card;
     else result.push(card);
   }
-  return result;
+  let tariffCount = 0;
+  return result.filter((c) => {
+    if (c.type !== "tariff") return true;
+    tariffCount += 1;
+    return tariffCount <= 3;
+  });
 }
 
 function mergeSources(existing: ChatSourceRef[], incoming: ChatSourceRef[]): ChatSourceRef[] {
@@ -130,6 +135,24 @@ async function handleClientAction(
       if (offers.recommendedAlternative) cards.push(evaluatedTariffToCard(offers.recommendedAlternative, false));
     }
     reply = `Пересчитал стоимость для предоплаты на ${period} дней.`;
+  } else if (action.type === "keep_current_router") {
+    const keepOntOnly = state.selectedEquipmentIds.filter((id) => id === "eltex-ntu-1l");
+    nextState = {
+      ...state,
+      keepCurrentRouter: true,
+      selectedEquipmentIds: keepOntOnly,
+      confirmed: false,
+    };
+    const limitNote =
+      state.routerCheck?.cableStatus === "limited" && state.routerCheck.cableLimitMbps
+        ? ` Напоминаю, что скорость по кабелю и Wi-Fi будет ограничена вашим роутером до ~${state.routerCheck.cableLimitMbps} Мбит/с.`
+        : "";
+    reply = `Зафиксировал: оставляем ваш текущий роутер.${limitNote} Теперь можно открыть форму заявки и подтвердить условия.`;
+    analyticsEvents.push({
+      eventType: "keep_current_router_selected",
+      stage: "router",
+      payload: { limitMbps: state.routerCheck?.cableLimitMbps ?? null },
+    });
   } else if (action.type === "toggle_equipment" && action.equipmentId) {
     const spec = await getRouterSpecs(env.DB, action.equipmentId);
     if (spec && spec.offer) {
@@ -137,7 +160,9 @@ async function handleClientAction(
       const selectedEquipmentIds = exists
         ? state.selectedEquipmentIds.filter((id) => id !== spec.id)
         : [...state.selectedEquipmentIds, spec.id];
-      nextState = { ...state, selectedEquipmentIds, confirmed: false };
+      const keepCurrentRouter =
+        !exists && spec.device_role === "router" ? false : state.keepCurrentRouter;
+      nextState = { ...state, selectedEquipmentIds, keepCurrentRouter, confirmed: false };
       reply = exists
         ? `Убрал «${spec.model}» из комплекта.`
         : `Добавил «${spec.model}» к вашему комплекту.`;

@@ -15,6 +15,7 @@
     "deploy": "npx.cmd wrangler deploy",
     "typecheck": "npx.cmd tsc --noEmit -p worker/tsconfig.json",
     "test": "node --test worker/tests/*.test.ts",
+    "test:e2e": "node scripts/e2e-smoke.mjs",
     "build:all": "cmd /c \"cd skynet-site && npm.cmd run check && cd .. && npm.cmd run rag:seed && npm.cmd run typecheck\""
   },
   "devDependencies": {

@@ -82,6 +82,21 @@ export interface RouterRecord {
   snapshot_date: string;
 }
 
+export interface RouterRequiredSpecs {
+  minWanMbps: number;
+  minLanMbps: number;
+  recommendedWifi: string;
+  requiresOnt: boolean;
+  notes: string;
+}
+
+export interface RouterComparisonRow {
+  label: string;
+  required: string;
+  current: string;
+  match: "ok" | "limited" | "unknown";
+}
+
 export interface RouterCompatibilityResult {
   status: "compatible" | "limited" | "unknown";
   router: RouterRecord | null;
@@ -92,6 +107,8 @@ export interface RouterCompatibilityResult {
   wifiStatus: "unknown" | "limited_by_wan";
   wifiStandard: string | null;
   requiresOnt: boolean;
+  requiredSpecs: RouterRequiredSpecs;
+  comparisonRows: RouterComparisonRow[];
   recommendedOnt: RouterRecord | null;
   recommendedRouters: RouterRecord[];
   unknownConditions: string[];
@@ -135,6 +152,7 @@ export interface ApplicationSnapshot {
     cableLimitMbps: number | null;
     wifiStatus: "unknown" | "limited_by_wan";
     requiresOnt: boolean;
+    keepCurrentRouter?: boolean;
     ontMode: "buy" | "rent" | "client_has_ont" | null;
   };
   equipment: ApplicationEquipmentItem[];
@@ -164,6 +182,7 @@ export interface SessionState {
     skipped: boolean;
   } | null;
   routerCheck: RouterCompatibilityResult | null;
+  keepCurrentRouter?: boolean;
   selectedEquipmentIds: string[];
   ontMode: "buy" | "rent" | "client_has_ont" | null;
   confirmed: boolean;
@@ -219,6 +238,8 @@ export type ChatCard =
       wifiStatus: RouterCompatibilityResult["wifiStatus"];
       wifiStandard: string | null;
       requiresOnt: boolean;
+      requiredSpecs?: RouterRequiredSpecs;
+      comparisonRows?: RouterComparisonRow[];
       recommendedOnt: RouterRecord | null;
       recommendedRouters: RouterRecord[];
       unknownConditions: string[];
@@ -250,6 +271,7 @@ export interface ChatClientAction {
     | "select_period"
     | "toggle_equipment"
     | "set_ont_mode"
+    | "keep_current_router"
     | "prepare_application";
   tariffId?: string;
   periodDays?: PeriodDays;

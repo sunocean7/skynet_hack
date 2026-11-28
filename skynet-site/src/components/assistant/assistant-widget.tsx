@@ -19,6 +19,7 @@ import {
   type StoredSessionCreds,
 } from "./api";
 import { AssistantCards } from "./cards";
+import { MascotBadgeIcon } from "./mascot-icon";
 import { MascotLauncher } from "./mascot-launcher";
 import { OrderForm } from "./order-form";
 import type {
@@ -31,18 +32,11 @@ import type {
 } from "./types";
 import "./assistant.css";
 
-const QUICK_STARTERS = [
-  "Демо-улица, 10, СПб — живу один, смотрю сериалы, хочу акцию",
-  "Демо-улица, 20, корпус 1, СПб — семья из 4 человек, игры, роутер DemoRouter R100",
-  "Демо-улица, 99, СПб — проверить подключение",
-  "Расскажи про роутер Cudy WR3000 и терминал ONT",
-];
-
 const INITIAL_GREETING: ChatMessageRecord = {
   id: "welcome",
   role: "assistant",
   content:
-    "Привет! Я помогу проверить ваш дом, подобрать домашний интернет SkyNet под ваши задачи и проверить, не урежет ли скорость ваш роутер. Напишите населённый пункт, улицу, дом и что важно для интернета дома.",
+    "Привет! Чтобы подобрать 2–3 подходящих тарифа SkyNet и сравнить требования к роутеру с вашим текущим, уточню адрес (город/район, улицу, дом), нагрузку дома и модель вашего роутера. С какого адреса начнём?",
   created_at: "",
 };
 
@@ -309,9 +303,9 @@ export function AssistantWidget() {
         >
           <header className="skynet-bot-header">
             <div className="skynet-bot-header-title">
-              <span className="skynet-bot-dot" aria-hidden="true" />
+              <MascotBadgeIcon size={34} animated={loading} />
               <div>
-                <strong>Помощник SkyNet</strong>
+                <strong>Порт — помощник SkyNet</strong>
                 <small>{loading ? loadingLabel : "Подбор тарифа и проверка роутера"}</small>
               </div>
             </div>
@@ -391,28 +385,21 @@ export function AssistantWidget() {
           ) : (
             <>
               <div className="skynet-bot-messages">
-                {messages.length <= 1 && (
-                  <div className="skynet-bot-starters">
-                    {QUICK_STARTERS.map((q) => (
-                      <button
-                        key={q}
-                        type="button"
-                        disabled={loading}
-                        className="skynet-bot-starter-chip"
-                        onClick={() => void dispatchChat(q)}
-                      >
-                        {q}
-                      </button>
-                    ))}
-                  </div>
-                )}
-
                 {messages.map((msg) => (
                   <div
                     key={msg.id}
                     className={`skynet-bot-msg skynet-bot-msg--${msg.role}`}
                   >
-                    <div className="skynet-bot-bubble">{msg.content}</div>
+                    {msg.role === "assistant" ? (
+                      <div className="skynet-bot-msg-row">
+                        <span className="skynet-bot-msg-avatar">
+                          <MascotBadgeIcon size={26} />
+                        </span>
+                        <div className="skynet-bot-bubble">{msg.content}</div>
+                      </div>
+                    ) : (
+                      <div className="skynet-bot-bubble">{msg.content}</div>
+                    )}
                     {msg.role === "assistant" && sessionState && (
                       <AssistantCards
                         cards={msg.cards ?? []}
@@ -439,7 +426,8 @@ export function AssistantWidget() {
 
                 {loading && (
                   <div className="skynet-bot-loading">
-                    <Loader2 size={16} className="skynet-bot-spin" aria-hidden="true" />
+                    <MascotBadgeIcon size={22} animated />
+                    <Loader2 size={15} className="skynet-bot-spin" aria-hidden="true" />
                     <span>{loadingLabel}</span>
                   </div>
                 )}

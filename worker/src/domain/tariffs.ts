@@ -262,6 +262,26 @@ export async function getAvailableOffers(params: {
     }
   }
 
+  const shortlist: EvaluatedTariff[] = [];
+  const pushUnique = (item: EvaluatedTariff | null) => {
+    if (!item || shortlist.some((x) => x.tariff.id === item.tariff.id)) return;
+    if (shortlist.length < 3) shortlist.push(item);
+  };
+
+  pushUnique(recommendedPrimary);
+  pushUnique(recommendedAlternative);
+
+  // Add at most 1 extra relevant option (e.g. a standard alternative if primary was promo, or an applicable promo)
+  if (shortlist.length < 3) {
+    const extra =
+      availableTariffs.find(
+        (t) =>
+          !shortlist.some((s) => s.tariff.id === t.tariff.id) &&
+          (t.tariff.type === "standard" || t.promoStatus === "applicable")
+      ) ?? null;
+    pushUnique(extra);
+  }
+
   return {
     zoneId,
     currentDateIso,
@@ -269,5 +289,6 @@ export async function getAvailableOffers(params: {
     unavailableTariffs,
     recommendedPrimary,
     recommendedAlternative,
+    recommendedShortlist: shortlist,
   };
 }

@@ -1,7 +1,10 @@
 import type {
   RouterCheckInput,
+  RouterComparisonRow,
   RouterCompatibilityResult,
   RouterRecord,
+  RouterRequiredSpecs,
+  Technology,
 } from "../types.ts";
 
 interface RouterRow {
@@ -19,6 +22,33 @@ function normalizeModelQuery(value: string): string {
 
 function mapRouterRow(row: RouterRow): RouterRecord {
   return JSON.parse(row.raw_json) as RouterRecord;
+}
+
+export function buildRequiredRouterSpecs(
+  tariffSpeedMbps: number,
+  technology?: Technology | null
+): RouterRequiredSpecs {
+  const needsGigabit = tariffSpeedMbps > 100;
+  const minWanMbps = needsGigabit ? 1000 : 100;
+  const minLanMbps = needsGigabit ? 1000 : 100;
+  const recommendedWifi =
+    tariffSpeedMbps >= 400
+      ? "Wi-Fi 6 (802.11ax, 5 ГГц, ширина канала 80/160 МГц)"
+      : needsGigabit
+        ? "Wi-Fi 5/6 (802.11ac/ax, 5 ГГц)"
+        : "Wi-Fi 4/5 (лучше с диапазоном 5 ГГц)";
+  const requiresOnt = technology === "PON";
+  const notes = requiresOnt
+    ? `Для тарифа ${tariffSpeedMbps} Мбит/с по PON требуется гигабитный Ethernet-выход от ONT на WAN роутера${needsGigabit ? " и кабель Cat 5e+" : ""}.`
+    : `Для тарифа ${tariffSpeedMbps} Мбит/с по Ethernet нужны порты WAN/LAN от ${minWanMbps} Мбит/с${needsGigabit ? " и кабель Cat 5e+" : ""}.`;
+
+  return {
+    minWanMbps,
+    minLanMbps,
+    recommendedWifi,
+    requiresOnt,
+    notes,
+  };
 }
 
 export async function getRouterSpecs(
@@ -47,7 +77,10 @@ export async function getRouterSpecs(
     ) {
       return true;
     }
-    if (compactQuery.length >= 4 && (compactModel.includes(compactQuery) || compactId.includes(compactQuery))) {
+    if (
+      compactQuery.length >= 4 &&
+      (compactModel.includes(compactQuery) || compactId.includes(compactQuery))
+    ) {
       return true;
     }
     return false;
@@ -95,49 +128,206 @@ export async function getOntDevice(db: D1Database): Promise<RouterRecord | null>
   return row ? mapRouterRow(row) : null;
 }
 
+function buildComparisonRows(params: {
+  requiredSpecs: RouterRequiredSpecs;
+  technology?: Technology | null;
+  wanMbps: number | null;
+  lanMbps: number | null;
+  wifiStandard: string | null;
+  noRouter?: boolean;
+}): RouterComparisonRow[] {
+  const { requiredSpecs, technology, wanMbps, lanMbps, wifiStandard, noRouter } = params;
+
+  const wanMatch: RouterComparisonRow["match"] = noRouter
+    ? "limited"
+    : wanMbps === null
+      ? "unknown"
+      : wanMbps >= requiredSpecs.minWanMbps
+        ? "ok"
+        : "limited";
+  const lanMatch: RouterComparisonRow["match"] = noRouter
+    ? "limited"
+    : lanMbps === null
+      ? "unknown"
+      : lanMbps >= requiredSpecs.minLanMbps
+        ? "ok"
+        : "limited";
+
+  const wifiNorm = (wifiStandard ?? "").toLowerCase();
+  const wifiMatch: RouterComparisonRow["match"] = noRouter
+    ? "limited"
+    : !wifiStandard
+      ? "unknown"
+      : wifiNorm.includes("wi-fi 6") || wifiNorm.includes("802.11ax") || wifiNorm.includes("wi-fi 5") || wifiNorm.includes("802.11ac") || wifiNorm.includes("5 ггц")
+        ? "ok"
+        : wifiNorm.includes("2.4") || wifiNorm.includes("2,4") || wifiNorm.includes("wi-fi 4") || wifiNorm.includes("802.11n")
+          ? requiredSpecs.minWanMbps >= 1000
+            ? "limited"
+            : "unknown"
+          : "unknown";
+
+  return [
+    {
+      label: "WAN-порт",
+      required: `от ${requiredSpecs.minWanMbps} Мбит/с`,
+      current: noRouter ? "Роутера нет" : wanMbps !== null ? `${wanMbps} Мбит/с` : "не подтверждён",
+      match: wanMatch,
+    },
+    {
+      label: "LAN-порты",
+      required: `от ${requiredSpecs.minLanMbps} Мбит/с`,
+      current: noRouter ? "Роутера нет" : lanMbps !== null ? `${lanMbps} Мбит/с` : "не подтверждён",
+      match: lanMatch,
+    },
+    {
+      label: "Wi-Fi",
+      required: requiredSpecs.recommendedWifi,
+      current: noRouter ? "Роутера нет" : wifiStandard || "не подтверждён",
+      match: wifiMatch,
+    },
+    {
+      label: "Оптика / ONT",
+      required: technology === "PON" ? "Терминал ONT (гигабитный порт)" : "Не требуется (Ethernet)",
+      current:
+        technology === "PON"
+          ? "Нужен внешний ONT (или совместимый порт)"
+          : "Прямое подключение по кабелю",
+      match: technology === "PON" ? "unknown" : "ok",
+    },
+  ];
+}
+
 export async function checkRouterCompatibility(
   db: D1Database,
   input: RouterCheckInput
 ): Promise<RouterCompatibilityResult> {
-  const { modelQuery, hardwareRevision, purchaseYear, tariffSpeedMbps, technology } = input;
+  const {
+    modelQuery,
+    hardwareRevision,
+    purchaseYear,
+    reportedWanMbps,
+    reportedLanMbps,
+    reportedWifi,
+    noRouter,
+    tariffSpeedMbps,
+    technology,
+  } = input;
+
+  const requiredSpecs = buildRequiredRouterSpecs(tariffSpeedMbps, technology);
   const recommendedRouters = await getRouterOffers(db, tariffSpeedMbps);
   const ontDevice = await getOntDevice(db);
 
-  const router = modelQuery ? await getRouterSpecs(db, modelQuery, hardwareRevision) : null;
-
-  if (!router) {
+  if (noRouter) {
     const unknownConditions: string[] = [
-      modelQuery
-        ? `Модель «${modelQuery}» не найдена в справочнике — характеристики портов и Wi-Fi не подтверждены.`
-        : "Точная модель роутера не указана — совместимость не подтверждена.",
+      "У клиента нет своего роутера — без маршрутизатора беспроводной доступ и раздача на несколько устройств невозможны.",
     ];
     if (technology === "PON") {
       unknownConditions.push(
-        "Для линии PON требуется оптический терминал ONT с гигабитным Ethernet-выходом (при его отсутствии — Eltex NTU-1L)."
+        "Для линии PON дополнительно потребуется оптический терминал ONT (Eltex NTU-1L: 1800 ₽ покупка или 100 ₽/мес)."
       );
     }
-
-    const yearHint =
-      typeof purchaseYear === "number"
-        ? purchaseYear <= 2019
-          ? ` Роутеры выпуска ~${purchaseYear} года часто оснащались портами 100 Мбит/с и Wi-Fi 4/5, что ограничит тариф ${tariffSpeedMbps} Мбит/с.`
-          : ` Предварительно роутер ~${purchaseYear} года может поддерживать гигабит, но без точной модели с наклейки на корпусе вывод остаётся неподтверждённым.`
-        : " Посмотрите точную модель и аппаратную ревизию на наклейке снизу корпуса роутера.";
-
     return {
-      status: "unknown",
+      status: "limited",
       router: null,
-      routerModelInput: modelQuery ?? null,
-      hardwareRevision: hardwareRevision ?? null,
+      routerModelInput: "Без роутера",
+      hardwareRevision: null,
       cableStatus: "unknown",
       cableLimitMbps: null,
       wifiStatus: "unknown",
       wifiStandard: null,
       requiresOnt: technology === "PON",
+      requiredSpecs,
+      comparisonRows: buildComparisonRows({
+        requiredSpecs,
+        technology,
+        wanMbps: null,
+        lanMbps: null,
+        wifiStandard: null,
+        noRouter: true,
+      }),
       recommendedOnt: technology === "PON" ? ontDevice : null,
       recommendedRouters,
       unknownConditions,
-      explanation: `Совместимость роутера не подтверждена.${yearHint} Вы можете уточнить модель позже или продолжить оформление без замены.`,
+      explanation: `Для тарифа ${tariffSpeedMbps} Мбит/с рекомендуются порты от ${requiredSpecs.minWanMbps} Мбит/с и ${requiredSpecs.recommendedWifi}. Вы можете выбрать подходящий роутер из каталога SkyNet или подключить собственный позже.`,
+    };
+  }
+
+  const router = modelQuery ? await getRouterSpecs(db, modelQuery, hardwareRevision) : null;
+
+  if (!router) {
+    const wan = typeof reportedWanMbps === "number" ? reportedWanMbps : null;
+    const lan = typeof reportedLanMbps === "number" ? reportedLanMbps : wan;
+    const knownLimits = [wan, lan].filter((v): v is number => typeof v === "number");
+    const cableLimitMbps = knownLimits.length > 0 ? Math.min(...knownLimits) : null;
+
+    let cableStatus: "ok" | "limited" | "unknown" = "unknown";
+    if (cableLimitMbps !== null && cableLimitMbps < tariffSpeedMbps) {
+      cableStatus = "limited";
+    } else if (wan !== null && lan !== null && wan >= tariffSpeedMbps && lan >= tariffSpeedMbps) {
+      cableStatus = "ok";
+    }
+
+    const unknownConditions: string[] = [];
+    if (cableStatus === "unknown") {
+      unknownConditions.push(
+        modelQuery
+          ? `Модель «${modelQuery}» отсутствует в справочнике SkyNet — номиналы портов и Wi-Fi не подтверждены.`
+          : "Точная модель и характеристики портов роутера не указаны — совместимость не подтверждена."
+      );
+    } else {
+      unknownConditions.push(
+        "Оценка выполнена по характеристикам, названным клиентом; фактическая скорость зависит от модели и кабеля Cat 5e+."
+      );
+    }
+
+    if (technology === "PON") {
+      unknownConditions.push(
+        "Для линии PON требуется оптический терминал ONT с гигабитным Ethernet-выходом (при отсутствии — Eltex NTU-1L)."
+      );
+    }
+
+    const status: RouterCompatibilityResult["status"] =
+      cableStatus === "limited" ? "limited" : cableStatus === "ok" ? "compatible" : "unknown";
+
+    const wifiStatus: RouterCompatibilityResult["wifiStatus"] =
+      wan !== null && wan < tariffSpeedMbps ? "limited_by_wan" : "unknown";
+
+    const yearHint =
+      typeof purchaseYear === "number"
+        ? purchaseYear <= 2019
+          ? ` Устройства ~${purchaseYear} года часто имеют порты 100 Мбит/с и Wi-Fi 4, что ограничит тариф ${tariffSpeedMbps} Мбит/с до ~100 Мбит/с (но при желании текущий роутер можно оставить).`
+          : ` Устройства ~${purchaseYear} года часто поддерживают гигабитные порты и 5 ГГц, но для точного вывода проверьте маркировку WAN/LAN или модель на корпусе.`
+        : "";
+
+    const baseExplanation =
+      cableStatus === "limited" && cableLimitMbps !== null
+        ? `По указанным параметрам порты ограничены до ${cableLimitMbps} Мбит/с при тарифе ${tariffSpeedMbps} Мбит/с — ваш текущий роутер можно использовать, но скорость по кабелю и Wi-Fi будет не выше ~${cableLimitMbps} Мбит/с.`
+        : cableStatus === "ok"
+          ? `По названным параметрам портов (${wan} Мбит/с) ваш текущий роутер подходит для тарифа ${tariffSpeedMbps} Мбит/с.`
+          : `Совместимость текущего роутера не подтверждена. Для тарифа ${tariffSpeedMbps} Мбит/с рекомендуются порты от ${requiredSpecs.minWanMbps} Мбит/с и ${requiredSpecs.recommendedWifi}.${yearHint} Вы можете использовать текущий роутер как есть или сравнить его с моделью из каталога.`;
+
+    return {
+      status,
+      router: null,
+      routerModelInput: modelQuery ?? null,
+      hardwareRevision: hardwareRevision ?? null,
+      cableStatus,
+      cableLimitMbps,
+      wifiStatus,
+      wifiStandard: reportedWifi ?? null,
+      requiresOnt: technology === "PON",
+      requiredSpecs,
+      comparisonRows: buildComparisonRows({
+        requiredSpecs,
+        technology,
+        wanMbps: wan,
+        lanMbps: lan,
+        wifiStandard: reportedWifi ?? null,
+      }),
+      recommendedOnt: technology === "PON" ? ontDevice : null,
+      recommendedRouters: status === "compatible" ? [] : recommendedRouters,
+      unknownConditions,
+      explanation: baseExplanation,
     };
   }
 
@@ -181,7 +371,7 @@ export async function checkRouterCompatibility(
   const parts: string[] = [];
   if (cableStatus === "limited" && cableLimitMbps !== null) {
     parts.push(
-      `У ${router.model} порты ограничены номиналом ${cableLimitMbps} Мбит/с (WAN: ${wan ?? "?"} Мбит/с, LAN: ${lan ?? "?"} Мбит/с). На тарифе ${tariffSpeedMbps} Мбит/с роутер обрежет как проводное подключение, так и Wi-Fi до ~${cableLimitMbps} Мбит/с.`
+      `У ${router.model} порты ограничены номиналом ${cableLimitMbps} Мбит/с (WAN: ${wan ?? "?"} Мбит/с, LAN: ${lan ?? "?"} Мбит/с). На тарифе ${tariffSpeedMbps} Мбит/с его можно использовать, но скорость будет ограничена до ~${cableLimitMbps} Мбит/с.`
     );
   } else if (cableStatus === "ok") {
     parts.push(
@@ -193,7 +383,7 @@ export async function checkRouterCompatibility(
 
   if (router.wifi_standard) {
     parts.push(
-      `Стандарт Wi-Fi: ${router.wifi_standard}. Фактическая беспроводная скорость зависит от клиентского устройства, расстояния и стен (номиналы разных диапазонов не суммируются).`
+      `Стандарт Wi-Fi: ${router.wifi_standard}. Фактическая скорость зависит от клиентского устройства, расстояния и стен (номиналы диапазонов не суммируются).`
     );
   }
   if (requiresOnt && ontDevice) {
@@ -212,6 +402,14 @@ export async function checkRouterCompatibility(
     wifiStatus,
     wifiStandard: router.wifi_standard,
     requiresOnt,
+    requiredSpecs,
+    comparisonRows: buildComparisonRows({
+      requiredSpecs,
+      technology,
+      wanMbps: wan,
+      lanMbps: lan,
+      wifiStandard: router.wifi_standard,
+    }),
     recommendedOnt: requiresOnt ? ontDevice : null,
     recommendedRouters: status === "compatible" ? [] : recommendedRouters,
     unknownConditions,

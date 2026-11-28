@@ -67,6 +67,7 @@ export function createInitialSessionState(): SessionState {
     selectedPeriodDays: null,
     clientRouter: null,
     routerCheck: null,
+    keepCurrentRouter: false,
     selectedEquipmentIds: [],
     ontMode: null,
     confirmed: false,
@@ -103,6 +104,7 @@ export function applyAddressToSessionState(
     resolvedAddress: resolution,
     selectedTariffId: zoneChanged || houseChanged ? null : state.selectedTariffId,
     routerCheck: zoneChanged || houseChanged ? null : state.routerCheck,
+    keepCurrentRouter: zoneChanged || houseChanged ? false : state.keepCurrentRouter,
     selectedEquipmentIds: zoneChanged ? [] : state.selectedEquipmentIds,
     ontMode: zoneChanged || houseChanged ? null : state.ontMode,
     confirmed: false,
@@ -125,6 +127,7 @@ export function applyTariffToSessionState(
     selectedTariffId: tariffId,
     selectedPeriodDays: periodDays,
     routerCheck: tariffChanged ? null : state.routerCheck,
+    keepCurrentRouter: tariffChanged ? false : state.keepCurrentRouter,
     confirmed: false,
   };
 }
@@ -205,6 +208,12 @@ export async function prepareApplication(
     warnings.push(...evaluated.unknownConditions);
   }
 
+  if (state.keepCurrentRouter && state.routerCheck?.cableStatus === "limited") {
+    warnings.push(
+      `Клиент выбрал оставить текущий роутер (${state.routerCheck.routerModelInput ?? "текущий"}) — скорость будет ограничена до ~${state.routerCheck.cableLimitMbps ?? 100} Мбит/с.`
+    );
+  }
+
   // Load selected equipment
   const equipmentItems: ApplicationEquipmentItem[] = [];
   let totalEquipmentPurchaseRub = 0;
@@ -274,6 +283,7 @@ export async function prepareApplication(
       cableLimitMbps: state.routerCheck?.cableLimitMbps ?? null,
       wifiStatus: state.routerCheck?.wifiStatus ?? "unknown",
       requiresOnt: state.routerCheck?.requiresOnt ?? state.resolvedAddress.technology === "PON",
+      keepCurrentRouter: state.keepCurrentRouter,
       ontMode: state.ontMode,
     },
     equipment: equipmentItems,

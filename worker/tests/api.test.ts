@@ -370,6 +370,7 @@ test("API lifecycle: session auth, chat tool loop (DEMO-01), injection guard, ap
               usersCount: 1,
               highResVideo: true,
               wantsPromo: true,
+              routerSkipped: true,
             },
           },
         ],
@@ -541,4 +542,158 @@ test("API lifecycle: session auth, chat tool loop (DEMO-01), injection guard, ap
   assert.equal(metricsData.applicationsCount, 1);
   assert.equal(metricsData.coverageRequestsCount, 1);
   assert.equal(metricsData.conversionRate, 1);
+});
+
+test("Readiness gate blocks premature tariffs and keep_current_router preserves client choice", async () => {
+  const env: Env = {
+    DB: createApiTestDb(),
+    DEMO_DATE_OVERRIDE: "2026-11-28",
+  };
+
+  const sRes = await handleApiRequest(
+    new Request("http://localhost/api/session", { method: "POST", body: "{}" }),
+    env
+  );
+  const sData = (await sRes.json()) as { sessionId: string; sessionToken: string };
+
+  // LLM attempts get_available_offers right after address without needs/router -> gate must block cards
+  let round = 0;
+  const prematureLlm: LlmCaller = async (_env, messages) => {
+    round++;
+    if (round === 1) {
+      return {
+        provider: "mock",
+        model: "mock",
+        content: "",
+        toolCalls: [
+          {
+            id: "a1",
+            name: "resolve_address",
+            arguments: { locality: "Санкт-Петербург", street: "Демо-улица", house: "20", building: "1" },
+          },
+        ],
+      };
+    }
+    if (round === 2) {
+      return {
+        provider: "mock",
+        model: "mock",
+        content: "",
+        toolCalls: [{ id: "a2", name: "get_available_offers", arguments: {} }],
+      };
+    }
+    const lastTool = messages[messages.length - 1];
+    assert.ok(lastTool.role === "tool" && lastTool.content.includes("readyForRecommendation\":false"));
+    return {
+      provider: "mock",
+      model: "mock",
+      content: "Сколько человек будут пользоваться интернетом и какой у вас сейчас роутер?",
+      toolCalls: [],
+    };
+  };
+
+  const gateRes = await handleApiRequest(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Session-Token": sData.sessionToken,
+      },
+      body: JSON.stringify({
+        sessionId: sData.sessionId,
+        message: "Санкт-Петербург, Демо-улица, 20, корпус 1",
+      }),
+    }),
+    env,
+    { llmCaller: prematureLlm }
+  );
+  assert.equal(gateRes.status, 200);
+  const gateData = (await gateRes.json()) as { cards: Array<{ type: string }> };
+  assert.equal(gateData.cards.filter((c) => c.type === "tariff").length, 0);
+
+  // Now complete profile and test keep_current_router action
+  let step2Round = 0;
+  const fullLlm: LlmCaller = async () => {
+    step2Round++;
+    if (step2Round === 1) {
+      return {
+        provider: "mock",
+        model: "mock",
+        content: "",
+        toolCalls: [
+          {
+            id: "b1",
+            name: "update_needs",
+            arguments: {
+              usersCount: 4,
+              gaming: true,
+              simultaneousCalls: true,
+              routerModel: "Старый TP-Link",
+              routerReportedWanMbps: 100,
+            },
+          },
+        ],
+      };
+    }
+    if (step2Round === 2) {
+      return {
+        provider: "mock",
+        model: "mock",
+        content: "",
+        toolCalls: [
+          { id: "b2", name: "get_available_offers", arguments: { periodDays: 30 } },
+          { id: "b3", name: "select_tariff", arguments: { tariffId: "spb-t1000", periodDays: 30 } },
+          { id: "b4", name: "check_router_compatibility", arguments: { tariffSpeedMbps: 1000 } },
+        ],
+      };
+    }
+    return {
+      provider: "mock",
+      model: "mock",
+      content: "Подобрал тарифы и сравнил требования с вашим роутером.",
+      toolCalls: [],
+    };
+  };
+
+  const fullRes = await handleApiRequest(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Session-Token": sData.sessionToken,
+      },
+      body: JSON.stringify({
+        sessionId: sData.sessionId,
+        message: "Нас 4, игры и созвоны, старый TP-Link с портами 100 Мбит",
+      }),
+    }),
+    env,
+    { llmCaller: fullLlm }
+  );
+  assert.equal(fullRes.status, 200);
+  const fullData = (await fullRes.json()) as {
+    cards: Array<{ type: string; comparisonRows?: unknown[] }>;
+  };
+  const tariffCards = fullData.cards.filter((c) => c.type === "tariff");
+  assert.ok(tariffCards.length >= 2 && tariffCards.length <= 3);
+  const routerCard = fullData.cards.find((c) => c.type === "router_check");
+  assert.ok(routerCard && Array.isArray(routerCard.comparisonRows) && routerCard.comparisonRows.length === 4);
+
+  const keepRes = await handleApiRequest(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        "X-Session-Token": sData.sessionToken,
+      },
+      body: JSON.stringify({
+        sessionId: sData.sessionId,
+        clientAction: { type: "keep_current_router" },
+      }),
+    }),
+    env
+  );
+  assert.equal(keepRes.status, 200);
+  const keepData = (await keepRes.json()) as { state: { keepCurrentRouter: boolean } };
+  assert.equal(keepData.state.keepCurrentRouter, true);
 });

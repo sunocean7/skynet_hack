@@ -190,6 +190,32 @@ export function AssistantCards({
 
               <p className="skynet-bot-card-copy">{card.explanation}</p>
 
+              {card.comparisonRows && card.comparisonRows.length > 0 && (
+                <div className="skynet-bot-compare-table" role="table" aria-label="Сравнение характеристик роутера">
+                  <div className="skynet-bot-compare-head" role="row">
+                    <span role="columnheader">Параметр</span>
+                    <span role="columnheader">Нужно под тариф</span>
+                    <span role="columnheader">Ваш роутер</span>
+                  </div>
+                  {card.comparisonRows.map((row) => (
+                    <div key={row.label} className="skynet-bot-compare-row" role="row">
+                      <span role="cell">{row.label}</span>
+                      <span role="cell">{row.required}</span>
+                      <span
+                        role="cell"
+                        className={`skynet-bot-compare-val skynet-bot-compare-val--${row.match}`}
+                      >
+                        {row.current}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              )}
+
+              {card.requiredSpecs && (
+                <div className="skynet-bot-meta-line">{card.requiredSpecs.notes}</div>
+              )}
+
               <div className="skynet-bot-tags">
                 <span>
                   Кабель:{" "}
@@ -203,6 +229,21 @@ export function AssistantCards({
                   <Wifi size={12} aria-hidden="true" />{" "}
                   {card.wifiStandard ? `${card.wifiStandard} (зависит от условий)` : "Wi-Fi не подтверждён"}
                 </span>
+              </div>
+
+              <div className="skynet-bot-card-actions">
+                <button
+                  type="button"
+                  disabled={busy}
+                  className={`skynet-bot-btn ${
+                    state.keepCurrentRouter ? "skynet-bot-btn--primary" : "skynet-bot-btn--secondary"
+                  }`}
+                  onClick={() => onAction({ type: "keep_current_router" })}
+                >
+                  {state.keepCurrentRouter
+                    ? "Выбран текущий роутер ✓"
+                    : "Оставить мой текущий роутер"}
+                </button>
               </div>
 
               {card.requiresOnt && (

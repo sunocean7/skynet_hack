@@ -220,6 +220,7 @@ export function OrderForm({
           <div>
             <span>Ваш роутер:</span>{" "}
             {snapshot.router.clientModel || "не указан"} ({snapshot.router.cableStatus})
+            {snapshot.router.keepCurrentRouter ? " — оставляем текущий" : ""}
           </div>
           {snapshot.equipment.length > 0 && (
             <div>

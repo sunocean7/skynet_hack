@@ -249,6 +249,7 @@ test("DEMO-01: Демо-улица 10 СПб, студент с сериалам
   assert.equal(offers.recommendedPrimary?.selectedPaymentRub, 850);
   assert.equal(offers.recommendedPrimary?.tariff.payments_rub.days_365, 8400);
   assert.equal(offers.recommendedPrimary?.tariff.advertised_from_monthly_rub, 700);
+  assert.ok(offers.recommendedShortlist.length >= 2 && offers.recommendedShortlist.length <= 3);
   assert.ok(
     offers.unavailableTariffs.some(
       (u) => u.tariff.type === "promo" && u.promoStatus === "ineligible_address"
@@ -258,7 +259,7 @@ test("DEMO-01: Демо-улица 10 СПб, студент с сериалам
   assert.ok(offers.unavailableTariffs.some((u) => u.tariff.id === "spb-t1000"));
 });
 
-test("DEMO-02: Демо-улица 20 к.1 (PON), семья, T-1000, DemoRouter R100 -> Cudy WR3000 + Eltex NTU-1L", async () => {
+test("DEMO-02: Демо-улица 20 к.1 (PON), семья, T-1000, сравнение старого роутера (100 Мбит) vs Cudy WR3000 + Eltex NTU-1L", async () => {
   const db = createTestDb();
   const res = await resolveAddress(db, {
     locality: "Санкт-Петербург",
@@ -288,9 +289,13 @@ test("DEMO-02: Демо-улица 20 к.1 (PON), семья, T-1000, DemoRouter
 
   assert.equal(offers.recommendedPrimary?.tariff.id, "spb-t1000");
   assert.equal(offers.recommendedPrimary?.selectedPaymentRub, 2000);
+  assert.ok(offers.recommendedShortlist.length >= 2 && offers.recommendedShortlist.length <= 3);
 
   const oldRouterCheck = await checkRouterCompatibility(db, {
-    modelQuery: "DemoRouter R100",
+    modelQuery: "Старый домашний роутер",
+    reportedWanMbps: 100,
+    reportedLanMbps: 100,
+    reportedWifi: "Wi-Fi 4 (2.4 ГГц)",
     tariffSpeedMbps: 1000,
     technology: "PON",
   });
@@ -299,6 +304,8 @@ test("DEMO-02: Демо-улица 20 к.1 (PON), семья, T-1000, DemoRouter
   assert.equal(oldRouterCheck.cableStatus, "limited");
   assert.equal(oldRouterCheck.cableLimitMbps, 100);
   assert.equal(oldRouterCheck.wifiStatus, "limited_by_wan");
+  assert.equal(oldRouterCheck.requiredSpecs.minWanMbps, 1000);
+  assert.equal(oldRouterCheck.comparisonRows.length, 4);
   assert.equal(oldRouterCheck.requiresOnt, true);
   assert.equal(oldRouterCheck.recommendedOnt?.id, "eltex-ntu-1l");
   assert.ok(oldRouterCheck.recommendedRouters.some((r) => r.id === "cudy-wr3000"));
@@ -556,7 +563,8 @@ test("Смена адреса сбрасывает зависимый выбор
   state.selectedEquipmentIds = ["cudy-wr3000", "eltex-ntu-1l"];
   state.ontMode = "buy";
   state.routerCheck = await checkRouterCompatibility(db, {
-    modelQuery: "DemoRouter R100",
+    modelQuery: "Старый роутер",
+    reportedWanMbps: 100,
     tariffSpeedMbps: 1000,
     technology: "PON",
   });

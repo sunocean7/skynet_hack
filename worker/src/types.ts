@@ -188,12 +188,32 @@ export interface OffersResult {
   unavailableTariffs: EvaluatedTariff[];
   recommendedPrimary: EvaluatedTariff | null;
   recommendedAlternative: EvaluatedTariff | null;
+  recommendedShortlist: EvaluatedTariff[];
+}
+
+export interface RouterRequiredSpecs {
+  minWanMbps: number;
+  minLanMbps: number;
+  recommendedWifi: string;
+  requiresOnt: boolean;
+  notes: string;
+}
+
+export interface RouterComparisonRow {
+  label: string;
+  required: string;
+  current: string;
+  match: "ok" | "limited" | "unknown";
 }
 
 export interface RouterCheckInput {
   modelQuery?: string | null;
   hardwareRevision?: string | null;
   purchaseYear?: number | null;
+  reportedWanMbps?: number | null;
+  reportedLanMbps?: number | null;
+  reportedWifi?: string | null;
+  noRouter?: boolean;
   tariffSpeedMbps: number;
   technology?: Technology | null;
 }
@@ -208,6 +228,8 @@ export interface RouterCompatibilityResult {
   wifiStatus: "unknown" | "limited_by_wan";
   wifiStandard: string | null;
   requiresOnt: boolean;
+  requiredSpecs: RouterRequiredSpecs;
+  comparisonRows: RouterComparisonRow[];
   recommendedOnt: RouterRecord | null;
   recommendedRouters: RouterRecord[];
   unknownConditions: string[];
@@ -218,6 +240,10 @@ export interface ClientRouterInfo {
   model: string | null;
   hardware_revision: string | null;
   purchase_year: number | null;
+  reported_wan_mbps?: number | null;
+  reported_lan_mbps?: number | null;
+  reported_wifi?: string | null;
+  no_router?: boolean;
   skipped: boolean;
 }
 
@@ -230,6 +256,7 @@ export interface SessionState {
   selectedPeriodDays: PeriodDays | null;
   clientRouter: ClientRouterInfo | null;
   routerCheck: RouterCompatibilityResult | null;
+  keepCurrentRouter: boolean;
   selectedEquipmentIds: string[];
   ontMode: "buy" | "rent" | "client_has_ont" | null;
   confirmed: boolean;
@@ -274,6 +301,7 @@ export interface ApplicationSnapshot {
     cableLimitMbps: number | null;
     wifiStatus: "unknown" | "limited_by_wan";
     requiresOnt: boolean;
+    keepCurrentRouter: boolean;
     ontMode: "buy" | "rent" | "client_has_ont" | null;
   };
   equipment: ApplicationEquipmentItem[];
@@ -364,6 +392,8 @@ export type ChatCard =
       wifiStatus: RouterCompatibilityResult["wifiStatus"];
       wifiStandard: string | null;
       requiresOnt: boolean;
+      requiredSpecs: RouterRequiredSpecs;
+      comparisonRows: RouterComparisonRow[];
       recommendedOnt: RouterRecord | null;
       recommendedRouters: RouterRecord[];
       unknownConditions: string[];
@@ -395,6 +425,7 @@ export interface ChatClientAction {
     | "select_period"
     | "toggle_equipment"
     | "set_ont_mode"
+    | "keep_current_router"
     | "prepare_application";
   tariffId?: string;
   periodDays?: PeriodDays;
@@ -420,4 +451,3 @@ export interface ChatTurnResult {
   actionRequired: "none" | "open_application_form" | "open_coverage_form" | "clarify_address";
   analyticsEvents: Array<{ eventType: string; stage?: string; payload?: Record<string, unknown> }>;
 }
-

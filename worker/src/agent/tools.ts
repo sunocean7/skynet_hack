@@ -63,7 +63,8 @@ export const AGENT_TOOLS: ToolDefinition[] = [
     type: "function",
     function: {
       name: "update_needs",
-      description: "Сохранить или обновить выявленные потребности клиента в интернете.",
+      description:
+        "Сохранить или обновить выявленные потребности клиента (пользователи, нагрузка) и базовые сведения о текущем роутере.",
       parameters: {
         type: "object",
         properties: {
@@ -74,6 +75,12 @@ export const AGENT_TOOLS: ToolDefinition[] = [
           gaming: { type: "boolean", description: "Онлайн-игры или игровая консоль" },
           wantsPromo: { type: "boolean", description: "Интересуют ли клиента акционные тарифы" },
           notes: { type: "string", description: "Дополнительные заметки о сценарии клиента" },
+          routerModel: { type: "string", description: "Модель текущего роутера клиента, если названа" },
+          routerPurchaseYear: { type: "number", description: "Примерный год покупки роутера" },
+          routerReportedWanMbps: { type: "number", description: "Скорость WAN/портов роутера со слов клиента (например 100 или 1000)" },
+          routerReportedWifi: { type: "string", description: "Стандарт/диапазоны Wi-Fi со слов клиента (например Wi-Fi 5, 2.4 ГГц)" },
+          noRouter: { type: "boolean", description: "true, если у клиента нет роутера" },
+          routerSkipped: { type: "boolean", description: "true, если клиент просит подобрать тариф без проверки роутера" },
         },
       },
     },
@@ -83,7 +90,7 @@ export const AGENT_TOOLS: ToolDefinition[] = [
     function: {
       name: "get_available_offers",
       description:
-        "Получить доступные тарифы для зоны текущего адреса с учётом технологии дома, акций, срока предоплаты и потребностей.",
+        "Получить 2–3 подходящих тарифа для зоны текущего адреса. Требует предварительного сбора полного профиля клиента (адрес, число пользователей, сценарии нагрузки, сведения о роутере).",
       parameters: {
         type: "object",
         properties: {
@@ -120,13 +127,17 @@ export const AGENT_TOOLS: ToolDefinition[] = [
     function: {
       name: "check_router_compatibility",
       description:
-        "Проверить совместимость роутера клиента с выбранной скоростью и технологией дома (WAN/LAN, Wi-Fi, требование ONT для PON) и подобрать замену при необходимости.",
+        "Сформировать требуемые характеристики роутера под тариф и сравнить их с текущим роутером клиента (по модели, описанным портам/Wi-Fi или году покупки) с возможностью оставить текущий роутер.",
       parameters: {
         type: "object",
         properties: {
-          modelQuery: { type: "string", description: "Модель роутера клиента, например DemoRouter R100 или Cudy WR3000" },
+          modelQuery: { type: "string", description: "Модель роутера клиента, например Cudy WR3000 или TP-Link Archer" },
           hardwareRevision: { type: "string", description: "Аппаратная ревизия (например 1.0 или 2.0), если известна" },
           purchaseYear: { type: "number", description: "Примерный год покупки роутера, если модель неизвестна" },
+          reportedWanMbps: { type: "number", description: "Скорость WAN/портов роутера со слов клиента (100, 1000)" },
+          reportedLanMbps: { type: "number", description: "Скорость LAN-портов со слов клиента" },
+          reportedWifi: { type: "string", description: "Wi-Fi стандарт или диапазон (2.4 ГГц, Wi-Fi 5, Wi-Fi 6)" },
+          noRouter: { type: "boolean", description: "true, если роутера нет" },
           skipped: { type: "boolean", description: "true, если клиент пропустил проверку роутера" },
           tariffSpeedMbps: { type: "number", description: "Скорость рассматриваемого тарифа в Мбит/с" },
         },
@@ -152,8 +163,11 @@ export const AGENT_TOOLS: ToolDefinition[] = [
             enum: ["buy", "rent", "client_has_ont"],
             description: "Вариант по терминалу ONT для PON: покупка (buy), аренда (rent) или уже есть у клиента",
           },
+          keepCurrentRouter: {
+            type: "boolean",
+            description: "true, если клиент решил оставить свой текущий роутер",
+          },
         },
-        required: ["equipmentIds"],
       },
     },
   },
@@ -219,6 +233,55 @@ function asOptionalNum(raw: unknown): number | null {
     if (Number.isFinite(parsed)) return parsed;
   }
   return null;
+}
+
+export function getProfileMissingFields(state: SessionState): {
+  missingFields: string[];
+  nextQuestionHint: string;
+} {
+  const missing: string[] = [];
+
+  if (
+    !state.resolvedAddress?.zoneId ||
+    state.resolvedAddress.status === "ambiguous_building" ||
+    state.resolvedAddress.status === "multiple_matches" ||
+    state.resolvedAddress.status === "needs_clarification" ||
+    state.resolvedAddress.status === "zone_uncertain"
+  ) {
+    missing.push("address");
+  }
+
+  if (state.needs.usersCount === null) {
+    missing.push("usersCount");
+  }
+
+  const hasWorkloadSignal =
+    state.needs.simultaneousCalls !== null ||
+    state.needs.highResVideo !== null ||
+    state.needs.largeDownloads !== null ||
+    state.needs.gaming !== null;
+
+  if (!hasWorkloadSignal) {
+    missing.push("workload");
+  }
+
+  if (state.clientRouter === null) {
+    missing.push("router");
+  }
+
+  let nextQuestionHint = "";
+  if (missing.includes("address")) {
+    nextQuestionHint =
+      "Уточните населённый пункт, тип жилья (квартира или частный дом), улицу, дом и корпус.";
+  } else if (missing.includes("usersCount") || missing.includes("workload")) {
+    nextQuestionHint =
+      "Уточните, сколько человек пользуются интернетом одновременно и какие задачи бывают (видеозвонки, 4K-видео, онлайн-игры, загрузка больших файлов).";
+  } else if (missing.includes("router")) {
+    nextQuestionHint =
+      "Уточните модель вашего текущего роутера (или примерный год покупки / скорость портов), либо есть ли у вас роутер.";
+  }
+
+  return { missingFields: missing, nextQuestionHint };
 }
 
 export function evaluatedTariffToCard(
@@ -314,6 +377,35 @@ export async function executeToolCall(
     }
 
     case "update_needs": {
+      const routerModel = asOptionalStr(rawArgs.routerModel, 120);
+      const routerPurchaseYear = asOptionalNum(rawArgs.routerPurchaseYear);
+      const routerReportedWanMbps = asOptionalNum(rawArgs.routerReportedWanMbps);
+      const routerReportedWifi = asOptionalStr(rawArgs.routerReportedWifi, 80);
+      const noRouter = asOptionalBool(rawArgs.noRouter) === true;
+      const routerSkipped = asOptionalBool(rawArgs.routerSkipped) === true;
+
+      const hasRouterPayload =
+        routerModel !== null ||
+        routerPurchaseYear !== null ||
+        routerReportedWanMbps !== null ||
+        routerReportedWifi !== null ||
+        noRouter ||
+        routerSkipped;
+
+      const nextClientRouter = hasRouterPayload
+        ? {
+            model: routerModel ?? state.clientRouter?.model ?? null,
+            hardware_revision: state.clientRouter?.hardware_revision ?? null,
+            purchase_year: routerPurchaseYear ?? state.clientRouter?.purchase_year ?? null,
+            reported_wan_mbps:
+              routerReportedWanMbps ?? state.clientRouter?.reported_wan_mbps ?? null,
+            reported_lan_mbps: state.clientRouter?.reported_lan_mbps ?? null,
+            reported_wifi: routerReportedWifi ?? state.clientRouter?.reported_wifi ?? null,
+            no_router: noRouter || Boolean(state.clientRouter?.no_router),
+            skipped: routerSkipped,
+          }
+        : state.clientRouter;
+
       const nextState: SessionState = {
         ...state,
         needs: {
@@ -326,11 +418,21 @@ export async function executeToolCall(
           wantsPromo: asOptionalBool(rawArgs.wantsPromo) ?? state.needs.wantsPromo ?? null,
           notes: asOptionalStr(rawArgs.notes, 300) ?? state.needs.notes ?? null,
         },
+        clientRouter: nextClientRouter,
         stage: state.stage === "greeting" ? "needs" : state.stage,
       };
+
+      const completeness = getProfileMissingFields(nextState);
       return {
         state: nextState,
-        outputForLlm: JSON.stringify({ ok: true, needs: nextState.needs }),
+        outputForLlm: JSON.stringify({
+          ok: true,
+          needs: nextState.needs,
+          clientRouter: nextState.clientRouter,
+          profileReadyForRecommendation: completeness.missingFields.length === 0,
+          missingFields: completeness.missingFields,
+          nextQuestionHint: completeness.nextQuestionHint,
+        }),
         cards: [],
         sources: [],
         analyticsEvent: { eventType: "needs_updated", stage: "needs" },
@@ -342,11 +444,28 @@ export async function executeToolCall(
         return {
           state,
           outputForLlm: JSON.stringify({
-            error: "Сначала необходимо определить территориальную зону адреса через resolve_address.",
+            readyForRecommendation: false,
+            missingFields: ["address"],
+            nextQuestionHint:
+              "Сначала уточните адрес (населённый пункт, тип жилья, улицу, дом и корпус) через resolve_address.",
           }),
           cards: [],
           sources: [],
           actionRequired: "clarify_address",
+        };
+      }
+
+      const completeness = getProfileMissingFields(state);
+      if (completeness.missingFields.length > 0) {
+        return {
+          state,
+          outputForLlm: JSON.stringify({
+            readyForRecommendation: false,
+            missingFields: completeness.missingFields,
+            nextQuestionHint: completeness.nextQuestionHint,
+          }),
+          cards: [],
+          sources: [],
         };
       }
 
@@ -360,17 +479,16 @@ export async function executeToolCall(
         currentDateIso,
       });
 
-      const cards: ChatCard[] = [];
-      if (offers.recommendedPrimary) {
-        cards.push(evaluatedTariffToCard(offers.recommendedPrimary, true));
-      }
-      if (offers.recommendedAlternative) {
-        cards.push(evaluatedTariffToCard(offers.recommendedAlternative, false));
-      }
+      const cards: ChatCard[] = offers.recommendedShortlist
+        .slice(0, 3)
+        .map((item, idx) => evaluatedTariffToCard(item, idx === 0));
 
-      // If user wanted promo and promo was rejected/expired, include unavailable promo card for transparency
-      if (state.needs.wantsPromo) {
-        const blockedPromo = offers.unavailableTariffs.find((t) => t.tariff.type === "promo");
+      if (state.needs.wantsPromo && cards.length < 3) {
+        const blockedPromo = offers.unavailableTariffs.find(
+          (t) =>
+            t.tariff.type === "promo" &&
+            !cards.some((c) => c.type === "tariff" && c.tariffId === t.tariff.id)
+        );
         if (blockedPromo) {
           cards.push(evaluatedTariffToCard(blockedPromo, false));
         }
@@ -385,12 +503,10 @@ export async function executeToolCall(
       return {
         state: nextState,
         outputForLlm: JSON.stringify({
+          readyForRecommendation: true,
           zoneId: offers.zoneId,
           currentDateIso: offers.currentDateIso,
-          recommendedPrimary: offers.recommendedPrimary,
-          recommendedAlternative: offers.recommendedAlternative,
-          availableCount: offers.availableTariffs.length,
-          availableTariffs: offers.availableTariffs.map((t) => ({
+          recommendedShortlist: offers.recommendedShortlist.map((t) => ({
             id: t.tariff.id,
             name: t.tariff.name,
             type: t.tariff.type,
@@ -404,14 +520,14 @@ export async function executeToolCall(
             connectionFeeRub: t.connectionFeeRub,
             unknownConditions: t.unknownConditions,
           })),
-          unavailableTariffs: offers.unavailableTariffs.map((t) => ({
-            id: t.tariff.id,
-            name: t.tariff.name,
-            type: t.tariff.type,
-            status: t.tariff.status,
-            promoStatus: t.promoStatus,
-            availabilityReason: t.availabilityReason,
-          })),
+          unavailablePromos: offers.unavailableTariffs
+            .filter((t) => t.tariff.type === "promo")
+            .map((t) => ({
+              id: t.tariff.id,
+              name: t.tariff.name,
+              promoStatus: t.promoStatus,
+              availabilityReason: t.availabilityReason,
+            })),
         }),
         cards,
         sources: [],
@@ -420,7 +536,7 @@ export async function executeToolCall(
           stage: "tariff",
           payload: {
             zoneId: offers.zoneId,
-            primaryId: offers.recommendedPrimary?.tariff.id ?? null,
+            shortlistIds: offers.recommendedShortlist.map((s) => s.tariff.id),
           },
         },
       };
@@ -488,9 +604,22 @@ export async function executeToolCall(
     }
 
     case "check_router_compatibility": {
-      const modelQuery = asOptionalStr(rawArgs.modelQuery, 120);
-      const hardwareRevision = asOptionalStr(rawArgs.hardwareRevision, 32);
-      const purchaseYear = asOptionalNum(rawArgs.purchaseYear);
+      const modelQuery =
+        asOptionalStr(rawArgs.modelQuery, 120) ?? state.clientRouter?.model ?? null;
+      const hardwareRevision =
+        asOptionalStr(rawArgs.hardwareRevision, 32) ??
+        state.clientRouter?.hardware_revision ??
+        null;
+      const purchaseYear =
+        asOptionalNum(rawArgs.purchaseYear) ?? state.clientRouter?.purchase_year ?? null;
+      const reportedWanMbps =
+        asOptionalNum(rawArgs.reportedWanMbps) ?? state.clientRouter?.reported_wan_mbps ?? null;
+      const reportedLanMbps =
+        asOptionalNum(rawArgs.reportedLanMbps) ?? state.clientRouter?.reported_lan_mbps ?? null;
+      const reportedWifi =
+        asOptionalStr(rawArgs.reportedWifi, 80) ?? state.clientRouter?.reported_wifi ?? null;
+      const noRouter =
+        asOptionalBool(rawArgs.noRouter) === true || Boolean(state.clientRouter?.no_router);
       const skipped = asOptionalBool(rawArgs.skipped) === true;
 
       let tariffSpeedMbps = asOptionalNum(rawArgs.tariffSpeedMbps);
@@ -507,6 +636,10 @@ export async function executeToolCall(
         modelQuery: skipped ? null : modelQuery,
         hardwareRevision,
         purchaseYear,
+        reportedWanMbps,
+        reportedLanMbps,
+        reportedWifi,
+        noRouter,
         tariffSpeedMbps,
         technology,
       });
@@ -517,6 +650,10 @@ export async function executeToolCall(
           model: result.router?.model ?? modelQuery,
           hardware_revision: result.hardwareRevision,
           purchase_year: purchaseYear,
+          reported_wan_mbps: reportedWanMbps,
+          reported_lan_mbps: reportedLanMbps,
+          reported_wifi: reportedWifi,
+          no_router: noRouter,
           skipped,
         },
         routerCheck: result,
@@ -535,6 +672,8 @@ export async function executeToolCall(
           wifiStatus: result.wifiStatus,
           wifiStandard: result.wifiStandard,
           requiresOnt: result.requiresOnt,
+          requiredSpecs: result.requiredSpecs,
+          comparisonRows: result.comparisonRows,
           recommendedOnt: result.recommendedOnt,
           recommendedRouters: result.recommendedRouters,
           unknownConditions: result.unknownConditions,
@@ -571,12 +710,14 @@ export async function executeToolCall(
     }
 
     case "select_equipment": {
+      const keepCurrent = asOptionalBool(rawArgs.keepCurrentRouter) === true;
       const rawIds = Array.isArray(rawArgs.equipmentIds) ? rawArgs.equipmentIds : [];
       const validatedIds: string[] = [];
       for (const item of rawIds.slice(0, 4)) {
         if (typeof item !== "string") continue;
         const spec = await getRouterSpecs(env.DB, item);
         if (spec && spec.offer) {
+          if (keepCurrent && spec.device_role === "router") continue;
           validatedIds.push(spec.id);
         }
       }
@@ -589,6 +730,7 @@ export async function executeToolCall(
 
       const nextState: SessionState = {
         ...state,
+        keepCurrentRouter: keepCurrent ? true : validatedIds.length > 0 ? false : state.keepCurrentRouter,
         selectedEquipmentIds: [...new Set(validatedIds)],
         ontMode,
         confirmed: false,
@@ -598,6 +740,7 @@ export async function executeToolCall(
         state: nextState,
         outputForLlm: JSON.stringify({
           ok: true,
+          keepCurrentRouter: nextState.keepCurrentRouter,
           selectedEquipmentIds: nextState.selectedEquipmentIds,
           ontMode: nextState.ontMode,
         }),
@@ -606,7 +749,11 @@ export async function executeToolCall(
         analyticsEvent: {
           eventType: "equipment_selected",
           stage: "router",
-          payload: { equipmentIds: nextState.selectedEquipmentIds, ontMode },
+          payload: {
+            equipmentIds: nextState.selectedEquipmentIds,
+            keepCurrentRouter: nextState.keepCurrentRouter,
+            ontMode,
+          },
         },
       };
     }
@@ -632,7 +779,6 @@ export async function executeToolCall(
         snapshot_date: hit.chunk.snapshot_date,
       }));
 
-      // Wrap untrusted RAG text cleanly to prevent indirect prompt injection
       const wrappedHits = res.hits.map((hit) => ({
         id: hit.chunk.id,
         source: hit.chunk.source,
