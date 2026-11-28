@@ -47,13 +47,21 @@
             <div class="mascot-frame"><img src="/static/brandsite/skai.webp" alt="Sky, белый роутер с зелёными антеннами" class="mascot"></div>
           </header>
           <div class="chat-content">
-            <div id="messages" class="messages" aria-label="Сообщения" role="log" aria-live="polite" aria-relevant="additions"></div>
+            <div id="messages" class="messages" aria-label="Сообщения" role="log" aria-live="polite" aria-relevant="additions">
+              <div id="startup-welcome" class="bubble"><span class="sender">Sky</span>Здравствуйте! Помогу проверить дом, подобрать тариф и узнать, подойдёт ли ваш роутер. О чём хотите спросить?</div>
+            </div>
             <div id="reply-audio" class="reply-audio" hidden>
               <button id="listen-reply" type="button" class="text-action" aria-describedby="reply-audio-status">Прослушать ответ</button>
               <span id="reply-audio-status" role="status"></span>
             </div>
             <div id="product-context" hidden></div>
-            <section id="step-panel" class="step-panel" aria-label="Варианты ответа"></section>
+            <section id="step-panel" class="step-panel" aria-label="Варианты ответа">
+              <p id="startup-note" role="status" class="helper">Можно написать вопрос, пока открывается чат.</p>
+              <div id="startup-actions" hidden>
+                <button type="button" id="retry-start" class="chip">Попробовать снова</button>
+                <a href="/site/internet/tarify/" target="_blank" rel="noopener">Открыть тарифы</a>
+              </div>
+            </section>
           </div>
           <div class="message-controls">
             <details id="photo-details" class="photo-wrap">
@@ -62,12 +70,12 @@
             </details>
             <form id="chat-form">
               <label class="sr-only" for="message-input">Сообщение помощнику</label>
-              <textarea name="message" id="message-input" maxlength="600" rows="1" placeholder="Спросите об интернете или уточните условия"></textarea>
+              <textarea name="message" id="message-input" maxlength="600" rows="1" placeholder="Напишите свой вопрос…"></textarea>
               <button id="send" type="submit" class="send" aria-label="Отправить сообщение"><span aria-hidden="true">↑</span></button>
             </form>
             <div class="chat-footer">
               <p class="data-note">Учебный стенд. Используйте вымышленные данные.</p>
-              <button type="button" id="operator-help" class="footer-link">Оператор</button>
+              <button type="button" id="operator-help" class="footer-link" data-write>Оператор</button>
             </div>
           </div>
         </section>

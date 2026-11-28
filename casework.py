@@ -11,6 +11,13 @@ REASONS = {
     "equipment": "Помощь с оборудованием",
     "coverage": "Уточнение адреса",
     "account": "Индивидуальные условия абонента",
+    "service_outage": "Проверка пропавшей связи",
+    "duplicate_charge": "Повторное списание за один период",
+    "missing_payment": "Оплаченный платёж не зачислен",
+}
+BILLING_ISSUES = {
+    "duplicate_charge": ("Вижу повторное списание.", "Проверить начисления за один период и объяснить абоненту результат."),
+    "missing_payment": ("Оплата не появилась на балансе.", "Проверить поступление платежа и объяснить абоненту, когда обновится баланс."),
 }
 STATUSES = {"received": "Принято", "working": "В работе", "closed": "Завершено"}
 OUTCOMES = {"clean": "Условия приняты без уточнений", "clarification": "Понадобилось уточнение", "declined": "Клиент отказался"}
@@ -71,13 +78,90 @@ def requested_operator(text):
     """Offer handoff only for a request. Mentioning a human in a question is insufficient."""
     words = " ".join(text.casefold().replace("ё", "е").split())
     person = r"(?:оператор|специалист|сотрудник|человек)\w*"
-    if re.search(rf"\b(?:без\s+(?:живого\s+)?{person}|не\s+(?:соединя\w*|передава\w*|зови\w*|хочу|надо|нужен).{{0,26}}{person}|{person}.{{0,14}}\bне (?:нуж\w*|надо|хочу))", words):
+    if re.search(rf"\b(?:без\s+(?:живого\s+)?{person}|не\s+(?:соединя\w*|передава\w*|зови\w*|звать|хочу|надо|нужен).{{0,26}}{person}|{person}.{{0,14}}\bне (?:нуж\w*|надо|хочу))", words):
         return False
     direct = re.fullmatch(rf"(?:жив\w+\s+)?{person}(?:[,\s]+пожалуйста)?[.!?]*", words)
     request = re.search(rf"\b(?:позови(?:те)?|соедини(?:те)?|свяжи(?:те)?|переключи(?:те)?|переведи(?:те)?|передай(?:те)?|передать|"
-                        rf"хочу (?:поговорить|связаться)|можно(?: поговорить)?|нужен)\s+"
+                        rf"хочу (?:поговорить|связаться)|можно(?: ли)?(?: (?:поговорить|позвать))?|нужен)\s+"
                         rf"(?:(?:меня|вопрос|на|с|к|жив\w+|пожалуйста)\s+){{0,4}}{person}\b", words)
     return True if direct or request else None
+
+
+def billing_issue(text):
+    """Recognise a reported transaction, including ordinary elliptical Russian complaints."""
+    words = " ".join(text.casefold().replace("ё", "е").split())
+    if re.search(r"\b(?:если|допустим|гипотетически|например|вдруг|возможно ли|может ли|бывает ли|бывало ли)\b|"
+                 r"\b(?:у|для) (?:моего |моей |нашего |другого )?(?:друг[аи]|подруги|соседа|соседки|знаком\w+|родител\w+|мамы|папы|клиента|абонента|провайдера|него|нее|них)\b|"
+                 r"\b(?:друг|подруга|сосед|соседка|мама|папа|клиент|абонент|он|она)\s+(?:вчера |уже )?(?:оплатил\w*|пополнил\w*|заплатил\w*)\b", words):
+        return None
+    twice = r"(?:дважды|два раза|2 раза|повторно|второй раз)"
+    debit = r"(?:списал[аи]?|списали?сь|снял[аи]?|снят[аы]?)"
+    if re.search(rf"\bне\s+(?:{debit}|{twice}|было (?:двух|повторных) списаний)\b", words):
+        return None
+    if re.search(r"\bза (?:разные|два разных) (?:месяца?|месяцы|периода?|периоды)\b|"
+                 r"\bне (?:оплачивал[аи]?|оплатил[аи]?|заплатил[аи]?|пополнял[аи]?|пополнил[аи]?)\b", words):
+        return None
+    if re.search(rf"\b(?:{debit}\b.{{0,40}}\b{twice}|{twice}\b.{{0,40}}\b{debit})\b|"
+                 r"\b(?:два|2|двойное|повторное) списани[ея]\b.{0,40}\bза (?:один|тот же)\b|"
+                 r"\b(?:у меня|вижу|обнаружил[аи]?)\s+(?:два|2|двойное|повторное) списани[ея]\b", words):
+        return "duplicate_charge"
+    payment = r"\b(?:оплатил[аи]?|заплатил[аи]?|пополнил[аи]?|внес(?:ла)? (?:оплату|деньги)|перевел[аи]? (?:оплату|деньги))\b"
+    missing = r"\bне (?:зачисл\w+|приш\w+|поступ\w+|отобраз\w+|отраз\w+|обновил\w+|появил\w+|изменил\w+)\b"
+    if re.search(payment, words) and re.search(missing, words) and not re.search(r"\bне " + payment, words):
+        return "missing_payment"
+    if re.search(r"\b(?:платеж|деньги|оплата)\b.{0,22}" + missing, words) and re.search(r"\b(?:счет|баланс|платеж|оплата)\b", words):
+        return "missing_payment"
+    return None
+
+
+def service_outage(text):
+    words = " ".join(text.casefold().replace("ё", "е").split())
+    if re.search(r"\b(?:если|гипотетически|раньше|в случае|у соседа|у соседки|хочу подключ\w*|"
+                 r"на дороге|дтп|водопровод\w*|газопровод\w*|"
+                 r"авари[ий] нет|уже (?:вернул\w*|восстанов\w*|заработ\w*))\b", words):
+        return False
+    if re.search(r"\b(?:авари[яию]|сбо[йи]|неполадк[аи]|работы на сети)\b", words):
+        return bool(re.search(r"\b(?:сейчас|сегодня|у вас|у провайдера|на (?:моей|нашей) улице|в (?:моем|нашем) доме)\b", words))
+    if re.search(r"\b(?:в спальне|в ванной|на кухне|за стеной|в дальней комнате|на одном устройстве)\b", words):
+        return False
+    subject = r"(?:домашний )?(?:интернет|связь|сигнал)"
+    failure = r"(?:пропал[аи]?|исчез(?:ла)?|отключил(?:ся|ась)|перестал[аи]? работать|не работает)"
+    return bool(re.search(rf"\b(?:{failure} {subject}|{subject} {failure}|нет (?:дома )?интернета)\b", words))
+
+
+def support_reply(text, previous, open_tickets):
+    # Keep raw receipts and free-form incident reports out of history and the operator's queue.
+    issue = billing_issue(text)
+    if issue:
+        mode = "billing-support"
+        message = BILLING_ISSUES[issue][0]
+        answer = "Понимаю. Я не вижу операции по вашему личному счёту. Оставьте реквизиты карты, номер договора и чек при себе."
+        invitation = "Если хотите, передам оператору только тему проверки."
+    elif service_outage(text):
+        issue, mode = "service_outage", "connection-support"
+        message = "Проверить, есть ли неполадка с домашним интернетом."
+        answer = "Я не вижу состояние линии и не могу подтвердить аварию. Специалист сможет проверить, что произошло."
+        invitation = "Могу передать ему тему и уже известные сведения о доме и роутере."
+    else:
+        mode = previous.get("trace", {}).get("mode")
+    if issue:
+        offer = None
+        if active := open_tickets.get(issue):
+            answer += f" Вопрос уже передан оператору. Обращение {active['id']} · {active['status_label']}."
+        elif requested_operator(text) is not False:
+            answer += " " + invitation
+            offer = issue
+        return message, answer, offer, mode
+
+    offered = previous.get("handoff_reason")
+    if offered in BILLING_ISSUES or offered == "service_outage":
+        requested = requested_operator(text)
+        short = text.casefold().strip(" .!?")
+        if requested is True or short in ("да", "давайте", "передайте", "передай", "хорошо", "да, передайте"):
+            return "Хочу передать вопрос оператору.", "Нажмите кнопку ниже, чтобы передать оператору тему проверки.", offered, mode
+        if requested is False or short in ("нет", "не надо", "не нужно", "нет, спасибо"):
+            return "Не передавайте вопрос.", "Хорошо, вопрос остался в чате. Обращение оператору не отправлено.", None, mode
+    return None
 
 
 def suggested_reason(view):
@@ -110,6 +194,11 @@ def next_step(view, reason):
 
 
 def brief(view, reason):
+    if reason == "service_outage":
+        return {"reason": REASONS[reason], "next_step": "Проверить состояние линии и наличие работ у провайдера. Сообщить абоненту результат.",
+                "home_label": view.get("home_label"), "router_label": view.get("router_label"), "contact_ref": GUEST["contact_ref"]}
+    if reason in BILLING_ISSUES:
+        return {"reason": REASONS[reason], "next_step": BILLING_ISSUES[reason][1], "contact_ref": GUEST["contact_ref"]}
     quote = view.get("quote") or {}
     return {"reason": REASONS[reason], "next_step": next_step(view, reason), "home_label": view.get("home_label"),
             "usage_label": view.get("usage_label"), "household": view.get("household"),

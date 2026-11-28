@@ -75,10 +75,15 @@ def exercise(browser, base, fixture=None):
     assert not page.evaluate("() => navigator.serviceWorker.getRegistration('/').then(Boolean)")
     assert not any(path.endswith(("pyodide.asm.wasm", "eng.traineddata.gz")) for path in loaded)
     page.locator("#save-offline").click()
-    expect(page.locator("#offline-status")).to_contain_text("Готово", timeout=240000)
+    status = page.locator("#offline-status")
+    expect(status).to_contain_text(re.compile("Готово|прервалось|не завершилась|Сайт обновляется|Недостаточно"), timeout=240000)
+    assert status.inner_text().startswith("Готово"), status.inner_text()
     print("Opt-in preparation completed.", flush=True)
 
     context.set_offline(True)
+    # The hosting service redirects escaped parentheses to the literal catalogue URL.
+    page.goto(base + "/site/internet/oborudovanie/CUDY-M3000-(1-Pack)-Mesh-sistema-Wi-Fi-6-AX3000/")
+    expect(page.locator("body")).to_contain_text("CUDY", ignore_case=True)
     page.goto(base + "/?guestLabel=check-private-query")
     page.reload()
     page.locator("sky-mascot-widget button.launcher").click()
@@ -113,6 +118,21 @@ def exercise(browser, base, fixture=None):
       return keys;
     }""")
     assert keys and not any(urlsplit(url).query or urlsplit(url).path.startswith("/api/") for url in keys)
+    if any(urlsplit(url).path == "/runtime/semantic/model-0.bin" for url in keys):
+        # The optional encoder warms after the first answer. Exercise the actual message form.
+        expect(fresh.locator("#mode")).to_contain_text("В браузере", timeout=90000)
+        question = "Двушка длинная, коробочка стоит у входной двери. Куда её лучше перенести, чтобы в детской тоже ловило?"
+        for attempt in range(8):
+            count = fresh.locator("#messages .bubble").count()
+            fresh.locator("#message-input").fill(question)
+            fresh.locator("#send").click()
+            expect(fresh.locator("#messages .bubble")).to_have_count(count + 2, timeout=10000)
+            trace = fresh.evaluate("() => fetch('/api/session').then(r => r.json()).then(s => s.messages.at(-1).trace)")
+            if trace and trace.get("mode") == "related-material":
+                break
+            fresh.wait_for_timeout(650)
+        assert trace and trace.get("model") == "RuBERT-tiny2" and trace.get("passage_ids") == ["wifi-placement"], trace
+        print("Offline Russian semantic help selected the router placement source in a new chat.", flush=True)
     fresh.close()
     print(f"Offline reload, fresh tab, OCR, consent, receipt {reference}, separate visitor and static-only cache verified.", flush=True)
     if fixture is not None:

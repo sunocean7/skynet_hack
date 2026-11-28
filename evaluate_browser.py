@@ -224,6 +224,10 @@ class Visitor:
             self.scope.locator('#customer:not([aria-busy="true"])').wait_for(state="attached", timeout=75000)
 
     def button(self, label):
+        if self.in_chat:
+            extra = self.scope.locator(".more-addresses:not([open])")
+            if extra.count() and extra.get_by_text(label, exact=True).count():
+                extra.locator("summary").click()
         self.scope.get_by_role("button", name=label, exact=True).click()
         self.ready()
         if not self.in_chat and label == "Подтвердить и отправить заявку":

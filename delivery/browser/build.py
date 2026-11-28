@@ -12,6 +12,7 @@ from urllib.parse import quote
 import zipfile
 import subprocess
 import sys
+from semantic.package_assets import stage_semantic
 
 here = Path(__file__).resolve().parent
 source = here.parents[1]
@@ -117,10 +118,12 @@ head = ('<meta name="referrer" content="no-referrer">'
 page_assets = []
 for path, original in pages.items():
     html = original.read_text(encoding="utf-8").replace("<head>", "<head>" + head, 1)
-    html = html.replace('alt="Лис Скай"', 'alt="Помощник Sky"')
     if original == index:
         html = html.replace('id="nav-chat" href="/"', 'id="nav-chat" href="/assistant/"')
-        html = html.replace('<div id="notice"', '<p style="margin:.45em 0;color:#30452a">Учебный подбор. Правила и справочник работают в браузере без Qwen. Заявки остаются в этой вкладке.</p><div id="notice"')
+        html = html.replace('<p class="data-note">Учебный стенд. Используйте вымышленные данные.</p>',
+                            '<details class="demo-details"><summary>Только учебные данные</summary>'
+                            '<p>Подбор и распознавание фото работают на вашем устройстве. Заявка сохраняется в этой вкладке. '
+                            'Версия с Qwen запускается отдельно на компьютере.</p></details>')
     elif original == static / "quality.html":
         html = html.replace("</head>", '<script src="/runtime/offline-control.js" defer></script></head>', 1)
         html = html.replace('<h2 class="saved-title">', '''<section class="live-check" aria-labelledby="offline-title">
@@ -134,7 +137,7 @@ for path, original in pages.items():
         html = html.replace("официальный сайт · демо", "учебная копия сайта")
         pos = html.index(">", html.index("<body")) + 1
         html = html[:pos] + ('<div style="text-align:center;background:#213322;color:white;padding:5px 12px;font:14px/1.35 Arial,sans-serif">'
-                            'Учебный сайт · Подбор в браузере · Только вымышленные адреса'
+                            'Учебный сайт · Только вымышленные данные'
                             '</div>') + html[pos:]
     # A hosting provider may add script tags to HTML. A marker identifies the
     # exact built page even when a directory fallback returns a different HTML.
@@ -142,13 +145,14 @@ for path, original in pages.items():
     html = html.replace("<head>", f'<head><meta name="sky-page-build" content="{marker}">', 1)
     document = dist / path.strip("/") / "index.html"
     write(document, html)
-    page_assets.append({"url": quote(path), "bytes": document.stat().st_size, "page": marker})
+    page_assets.append({"url": quote(path, safe="/()"), "bytes": document.stat().st_size, "page": marker})
 
 # Enumerate build inputs explicitly. An output folder could also contain a
 # developer's notes, a previous release, or provider-specific metadata.
 assets = [runtime / name for name in (*core_files, wheel.name, "rules.zip", "worker.js", "client.js", "offline-control.js")]
 assets.extend(dst / name for name in (*static_files, "app.js", "widget.js", "brandsite/skai.webp"))
 assets.extend(dist / "ocr-assets" / name for name in ocr_files)
+assets.extend(stage_semantic(runtime / "semantic", source / ".runtime/semantic-assets"))
 assets.append(dist / "favicon.ico")
 assets.extend(dst / path.relative_to(static) for path in (static / "brandsite/assets").rglob("*") if path.is_file())
 download_mb = round((sum(asset.stat().st_size for asset in assets) + sum(page["bytes"] for page in page_assets)) / 1_000_000)
@@ -158,7 +162,7 @@ manifest = list(page_assets)
 for asset in assets:
     with asset.open("rb") as stream:
         digest = hashlib.file_digest(stream, "sha256").hexdigest()
-    manifest.append({"url": "/" + quote(asset.relative_to(dist).as_posix()), "bytes": asset.stat().st_size, "sha256": digest})
+    manifest.append({"url": "/" + quote(asset.relative_to(dist).as_posix(), safe="/()"), "bytes": asset.stat().st_size, "sha256": digest})
 manifest.sort(key=lambda item: item["url"])
 if len({item["url"] for item in manifest}) != len(manifest):
     raise ValueError("An offline asset has more than one entry.")

@@ -14,20 +14,29 @@
     let saved = null;
     if (!worker) {
       try { saved = sessionStorage.getItem(sessionKey); } catch {}
-      worker = new Worker("/runtime/worker.js");
-      worker.onmessage = ({data}) => {
+      const current = new Worker("/runtime/worker.js");
+      worker = current;
+      const discard = () => {
+        if (worker !== current) return;
+        clearTimeout(deadline);
+        current.terminate();
+        worker = null;
+        for (const task of pending.values()) task.reject(new Error("Не удалось загрузить браузерный движок."));
+        pending.clear();
+      };
+      const deadline = setTimeout(discard, 60000);
+      current.onmessage = ({data}) => {
+        if (worker !== current) return;
+        clearTimeout(deadline);
+        // A failed WebAssembly bootstrap can leave module globals unusable until the worker is replaced.
+        if (data.bootFailed) { discard(); return; }
         if (data.save) {
           try { sessionStorage.setItem(sessionKey, JSON.stringify(data.save)); } catch {}
         }
         pending.get(data.id)?.resolve(data);
         pending.delete(data.id);
       };
-      worker.onerror = () => {
-        for (const task of pending.values()) task.reject(new Error("Не удалось загрузить браузерный движок."));
-        pending.clear();
-        worker.terminate();
-        worker = null;
-      };
+      current.onerror = discard;
     }
     const id = ++nextId;
     return new Promise((resolve, reject) => {

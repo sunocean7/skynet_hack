@@ -91,6 +91,19 @@ def reader_sentence(question, passages, mode):
     return [sentences[idx - 1] for idx in dict.fromkeys(rows)]
 
 
+def related_material(identifier):
+    """Return a suggested reference, using only a known passage and its published text."""
+    passage = next((p for p in PASSAGES if p["id"] == identifier), None)
+    if not passage:
+        return None
+    title = passage["title"]
+    detail = " Измерить занятость каналов в вашей квартире я не могу." if identifier == "wifi-bands" else ""
+    return {"topic": "support_document",
+            "text": f"Возможно, вам поможет материал «{title}». {passage['sentences'][0]}{detail}",
+            "sources": [{"title": title, "url": passage["url"], "checked_at": SOURCE["checked_at"]}],
+            "trace": {"mode": "related-material", "model": "RuBERT-tiny2", "passage_ids": [identifier]}}
+
+
 def grounded_reply(text, state, view, cited=None, *, selection_audit=None):
     """Answer a catalogue/support question without writing to the customer's quote."""
     if not isinstance(text, str) or len(text) > 4096:

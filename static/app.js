@@ -21,13 +21,16 @@ const money = (value) => amount.format(value) + " ₽";
 const isAmount = (value) => typeof value === "number" && Number.isFinite(value);
 let session = null;
 let busy = false;
+let connecting = false;
+let queuedQuestion = null;
 let drawnMessages = [];
 const params = new URLSearchParams(location.search);
 const embedded = params.get("embed") === "1";
 const customerStatus = location.pathname.replace(/\/$/, "") === "/status";
 const tariffNames = { H100: "Хочу СкайНэт 100", H400: "Хочу СкайНэт 400", H1000: "Хочу СкайНэт 1000",
   T100: "Т-100", T250: "Т-250", T400: "Т-400", T500: "Т-500", T800: "Т-800", T1000: "Т-1000" };
-const handoffReasons = { tariff: "Условия тарифа", equipment: "Оборудование", coverage: "Доступность дома", account: "Условия для абонента" };
+const handoffReasons = { tariff: "Условия тарифа", equipment: "Оборудование", coverage: "Доступность дома", account: "Условия для абонента",
+  duplicate_charge: "Повторное списание", missing_payment: "Платёж не зачислен", service_outage: "Пропала связь" };
 
 function node(tag, className, label) {
   const el = document.createElement(tag);
@@ -69,9 +72,14 @@ function setBusy(value) {
   busy = value;
   byId("customer").setAttribute("aria-busy", String(value));
   for (const control of document.querySelectorAll("[data-write], #send, #reset")) {
-    control.disabled = value || control.dataset.unavailable === "true";
+    control.disabled = value || !session || control.dataset.unavailable === "true";
   }
-  byId("send").disabled = value || !session || !byId("message-input").value.trim();
+  updateSend();
+}
+
+function updateSend() {
+  byId("send").disabled = busy || !byId("message-input").value.trim() ||
+    (!session && (!connecting || queuedQuestion !== null));
 }
 
 async function mutate(path, data) {
@@ -130,7 +138,7 @@ function drawMessages(messages) {
     if (!msg.text) continue;
     const visitor = msg.role === "user";
     const bubble = node("div", visitor ? "bubble user" : "bubble");
-    bubble.append(node("span", "sender", visitor ? "Вы" : "Скай"), document.createTextNode(msg.text));
+    bubble.append(node("span", "sender", visitor ? "Вы" : "Sky"), document.createTextNode(msg.text));
     if (!visitor && Array.isArray(msg.sources) && msg.sources.length) {
       const sources = node("div", "bubble-sources");
       for (const source of msg.sources) {
@@ -149,7 +157,14 @@ function drawMessages(messages) {
       if (embedded) status.target = "_top";
       bubble.append(status);
     }
-    if (!visitor && Object.hasOwn(handoffReasons, msg.handoff_reason)) {
+    if (!visitor && msg.handoff_reason && ["billing-support", "connection-support"].includes(msg.trace?.mode)) {
+      const label = msg.handoff_reason === "service_outage" ? "Попросить проверить связь" : "Передать вопрос об оплате оператору";
+      const send = actionButton(label, "chip", () =>
+        mutate("/api/handoff", {reason: msg.handoff_reason}));
+      send.dataset.supportReason = msg.handoff_reason;
+      send.dataset.write = "";
+      bubble.append(send);
+    } else if (!visitor && Object.hasOwn(handoffReasons, msg.handoff_reason)) {
       const review = actionButton("Посмотреть сводку", "chip", () => {
         if (embedded) window.dispatchEvent(new Event("sky:show-summary"));
         const panel = document.querySelector('[data-disclosure="handoff"]');
@@ -166,6 +181,13 @@ function drawMessages(messages) {
     }
     log.append(bubble);
   }
+  const offered = messages.at(-1)?.handoff_reason;
+  const supportButtons = log.querySelectorAll("[data-support-reason]");
+  for (const button of supportButtons) button.hidden = true;
+  const lastButton = supportButtons[supportButtons.length - 1];
+  if (lastButton?.dataset.supportReason === offered && offered && !session.view.open_consultations?.[offered]) {
+    lastButton.hidden = false;
+  }
   if (messages.length > firstNew) log.scrollTop = log.scrollHeight;
   drawnMessages = messages.slice();
 }
@@ -174,6 +196,7 @@ function drawStep(view) {
   const container = byId("step-panel");
   container.replaceChildren();
   byId("operator-help").hidden = view.coverage === "unavailable";
+  if (session.messages.at(-1)?.trace?.mode === "billing-support") return;
   if (session.order) {
     container.append(displayReceipt(session.order));
     return;
@@ -238,12 +261,16 @@ function drawStep(view) {
   }
   container.append(node("span", "step-title", title));
   const chips = node("div", "chips");
+  const more = field === "home" ? node("details", "more-addresses") : null;
+  const extra = more && node("div", "chips");
+  if (more) more.append(node("summary", "", "Другие учебные адреса"), extra);
   for (const [id, label] of Object.entries(choices[field])) {
     const chip = actionButton(label, "chip", () => change(field, id));
     chip.dataset.write = "";
-    chips.append(chip);
+    (more && id !== "H1" && id !== "H2" ? extra : chips).append(chip);
   }
   container.append(chips);
+  if (more) container.append(more);
 }
 
 function fieldSelect(key, label, value, placeholderText = "Выберите…") {
@@ -525,6 +552,9 @@ function sameSpeedSaving(view) {
     box.append(node("small", "helper", "На «" + other.name + "» оплачивается " + other.payment_days +
       " дней, на выбранном тарифе — " + current.payment_days + "."));
   }
+  if (current.external_ip_listed && !other.external_ip_listed) {
+    box.append(node("small", "helper", "Внешний IP указан только в карточке «" + current.name + "»."));
+  }
   const changes = {offer: other.offer_id};
   if (view.billing_days) changes.billing_days = view.billing_days;
   const choose = actionButton("Выбрать «" + other.name + "»", "chip", () => mutate("/api/action", {changes}));
@@ -627,6 +657,8 @@ function contactSection(view) {
   for (const [id, text] of Object.entries(handoffReasons)) select.add(new Option(text, id));
   select.value = ["unknown","no_offers","unavailable"].includes(view.coverage) ? "coverage" : view.eligibility_note ? "account" : "tariff";
   if (view.optical_terminal === "missing") select.value = "equipment";
+  const offered = session.messages.at(-1)?.handoff_reason;
+  if (Object.hasOwn(handoffReasons, offered)) select.value = offered;
   if (session.handoff?.reason) select.value = session.handoff.reason;
   label.append(select);
   const details = [view.home_label, view.household || view.usage_label, view.router_label, view.quote?.offer_label];
@@ -638,7 +670,12 @@ function contactSection(view) {
   });
   submit.dataset.write = "";
   const receipt = node("p", "helper");
+  const preview = node("p", "helper");
   function showTicket() {
+    const billingIssue = select.value === "duplicate_charge" || select.value === "missing_payment";
+    preview.textContent = billingIssue ? "Специалист получит тему проверки и учебный контакт." :
+      select.value === "service_outage" ? "Специалист получит тему неполадки, учебный контакт и уже известные сведения о доме и роутере." :
+      matched || "Специалист получит тему обращения и учебный контакт.";
     const open = view.open_consultations?.[select.value];
     receipt.hidden = !open;
     receipt.textContent = open ? "Обращение " + open.id + " · " + open.status_label : "";
@@ -650,8 +687,7 @@ function contactSection(view) {
   const statusLink = node("a", "case-link", "Мои обращения и статус");
   statusLink.href = "/status";
   if (embedded) statusLink.target = "_top";
-  body.append(label, node("p", "helper", matched || "Специалист получит тему обращения и учебный контакт."),
-    receipt, submit, statusLink);
+  body.append(label, preview, receipt, submit, statusLink);
   return fold("Помощь оператора", body, "handoff");
 }
 
@@ -753,11 +789,17 @@ function accept(data) {
   drawSummary(data.view);
   if (data.messages?.length > 1) {
     const explanation = document.createElement("div");
-    const engine = {
+    const trace = data.messages.at(-1)?.trace;
+    const explanationByMode = {
       catalog: "Последний вопрос получил ответ из справочника SkyNet с датированными источниками.",
       local: "Последнюю свободную реплику разбирала локальная языковая модель.",
       ollama: "Последнюю свободную реплику разбирала локальная модель Ollama.",
-    }[data.mode] || (String(data.mode).includes(":") ? "Последнюю реплику разобрали правила в резервном режиме." :
+      "related-material": "По формулировке вопроса RuBERT на вашем устройстве подобрал статью. Ссылка на источник находится под ответом.",
+      "local-rag": "Локальная модель выбрала фразы из найденной справки. Источники указаны под ответом.",
+      "local-retrieval": "Ответ собран из найденной справки. Источники указаны под ответом.",
+      "ticket-status": "Статус прочитан из журнала обращений этой учебной сессии."
+    };
+    const engine = explanationByMode[trace?.mode] || explanationByMode[data.mode] || (String(data.mode).includes(":") ? "Последнюю реплику разобрали правила в резервном режиме." :
       "В этом подборе использованы кнопки или локальные правила разбора текста.");
     explanation.append(node("p", "helper", engine), node("p", "helper",
       "Покрытие взято из учебной базы домов. Цены и пределы портов взяты из справочника с источниками. Сервер пересчитывает сумму и передаёт её оператору после подтверждения."));
@@ -857,8 +899,8 @@ async function drawOrders() {
 
 function drawMetrics(metrics) {
   const labels = {
-    started: "Начали подбор", quoted: "Получили расчёт", ready: "Готовы к отправке",
-    connections: "Заявки на подключение", coverage_requests: "Запросы покрытия", corrected: "Уточнили данные",
+    started: "Начатые подборы", quoted: "Получили расчёт", ready: "Расчёт был готов к отправке",
+    connections: "Подборы с заявкой", coverage_requests: "Подборы с запросом покрытия", corrected: "Уточнили данные",
   };
   const list = byId("metrics-values");
   list.replaceChildren();
@@ -869,11 +911,14 @@ function drawMetrics(metrics) {
   }
   let note = window.skyJury ? "Подборы в этой вкладке." : "Подборы на учебном стенде.";
   if (metrics.started > 0 && isAmount(metrics.connections) && metrics.connections <= metrics.started) {
-    note += " Подтвердили заявку на подключение: " + metrics.connections + " из " + metrics.started +
-      " начатых подборов (" + amount.format(100 * metrics.connections / metrics.started) + " %).";
+    note += " Заявку на подключение отправили в " + metrics.connections + " из " + metrics.started +
+      " подборов (" + amount.format(100 * metrics.connections / metrics.started) + " %).";
   }
-  note += " Подбор начинается с первой реплики или выбора. Запросы покрытия и консультации считаются отдельно от подключений.";
+  note += " Считаем диалог о подборе или выбор на форме, включая региональные тарифы. Просмотры сайта, проверка статуса и разбор списаний сами по себе подбор не открывают.";
   byId("metrics-note").textContent = note;
+  const method = node("a", "", "Как проверены счётчики");
+  method.href = "/quality/#funnel-check";
+  byId("metrics-note").append(document.createTextNode(" "), method);
   byId("metrics").hidden = false;
 }
 
@@ -886,7 +931,7 @@ async function start() {
       byId("inbox-heading").textContent = "Мои обращения";
       byId("inbox-caption").textContent = "Номер, статус и согласованные условия по каждому обращению.";
     }
-    document.title = byId("inbox-heading").textContent + " · Скай";
+    document.title = byId("inbox-heading").textContent + " · Sky";
     byId("refresh-orders").addEventListener("click", drawOrders);
     await drawOrders();
     return;
@@ -928,23 +973,36 @@ async function start() {
   function fitInput() {
     input.style.height = "auto";
     input.style.height = Math.min(118, input.scrollHeight) + "px";
-    byId("send").disabled = busy || !session || !input.value.trim();
+    updateSend();
   }
-  input.addEventListener("input", fitInput);
+  input.addEventListener("input", () => {
+    if (queuedQuestion !== null && input.value !== queuedQuestion) {
+      queuedQuestion = null;
+      byId("startup-note").textContent = "Вы изменили вопрос. Нажмите стрелку, когда захотите его отправить.";
+    }
+    fitInput();
+  });
   input.addEventListener("keydown", (event) => {
     if (event.key === "Enter" && !event.shiftKey && !event.isComposing) {
       event.preventDefault();
       form.requestSubmit();
     }
   });
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    const original = input.value;
-    const text = original.trim();
-    if (!text) return;
-    if (await mutate("/api/message", { text }) && input.value === original) {
+  async function sendQuestion(original) {
+    if (await mutate("/api/message", { text: original.trim() }) && input.value === original) {
       input.value = "";
       fitInput();
+    }
+  }
+  form.addEventListener("submit", (event) => {
+    event.preventDefault();
+    if (!input.value.trim() || busy) return;
+    if (session) {
+      void sendQuestion(input.value);
+    } else if (connecting && queuedQuestion === null) {
+      queuedQuestion = input.value;
+      byId("startup-note").textContent = "Отправлю ваш вопрос, как только откроется чат. Пока его можно изменить.";
+      updateSend();
     }
   });
   byId("reset").addEventListener("click", async () => {
@@ -954,15 +1012,42 @@ async function start() {
     byId("photo-details").open = false;
     window.dispatchEvent(new Event("sky-reset-photo"));
   });
-  setBusy(true);
-  try {
-    accept(await request("/api/session"));
-  } catch {
-    byId("mode").textContent = "Нет связи";
-    notice("Не удалось подключиться к консультанту. Проверьте, что стенд запущен, и обновите страницу.");
-  } finally {
+  async function connect() {
+    if (connecting || session) return;
+    connecting = true;
     setBusy(false);
+    byId("startup-actions").hidden = true;
+    byId("mode").textContent = "Загрузка…";
+    const note = byId("startup-note");
+    note.textContent = "Можно написать вопрос, пока открывается чат.";
+    const slow = setTimeout(() => {
+      note.textContent = (window.skyJury ? "При первом открытии справочник и помощник загружаются на устройство. " :
+        "Ждём соединения с консультантом. ") + (queuedQuestion !== null ? "Ваш вопрос в очереди." : "Можно написать вопрос.");
+    }, 3000);
+    let deadline;
+    try {
+      const timeout = new Promise((_, reject) => { deadline = setTimeout(() => reject(new Error("timeout")), 60000); });
+      const data = await Promise.race([request("/api/session"), timeout]);
+      const pending = queuedQuestion;
+      queuedQuestion = null;
+      byId("startup-welcome").remove();
+      accept(data);
+      if (pending !== null && pending === input.value) await sendQuestion(pending);
+    } catch {
+      queuedQuestion = null;
+      byId("mode").textContent = "Нет связи";
+      note.textContent = "Не удалось запустить помощника. " +
+        (input.value.trim() ? "Ваш вопрос остался в поле. " : "") + "Попробуйте ещё раз или откройте тарифы.";
+      byId("startup-actions").hidden = false;
+    } finally {
+      clearTimeout(slow);
+      clearTimeout(deadline);
+      connecting = false;
+      setBusy(false);
+    }
   }
+  byId("retry-start").addEventListener("click", connect);
+  await connect();
 }
 
 start();

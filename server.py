@@ -33,7 +33,7 @@ from site_routes import snapshot_path
 
 
 ROOT = Path(__file__).resolve().parent
-HELLO = "Здравствуйте! Я Sky, помощник по домашнему интернету. Что хотите узнать? Для подбора по дому можно выбрать учебный адрес ниже."
+HELLO = "Здравствуйте! Я Sky. Помогу подобрать интернет, проверить ваш роутер и посчитать первый платёж. Что хотите узнать?"
 USAGE_QUESTION = "Для чего нужен интернет — для видеозвонков, фильмов, скачивания больших игр или чего-то ещё?"
 USAGE_AND_USERS_QUESTION = USAGE_QUESTION + " Сколько человек обычно пользуются интернетом одновременно? Можно просто выбрать сценарий ниже."
 CORPUS_QUESTION = "Уточните корпус дома 10 на Учебной — первый или второй? У них разные условия подключения."
@@ -409,13 +409,21 @@ class Desk:
             return {key: value or 0 for key, value in dict(row).items()}
 
     @staticmethod
+    def record_journey(db, sid, journey, *, quoted=False, ready=False, corrected=False):
+        db.execute("""INSERT INTO journeys(sid,journey,quoted,ready,corrected) VALUES(?,?,?,?,?)
+            ON CONFLICT(sid,journey) DO UPDATE SET quoted=max(quoted,excluded.quoted),
+                ready=max(ready,excluded.ready), corrected=max(corrected,excluded.corrected)
+            WHERE excluded.quoted>quoted OR excluded.ready>ready OR excluded.corrected>corrected""",
+            (sid, journey, int(quoted), int(ready), int(corrected)))
+
+    @staticmethod
     def check_revision(rev, current):
         if type(rev) is not int or rev < 0:
             raise Problem(400, "Передайте номер версии расчёта.")
         if rev != current:
             raise Problem(409, "Расчёт изменился. Проверьте свежую версию.")
 
-    def mutate(self, sid, operation, body):
+    def mutate(self, sid, operation, body, *, support_hint=None):
         current = self.read(sid)
         rev = current["revision"]
         if operation != "reset" or "revision" in body:
@@ -429,8 +437,21 @@ class Desk:
             text = text.strip()
             with self.lock:
                 chat = self.chat(sid)
+                support = casework.support_reply(text, chat["messages"][-1], current["view"]["open_consultations"])
+                if support:
+                    message, answer, offer, mode = support
+                    chat.pop("regional_reference", None)
+                    chat["mode"] = "rules"
+                    self.append(chat, "user", message)
+                    self.append(chat, "assistant", answer, trace={"mode": mode}, handoff_reason=offer)
+                    return self.read(sid)
                 regional = knowledge.regional_reference(text, chat.get("regional_reference"))
                 if regional:
+                    with closing(self.connect()) as db, db:
+                        db.execute("BEGIN IMMEDIATE")
+                        row = db.execute("SELECT rev,journey FROM sessions WHERE sid=?", (sid,)).fetchone()
+                        self.check_revision(rev, row["rev"])
+                        self.record_journey(db, sid, row["journey"])
                     reference, chat["regional_reference"] = regional
                     chat["mode"] = "catalog"
                     self.append(chat, "user", text)
@@ -523,6 +544,10 @@ class Desk:
                         parsed["intent"] = "update"
                     else:
                         parsed["budget_preview"] = limit
+            if (support_hint and not cited and parsed["intent"] in ("ask", "help", "update")
+                    and parsed.get("changes") in ({}, {"router": "UNKNOWN"})
+                    and not parsed.get("handoff") and not parsed.get("household") and grounding.question_only(text)):
+                cited = grounding.related_material(support_hint)
         elif operation == "action":
             changes = body.get("changes")
             if "address_fixture" in body:
@@ -592,7 +617,11 @@ class Desk:
                 status = status_row["status"] if status_row else "received"
                 handoff_receipt = {"id": ref, "reason": reason, "status": status, "status_label": casework.STATUSES[status]}
                 if change == "created":
-                    self.append(chat, "assistant", f"Обращение {ref} принято. Специалист увидит выбранные условия и тему «{casework.REASONS[reason]}». Статус доступен в разделе «Мои обращения».")
+                    if reason in casework.BILLING_ISSUES or reason == "service_outage":
+                        mode = "ticket-status" if reason == "service_outage" else "billing-support"
+                        self.append(chat, "assistant", f"Обращение {ref} принято. Оператору передана тема «{casework.REASONS[reason]}». Статус доступен в разделе «Мои обращения».", trace={"mode": mode})
+                    else:
+                        self.append(chat, "assistant", f"Обращение {ref} принято. Специалист увидит выбранные условия и тему «{casework.REASONS[reason]}». Статус доступен в разделе «Мои обращения».")
                 elif change == "updated":
                     self.append(chat, "assistant", f"Обновил сведения в обращении {ref}. Номер сохранился.")
             elif operation in ("message", "action"):
@@ -645,10 +674,9 @@ class Desk:
                 chat["changes"] = summarize_change(before, after)
                 connection = after.get("order_kind") == "connection"
                 corrected = any(state.get(field) and state.get(field) != next_state.get(field) for field in changes)
-                db.execute("""INSERT INTO journeys(sid,journey,quoted,ready,corrected) VALUES(?,?,?,?,?)
-                    ON CONFLICT(sid,journey) DO UPDATE SET quoted=max(quoted,excluded.quoted),
-                    ready=max(ready,excluded.ready),corrected=max(corrected,excluded.corrected)""",
-                    (sid, journey, int(connection), int(connection and after["ready"] and not updated_pending), int(corrected)))
+                if parsed.get("intent") != "offtopic":
+                    self.record_journey(db, sid, journey, quoted=connection,
+                                        ready=connection and after["ready"] and not updated_pending, corrected=corrected)
                 if text:
                     self.append(chat, "user", text)
                     chat["mode"] = str(parsed.get("engine") or "rules")
@@ -703,7 +731,8 @@ class Desk:
                     self.append(chat, "assistant", "Снял ограничение по ежемесячной оплате. Доступные варианты пересчитаны по вашему адресу.")
                 elif parsed.get("budget_requested") and after.get("budget_note"):
                     self.append(chat, "assistant", after["budget_note"], after.get("evidence"))
-                elif cited and parsed.get("intent") not in ("hold", "submit") and not parsed.get("clarify"):
+                elif (cited and parsed.get("intent") not in ("hold", "submit")
+                      and (not parsed.get("clarify") or cited.get("trace", {}).get("mode") == "related-material")):
                     if cited["topic"] == "lowest_payment":
                         # The same message can establish a home or change eligibility.
                         cited.update(knowledge.lowest_starting_payment(after))

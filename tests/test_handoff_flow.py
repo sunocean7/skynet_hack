@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 from unittest.mock import patch
 
+import casework
 from server import Desk, Problem
 
 
@@ -22,6 +23,53 @@ class GuestHandoff(unittest.TestCase):
     def send(self, kind, **data):
         revision = self.desk.read(self.guest)["revision"]
         return self.desk.mutate(self.guest, kind, {"revision": revision, **data})
+
+    def test_personal_billing_complaint_waits_for_consent_and_only_forwards_the_topic(self):
+        before = self.send("action", changes={"home": "H1", "usage": "work", "router": "C54"})
+        for text, reason in (("У меня два списания за один месяц, договор 123-973-481.", "duplicate_charge"),
+                             ("Оплатила, а деньги до сих пор не зачислены, чек DEMO-87123", "missing_payment")):
+            with self.subTest(reason=reason), patch("language.interpret", side_effect=AssertionError("sent to model")):
+                response = self.send("message", text=text)
+                self.assertEqual((response["revision"], response["state"]), (before["revision"], before["state"]))
+                self.assertEqual(response["messages"][-1]["handoff_reason"], reason)
+                self.assertEqual(response["messages"][-1]["trace"]["mode"], "billing-support")
+                self.assertIn("не вижу операции", response["messages"][-1]["text"])
+                self.assertNotIn(text, str(response["messages"]))
+                self.assertNotIn(reason, response["view"]["open_consultations"])
+                receipt = self.send("handoff", reason=reason)["handoff"]["id"]
+                self.assertEqual(self.send("handoff", reason=reason)["handoff"]["id"], receipt)
+                ticket = next(t for t in self.desk.tickets(self.guest)["tickets"] if t["id"] == receipt)
+                self.assertEqual(set(ticket["quote"]), {"reason", "next_step", "contact_ref"})
+                self.assertEqual(ticket["quote"]["reason"], casework.REASONS[reason])
+                self.assertIn(receipt, self.send("message", text=text)["messages"][-1]["text"])
+        self.assertEqual(len(self.desk.tickets(self.guest)["tickets"]), 2)
+        self.assertEqual(self.desk.metrics()["connections"], 0)
+
+    def test_billing_issue_does_not_swallow_sales_questions_or_third_party_examples(self):
+        for text in ("Сколько спишут при подключении?", "А если спишут два раза?", "Допустим, списали дважды.",
+                     "У соседа списали дважды", "У него платёж не пришёл на счёт", "У меня не списали дважды",
+                     "Списали не два раза", "Деньги уже пришли", "У другого провайдера дважды сняли деньги",
+                     "Я не оплачивал, деньги не пришли на счёт", "У меня два списания за разные месяцы"):
+            with self.subTest(text=text):
+                self.assertIsNone(casework.billing_issue(text))
+        for text in ("Списали деньги дважды", "Второй раз сняли за интернет", "Два списания за один период"):
+            with self.subTest(text=text):
+                self.assertEqual(casework.billing_issue(text), "duplicate_charge")
+        for text in ("Пополнил счёт, но баланс не обновился", "Деньги не поступили на счет"):
+            with self.subTest(text=text):
+                self.assertEqual(casework.billing_issue(text), "missing_payment")
+        declined = self.send("message", text="Списали дважды, оператор мне не нужен")
+        self.assertNotIn("handoff_reason", declined["messages"][-1])
+        self.assertEqual(self.desk.tickets(self.guest)["tickets"], [])
+
+    def test_billing_follow_up_keeps_the_topic_until_the_guest_uses_the_button(self):
+        self.send("message", text="Заплатил, но деньги не пришли")
+        for text in ("Оператора, пожалуйста", "Да, передайте"):
+            response = self.send("message", text=text)
+            self.assertEqual(response["messages"][-1]["handoff_reason"], "missing_payment")
+        declined = self.send("message", text="Нет, спасибо")
+        self.assertNotIn("handoff_reason", declined["messages"][-1])
+        self.assertEqual(self.desk.tickets(self.guest)["tickets"], [])
 
     def test_offline_directory_hands_the_selected_conditions_to_a_human_once(self):
         selected = self.send("action", changes={"home": "H1", "usage": "downloads", "router": "C54",

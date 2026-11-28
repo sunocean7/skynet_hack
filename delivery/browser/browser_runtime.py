@@ -10,6 +10,7 @@ os.environ["SKYNET_LANGUAGE"] = "rules"
 
 from server import Desk, Problem
 import casework
+import grounding
 import self_check
 
 
@@ -33,7 +34,11 @@ def save_session():
             "db": base64.b64encode(desk.path.read_bytes()).decode("ascii")}
 
 
-def respond(method, url, payload):
+def needs_help_search(text):
+    return grounding.question_only(text) and not grounding.retrieve(text)
+
+
+def respond(method, url, payload, support_hint=None):
     parts = urlsplit(url)
     key = parts.path.removeprefix("/api/")
     body = json.loads(payload) if payload else {}
@@ -44,7 +49,7 @@ def respond(method, url, payload):
             elif key == "self-check":
                 result = self_check.run(Desk)
             elif key in {"action", "message", "reset", "handoff", "confirm"}:
-                result = desk.mutate(sid, key, body)
+                result = desk.mutate(sid, key, body, support_hint=support_hint)
             else:
                 raise Problem(404, "Неизвестное действие.")
         elif key == "session":

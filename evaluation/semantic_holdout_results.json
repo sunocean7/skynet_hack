@@ -1,0 +1,218 @@
+{
+  "scope": "Один русский вопрос без истории. Выбор одной из шести справочных статей или воздержание. Польза ответа и конверсия отдельно не измерялись.",
+  "frozen_before_scoring": {
+    "queries_sha256": "b100f02618f997efca5ca695210a69ac9f7f630a3bbe0a286bdd15543bd8da8f",
+    "gold_sha256": "3c7dc8dac9683c937b5d36f22fdbebb64098b5f488aa59066ab4f4be0364b136",
+    "predictions_sha256": "d880efcb2de1e23626a4cfff5904b18aa197212a676417b1a2985a26729b16bd",
+    "encoder_sha256": "c846bfd6d3d01599967a59a4fd36a4350ad4092f3c02232158ca67913ee71d9e",
+    "head_sha256": "e52c6df3bf8157a5a4abfc0877be6bcbe52e09a0d9300688ed9562f5671ae81a",
+    "script_sha256": "a26e18ccbbd8dc2f294ae23e485a14a0a34a419fcef6055dc9bca2e405868990",
+    "threshold": -0.1,
+    "margin": 0.45
+  },
+  "sample": {
+    "in_scope": 18,
+    "out_of_scope": 6
+  },
+  "variants": {
+    "baseline": {
+      "correct": 14,
+      "cells": {
+        "correct_document": [
+          "q07",
+          "q09",
+          "q10",
+          "q14",
+          "q15",
+          "q20",
+          "q21",
+          "q22"
+        ],
+        "correct_rejection": [
+          "q03",
+          "q08",
+          "q11",
+          "q16",
+          "q19",
+          "q23"
+        ],
+        "wrong_document": [
+          "q05",
+          "q17",
+          "q24"
+        ],
+        "missed_document": [
+          "q01",
+          "q02",
+          "q04",
+          "q06",
+          "q12",
+          "q13",
+          "q18"
+        ],
+        "false_positive_out_of_scope": []
+      }
+    },
+    "candidate": {
+      "correct": 19,
+      "cells": {
+        "correct_document": [
+          "q01",
+          "q02",
+          "q06",
+          "q07",
+          "q09",
+          "q10",
+          "q12",
+          "q13",
+          "q14",
+          "q15",
+          "q18",
+          "q20",
+          "q21",
+          "q22"
+        ],
+        "correct_rejection": [
+          "q03",
+          "q08",
+          "q16",
+          "q19",
+          "q23"
+        ],
+        "wrong_document": [
+          "q05",
+          "q17",
+          "q24"
+        ],
+        "missed_document": [
+          "q04"
+        ],
+        "false_positive_out_of_scope": [
+          "q11"
+        ]
+      }
+    }
+  },
+  "predictions": [
+    {
+      "id": "q01",
+      "baseline": null,
+      "candidate": "wifi-placement"
+    },
+    {
+      "id": "q02",
+      "baseline": null,
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q03",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q04",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q05",
+      "baseline": "wifi-placement",
+      "candidate": "wifi-placement"
+    },
+    {
+      "id": "q06",
+      "baseline": null,
+      "candidate": "model-label"
+    },
+    {
+      "id": "q07",
+      "baseline": "slow-test",
+      "candidate": "slow-test"
+    },
+    {
+      "id": "q08",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q09",
+      "baseline": "wifi-placement",
+      "candidate": "wifi-placement"
+    },
+    {
+      "id": "q10",
+      "baseline": "wired-limit",
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q11",
+      "baseline": null,
+      "candidate": "wifi-bands"
+    },
+    {
+      "id": "q12",
+      "baseline": null,
+      "candidate": "gaming-latency"
+    },
+    {
+      "id": "q13",
+      "baseline": null,
+      "candidate": "model-label"
+    },
+    {
+      "id": "q14",
+      "baseline": "slow-test",
+      "candidate": "slow-test"
+    },
+    {
+      "id": "q15",
+      "baseline": "wifi-bands",
+      "candidate": "wifi-bands"
+    },
+    {
+      "id": "q16",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q17",
+      "baseline": "wired-limit",
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q18",
+      "baseline": null,
+      "candidate": "model-label"
+    },
+    {
+      "id": "q19",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q20",
+      "baseline": "slow-test",
+      "candidate": "slow-test"
+    },
+    {
+      "id": "q21",
+      "baseline": "gaming-latency",
+      "candidate": "gaming-latency"
+    },
+    {
+      "id": "q22",
+      "baseline": "wired-limit",
+      "candidate": "wired-limit"
+    },
+    {
+      "id": "q23",
+      "baseline": null,
+      "candidate": null
+    },
+    {
+      "id": "q24",
+      "baseline": "wifi-placement",
+      "candidate": "wifi-placement"
+    }
+  ]
+}
