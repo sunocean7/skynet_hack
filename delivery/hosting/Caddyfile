@@ -1,0 +1,70 @@
+# For an approved team-controlled host and invited reviewers. Keep the app,
+# its SQLite database and Qwen on that host. Only Caddy handles guest TLS.
+# Set SKYNET_DEMO_HOST to the hostname and SKYNET_DEMO_PASSWORD_HASH to a
+# bcrypt hash from `caddy hash-password`. Share the password with reviewers
+# separately. Start the app on 127.0.0.1:8796 with a new demo database and run
+# caddy run --config delivery/hosting/Caddyfile --adapter caddyfile
+# The hostname must be reachable on ports 80/443 for automatic HTTPS.
+{
+	admin off
+}
+
+{$SKYNET_DEMO_HOST} {
+	route {
+		header X-Robots-Tag "noindex, nofollow, noarchive"
+		header Referrer-Policy no-referrer
+		@internal path /operator /operator/* /api/status /api/metrics /api/review-metrics /api/self-check /api/health
+		respond @internal 404
+		basic_auth {
+			jury {$SKYNET_DEMO_PASSWORD_HASH}
+		}
+
+		# The application expects an HTTP loopback Origin. Only translate the
+		# external Origin after checking it matches our configured HTTPS origin.
+		@foreignPost {
+			method POST
+			not header Origin https://{$SKYNET_DEMO_HOST}
+		}
+		respond @foreignPost 403
+
+		@start {
+			method POST
+			path /demo/start
+		}
+		handle @start {
+			header Set-Cookie "__Host-sky_demo=1; Path=/; Secure; HttpOnly; SameSite=Strict"
+			redir * /site/ 303
+		}
+		@welcome {
+			method GET HEAD
+			not header_regexp Cookie "(^|;[[:space:]]*)__Host-sky_demo=1(;|$)"
+		}
+		handle @welcome {
+			header Content-Type "text/html; charset=utf-8"
+			header Cache-Control no-store
+			header Content-Security-Policy "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'"
+			respond <<WELCOME
+				<!doctype html><html lang="ru"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Скай · Демо команды #1HP</title>
+				<style>body{font:18px/1.5 system-ui,sans-serif;color:#182a22;background:#f6f8f3;margin:0;padding:8vh max(6vw,20px)}main{max-width:34em;margin:auto}h1{line-height:1.15}button{background:#253d2d;color:white;border:0;border-radius:10px;padding:14px 22px;font:inherit;cursor:pointer}button:focus-visible{outline:3px solid #639606;outline-offset:3px}</style>
+				<main><p>SkyNet Signal · команда #1HP</p><h1>Попробовать Ская</h1><p>Это конкурсный прототип. Выберите учебный адрес из списка и используйте вымышленные данные. На настоящую заявку на подключение демо не влияет.</p><p>Для проверки роутера доступны примеры наклеек. В чате не указывайте свои имя, адрес, телефон или номер договора.</p><form action="/demo/start" method="post"><button>Открыть учебный сайт</button></form></main></html>
+				WELCOME
+		}
+		@noSession not header_regexp Cookie "(^|;[[:space:]]*)__Host-sky_demo=1(;|$)"
+		respond @noSession 403
+		@entry {
+			path /
+			not query embed=1
+		}
+		redir @entry /site/ 302
+
+		request_body {
+			max_size 12KB
+		}
+		reverse_proxy 127.0.0.1:{$SKYNET_DEMO_PORT:8796} {
+			header_up -Authorization
+			header_up Host 127.0.0.1:{$SKYNET_DEMO_PORT:8796}
+			header_up Origin http://127.0.0.1:{$SKYNET_DEMO_PORT:8796}
+			header_down Set-Cookie "^(.+)$" "$1; Secure"
+		}
+	}
+}
