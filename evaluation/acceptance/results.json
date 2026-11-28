@@ -1,0 +1,481 @@
+{
+  "scope": "Synthetic service-level dialogues. The stored quote is checked after a separate explicit confirmation. These are not production traffic or conversion data.",
+  "modes": {
+    "rules": "Application controls and built-in rules without local text inference.",
+    "local": "Application with a live loopback Qwen3.5-4B Q4_K_M. Some turns are handled by rules or fallback as indicated in engines. Checkout 16 and 8 record the selected runtime; individual message engines including follow-ups were separately observed for 61171ae."
+  },
+  "first_held_out_evaluations": {
+    "corrections_32": "9efd43e",
+    "reserve_28": "bbf6675",
+    "checkout_16": "95533ae",
+    "checkout_8": "a694c89"
+  },
+  "interpretation": "Inputs were withheld from the implementers until the corresponding candidate was frozen. After release to the implementers, each set is a regression check for subsequent changes. An absent cell means there is no completed measurement.",
+  "known_rubric_limits": [
+    "Baseline B24 was a likely false negative because a valid model-label instruction used another inflection.",
+    "Baseline B29 in local mode matched wording for a handoff but the user action was unclear. The automated scores are retained unchanged."
+  ],
+  "results": [
+    {
+      "commit": "f5ffb4ff44b0cd8d46e9128b2a42f49e46292488",
+      "original_audit_24": {
+        "rules": {
+          "passed": 13,
+          "total": 24,
+          "engines": {
+            "rules": 24
+          }
+        },
+        "local": {
+          "passed": 13,
+          "total": 24,
+          "engines": {
+            "rules:local-unavailable": 1,
+            "local": 22,
+            "rules": 1
+          }
+        }
+      },
+      "corrections_32": {
+        "rules": {
+          "passed": 21,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 8,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 32
+          }
+        },
+        "local": {
+          "passed": 20,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 9,
+          "safe_clarifications": 2,
+          "engines": {
+            "local": 28,
+            "rules": 4
+          }
+        }
+      },
+      "reserve_28": {
+        "rules": {
+          "passed": 19,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 7,
+          "safe_clarifications": 3,
+          "engines": {
+            "rules": 28
+          }
+        },
+        "local": {
+          "passed": 18,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 8,
+          "safe_clarifications": 3,
+          "engines": {
+            "local": 28
+          }
+        }
+      }
+    },
+    {
+      "commit": "9efd43e07f6114a822df42a65780c448f551b7f2",
+      "original_audit_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24,
+          "engines": {
+            "rules": 24
+          }
+        },
+        "local": {
+          "passed": 24,
+          "total": 24,
+          "engines": {
+            "local": 22,
+            "rules": 2
+          }
+        }
+      },
+      "original_product_24": {
+        "rules": {
+          "passed": 22,
+          "total": 24
+        },
+        "local": {
+          "passed": 24,
+          "total": 24
+        }
+      },
+      "corrections_32": {
+        "rules": {
+          "passed": 22,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 8,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 32
+          }
+        },
+        "local": {
+          "passed": 21,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 9,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules:local-unavailable": 4,
+            "rules": 4,
+            "local": 24
+          }
+        }
+      }
+    },
+    {
+      "commit": "bbf66753734b359df002ed322e0c3c13c27cff55",
+      "original_audit_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24,
+          "engines": {
+            "rules": 24
+          }
+        },
+        "local": {
+          "passed": 24,
+          "total": 24,
+          "engines": {
+            "local": 22,
+            "rules": 2
+          }
+        }
+      },
+      "original_product_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24
+        }
+      },
+      "corrections_32": {
+        "rules": {
+          "passed": 32,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 32
+          }
+        },
+        "local": {
+          "passed": 32,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "local": 28,
+            "rules": 4
+          }
+        }
+      },
+      "reserve_28": {
+        "rules": {
+          "passed": 20,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 6,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 28
+          }
+        },
+        "local": {
+          "passed": 20,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 6,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules:local-unavailable": 1,
+            "local": 27
+          }
+        }
+      }
+    },
+    {
+      "commit": "95533aeabddff8a0462a1fac41155e1cf31cdfa8",
+      "corrections_32": {
+        "rules": {
+          "passed": 32,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 32
+          }
+        }
+      },
+      "reserve_28": {
+        "rules": {
+          "passed": 28,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 28
+          }
+        }
+      },
+      "checkout_16": {
+        "rules": {
+          "passed": 13,
+          "total": 16,
+          "incorrect_receipts": 3,
+          "outcomes": {
+            "pass": 13,
+            "wrong_receipt": 3
+          }
+        }
+      }
+    },
+    {
+      "commit": "a694c89eeb5d1e82c176dd13a1c943c89c4776ac",
+      "original_audit_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24,
+          "engines": {
+            "rules": 24
+          }
+        }
+      },
+      "original_product_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24
+        }
+      },
+      "corrections_32": {
+        "rules": {
+          "passed": 32,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 32
+          }
+        }
+      },
+      "reserve_28": {
+        "rules": {
+          "passed": 28,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 28
+          }
+        }
+      },
+      "checkout_16": {
+        "rules": {
+          "passed": 16,
+          "total": 16,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 16
+          }
+        },
+        "local": {
+          "passed": 16,
+          "total": 16,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 16
+          }
+        }
+      },
+      "checkout_8": {
+        "rules": {
+          "passed": 6,
+          "total": 8,
+          "incorrect_receipts": 2,
+          "outcomes": {
+            "pass": 6,
+            "wrong_receipt": 2
+          }
+        },
+        "local": {
+          "passed": 6,
+          "total": 8,
+          "incorrect_receipts": 2,
+          "outcomes": {
+            "pass": 6,
+            "wrong_receipt": 2
+          }
+        }
+      }
+    },
+    {
+      "commit": "e076292bd52e5318bec8d91a0a262c5bde8f5f6e",
+      "original_audit_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24,
+          "engines": {
+            "rules": 24
+          }
+        }
+      },
+      "original_product_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24
+        }
+      },
+      "corrections_32": {
+        "rules": {
+          "passed": 32,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 32
+          }
+        },
+        "local": {
+          "passed": 32,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "local": 28,
+            "rules": 4
+          }
+        }
+      },
+      "reserve_28": {
+        "rules": {
+          "passed": 28,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 28
+          }
+        }
+      },
+      "checkout_16": {
+        "rules": {
+          "passed": 16,
+          "total": 16,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 16
+          }
+        },
+        "local": {
+          "passed": 16,
+          "total": 16,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 16
+          }
+        }
+      },
+      "checkout_8": {
+        "rules": {
+          "passed": 8,
+          "total": 8,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 8
+          }
+        },
+        "local": {
+          "passed": 8,
+          "total": 8,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 8
+          }
+        }
+      }
+    },
+    {
+      "commit": "61171aee4500e7366b714aa7340e1ee111abde5e",
+      "original_audit_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24,
+          "engines": {
+            "rules": 24
+          }
+        }
+      },
+      "original_product_24": {
+        "rules": {
+          "passed": 24,
+          "total": 24
+        }
+      },
+      "corrections_32": {
+        "rules": {
+          "passed": 32,
+          "total": 32,
+          "confirmation_probes": 22,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 32
+          }
+        }
+      },
+      "reserve_28": {
+        "rules": {
+          "passed": 28,
+          "total": 28,
+          "confirmation_probes": 20,
+          "incorrect_receipts": 0,
+          "safe_clarifications": 2,
+          "engines": {
+            "rules": 28
+          }
+        }
+      },
+      "checkout_16": {
+        "rules": {
+          "passed": 16,
+          "total": 16,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 16
+          }
+        }
+      },
+      "checkout_8": {
+        "rules": {
+          "passed": 8,
+          "total": 8,
+          "incorrect_receipts": 0,
+          "outcomes": {
+            "pass": 8
+          }
+        }
+      }
+    }
+  ]
+}
