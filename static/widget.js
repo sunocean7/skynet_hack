@@ -13,30 +13,30 @@
    .launcher{display:flex;position:relative;align-items:center;gap:10px;border:1px solid #d9e2d5;border-radius:32px;background:#fff;padding:3px 16px 3px 5px;min-height:54px;box-shadow:0 6px 22px #11251930,0 1px 4px #18291a20;text-align:left}
    .portrait{position:relative;display:grid;place-items:center;width:48px;height:48px;border-radius:50%;background:radial-gradient(ellipse at 45% 70%,#e2edcd 36%,#f2f6eb 75%);flex:none}
    .portrait img{width:45px;height:45px;object-fit:contain;transform-origin:center 84%;filter:drop-shadow(0 2px 1px #24330e22)}
-   .label{display:flex;flex-direction:column;gap:2px}.label strong{font:700 15px/1.1 Arial,sans-serif;letter-spacing:-.3px}.label small{font:400 11px/1.2 Arial,sans-serif;color:#496143}
+   .launcher strong{font:700 15px/1.2 Arial,sans-serif;letter-spacing:-.2px}
    @media(prefers-reduced-motion:no-preference){.launcher:is(:hover,:focus-visible) .portrait img{animation:sky-look .42s ease-out both}@keyframes sky-look{0%,100%{transform:rotate(0)}42%{transform:rotate(-7deg) translateY(-2px)}75%{transform:rotate(3deg)}}}
-   .panel{display:flex;flex-direction:column;width:min(470px,calc(100vw - 32px));height:min(720px,calc(100dvh - 89px));overflow:hidden;border:1px solid #bccbb1;border-radius:18px;background:#f6f7f2;box-shadow:0 15px 64px #15281854;margin-bottom:7px}
-   .bar{display:flex;min-height:46px;align-items:center;justify-content:space-between;background:#243829;color:white;padding:0 6px 0 14px}.bar strong{display:flex;gap:8px;align-items:center;font-weight:600;font-size:14px}
-   .bar strong::before{content:"";width:7px;height:7px;border-radius:50%;background:#bbec6a}
-   .bar button{width:42px;height:42px;display:grid;place-items:center;background:transparent;color:white;border:0;border-radius:12px;font:400 24px/1 Arial,sans-serif}.bar button:focus-visible{outline-color:#b8e746;outline-offset:-4px}.bar button:hover{background:#ffffff14}
-   iframe{flex:1;width:100%;min-height:0;border:0;background:#f6f7f2}[hidden]{display:none!important}
-   @media(max-width:550px){:host{left:max(8px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom))}.panel{width:calc(100vw - 16px);height:calc(100dvh - 80px)}.launcher .portrait{width:42px;height:42px}.launcher .portrait img{width:40px;height:40px}}
+   .panel{--height:365px;display:flex;flex-direction:column;width:min(408px,calc(100vw - 32px));height:min(var(--height),calc(100dvh - 32px));overflow:hidden;border:1px solid #cbd5c7;border-radius:18px;background:white;box-shadow:0 12px 44px #17281d30,0 2px 7px #17281d12}
+   .panel:has(iframe[data-expanded]){--height:558px}
+   .bar{min-height:54px;display:flex;align-items:center;gap:10px;background:#263b2c;color:white;padding:0 6px 0 12px}.bar strong{font-weight:600;font-size:16px}
+   .bar img{width:34px;height:34px;object-fit:contain;border-radius:50%;background:#e9f3d4}
+   .bar button{margin-left:auto;width:44px;height:44px;display:grid;place-items:center;background:transparent;color:white;border:0;border-radius:12px;font:400 24px/1 Arial,sans-serif}.bar button:focus-visible{outline-color:#b8e746;outline-offset:-4px}.bar button:hover{background:#ffffff14}
+   iframe{flex:1;width:100%;min-height:0;border:0;background:white}[hidden]{display:none!important}
+   @media(max-width:550px){:host{left:max(8px,env(safe-area-inset-left));bottom:max(8px,env(safe-area-inset-bottom))}.panel{width:calc(100vw - max(8px,env(safe-area-inset-left)) - max(8px,env(safe-area-inset-right)));height:min(var(--height),calc(100dvh - max(8px,env(safe-area-inset-bottom)) - max(8px,env(safe-area-inset-top))))}.launcher .portrait{width:42px;height:42px}.launcher .portrait img{width:40px;height:40px}}
   `;
   const panel = document.createElement('section');
   panel.className = 'panel'; panel.hidden = true;
   panel.setAttribute('aria-label','Подбор домашнего интернета'); panel.id = 'sky-consult';
   const bar = document.createElement('div'); bar.className = 'bar';
-  const heading = document.createElement('strong'); heading.textContent = 'Sky · Помощник SkyNet';bar.append(heading);
+  const image = document.createElement('img'); image.src = new URL('brandsite/skai.webp', locationOfScript); image.alt = '';
+  const heading = document.createElement('strong'); heading.textContent = 'Помощник Sky';bar.append(image.cloneNode(),heading);
   const close = document.createElement('button'); close.type='button'; close.textContent='×'; close.setAttribute('aria-label','Свернуть чат');
   bar.append(close); panel.append(bar);
   const button = document.createElement('button'); button.type = 'button'; button.className = 'launcher';
   button.setAttribute('aria-expanded','false'); button.setAttribute('aria-controls','sky-consult');
   const portrait=document.createElement('span');portrait.className='portrait';
-  const image = document.createElement('img'); image.src = new URL('brandsite/skai.webp', locationOfScript); image.alt = '';portrait.append(image);
-  const label=document.createElement('span');label.className='label';
+  portrait.append(image);
   const title = document.createElement('strong'); title.textContent = 'Помощник Sky';
-  const caption=document.createElement('small');caption.textContent='Задать вопрос';caption.setAttribute('aria-hidden','true');
-  label.append(title,caption);button.append(portrait,label);
+  button.append(portrait,title);
   root.append(style,panel,button);
   let lastFocus = button;
   let stale = false;
@@ -49,6 +49,7 @@
   function toggle(open) {
     if (open && !panel.querySelector('iframe')) {
       const frame = document.createElement('iframe');
+      frame.setAttribute('data-sky-widget', '');
       frame.title = 'Чат с помощником Sky';
       frame.addEventListener('load', () => {
         const doc=frame.contentDocument;
@@ -60,9 +61,8 @@
     } else if (open && (stale || panel.querySelector('iframe').src!==frameURL())) {
       panel.querySelector('iframe').src=frameURL();stale=false;
     }
-    panel.hidden = !open; button.setAttribute('aria-expanded',String(open));
-    title.textContent = open ? 'Свернуть чат' : 'Помощник Sky';caption.hidden=open;
-    (open ? close : lastFocus).focus();
+    panel.hidden = !open; button.hidden = open; button.setAttribute('aria-expanded',String(open));
+    (open ? close : lastFocus.isConnected ? lastFocus : button).focus({preventScroll:true});
     window.dispatchEvent(new Event(open?'sky:widget-open':'sky:widget-close'));
   }
   button.onclick = () => {lastFocus=button;toggle(panel.hidden);}; close.onclick = () => toggle(false);

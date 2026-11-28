@@ -40,15 +40,14 @@
         <section class="chat-card panel" aria-labelledby="chat-heading">
           <header class="chat-head">
             <div class="chat-identity">
-              <span class="mini-cap">Консультант SkyNet</span>
-              <h2 id="chat-heading">Чат с помощником Sky</h2>
+              <h2 id="chat-heading">Помощник Sky</h2>
               <span class="chat-status"><i></i> <span id="mode">Загрузка…</span></span>
             </div>
             <div class="mascot-frame"><img src="/static/brandsite/skai.webp" alt="Sky, белый роутер с зелёными антеннами" class="mascot"></div>
           </header>
           <div class="chat-content">
             <div id="messages" class="messages" aria-label="Сообщения" role="log" aria-live="polite" aria-relevant="additions">
-              <div id="startup-welcome" class="bubble"><span class="sender">Sky</span>Здравствуйте! Помогу проверить дом, подобрать тариф и узнать, подойдёт ли ваш роутер. О чём хотите спросить?</div>
+              <div id="startup-welcome" class="bubble" data-welcome="1"><span class="sr-only">Sky. </span>Здравствуйте! Помогу выбрать тариф или проверить роутер. С чего начнём?</div>
             </div>
             <div id="reply-audio" class="reply-audio" hidden>
               <button id="listen-reply" type="button" class="text-action" aria-describedby="reply-audio-status">Прослушать ответ</button>
@@ -56,7 +55,7 @@
             </div>
             <div id="product-context" hidden></div>
             <section id="step-panel" class="step-panel" aria-label="Варианты ответа">
-              <p id="startup-note" role="status" class="helper">Можно написать вопрос, пока открывается чат.</p>
+              <p id="startup-note" role="status" class="helper"></p>
               <div id="startup-actions" hidden>
                 <button type="button" id="retry-start" class="chip">Попробовать снова</button>
                 <a href="/site/internet/tarify/" target="_blank" rel="noopener">Открыть тарифы</a>
@@ -64,15 +63,20 @@
             </section>
           </div>
           <div class="message-controls">
-            <details id="photo-details" class="photo-wrap">
-              <summary><span class="camera-mark" aria-hidden="true"></span> Прочитать наклейку роутера</summary>
-              <div id="router-photo"></div>
-            </details>
-            <form id="chat-form">
-              <label class="sr-only" for="message-input">Сообщение помощнику</label>
-              <textarea name="message" id="message-input" maxlength="600" rows="1" placeholder="Напишите свой вопрос…"></textarea>
-              <button id="send" type="submit" class="send" aria-label="Отправить сообщение"><span aria-hidden="true">↑</span></button>
-            </form>
+            <div class="composer-row">
+              <details id="photo-details" class="photo-wrap">
+                <summary title="Фото наклейки роутера"><span class="camera-mark" aria-hidden="true"></span><span class="sr-only">Фото наклейки роутера</span></summary>
+                <div class="photo-sheet">
+                  <div class="photo-sheet-head"><strong>Фото наклейки</strong><button id="close-photo" type="button" aria-label="Закрыть фото">×</button></div>
+                  <div id="router-photo"></div>
+                </div>
+              </details>
+              <form id="chat-form">
+                <label class="sr-only" for="message-input">Сообщение помощнику</label>
+                <textarea name="message" id="message-input" maxlength="600" rows="1" placeholder="Напишите вопрос…"></textarea>
+                <button id="send" type="submit" class="send" aria-label="Отправить сообщение"><span aria-hidden="true">↑</span></button>
+              </form>
+            </div>
             <div class="chat-footer">
               <p class="data-note">Учебный стенд. Используйте вымышленные данные.</p>
               <button type="button" id="operator-help" class="footer-link" data-write>Оператор</button>

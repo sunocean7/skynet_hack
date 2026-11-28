@@ -10,7 +10,7 @@ def verify(browser, base):
     with browser.new_context() as context:
         page = context.new_page()
         page.goto(base, wait_until="domcontentloaded")
-        expect(page.locator("header")).to_contain_text("Учебный проект команды #1HP")
+        expect(page.locator("header")).to_contain_text("Только вымышленные данные")
         direct = page.get_by_role("link", name="Открыть чат отдельно")
         expect(direct).to_have_attribute("href", urlsplit(base).path + "assistant/")
         site = page.frame_locator("iframe[data-site]")

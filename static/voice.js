@@ -26,7 +26,7 @@
   }
 
   function refresh() {
-    controls.hidden = !latest;
+    controls.hidden = !latest || latest.dataset?.welcome === '1';
     button.textContent = reading || waiting ? 'Остановить озвучку' : 'Прослушать ответ';
     button.disabled = !supported || !latest;
     const voice = localVoice();

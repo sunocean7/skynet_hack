@@ -10,7 +10,7 @@
   };
   const input = el('input', '', { type: 'file', accept: 'image/jpeg,image/png,image/webp', ariaLabel: 'Выбрать фотографию наклейки' });
   const guide = el('p', 'Переверните роутер и найдите строку ');
-  guide.append(el('mark', 'Model: Archer C64'), '. Сфотографируйте свою модель и версию (Ver.), закрыв пароль Wi-Fi пальцем.');
+  guide.append(el('mark', 'Model'), '. Сфотографируйте её вместе с версией (Ver.). Закройте пароль Wi-Fi.');
   const examples = el('div', '', { className: 'photo-examples' });
   const clearExample = el('button', 'Пример наклейки', { type: 'button' });
   const badExample = el('button', 'Стёртая модель', { type: 'button' });
@@ -300,7 +300,13 @@
     try {
       const result = await window.acceptRouterPhotoModel(model);
       if (result === false) throw new Error();
-      if (id === currentId) clear('В расчёт передано подтверждённое название ' + names[model] + '.' + (hadPhoto ? ' Фото убрано.' : ''));
+      if (id === currentId) {
+        const details = document.getElementById('photo-details');
+        const returnFocus = details.open && details.contains(document.activeElement);
+        clear('Модель в подборе: ' + names[model] + '.' + (hadPhoto ? ' Фото убрано.' : ''));
+        details.open = false;
+        if (returnFocus) details.querySelector('summary').focus();
+      }
     } catch {
       if (id === currentId) status.textContent = 'Не удалось обновить подбор. Проверьте связь и повторите подтверждение.';
     } finally { applying = false; accept.disabled = manualSubmit.disabled = false; }

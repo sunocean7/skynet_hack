@@ -97,10 +97,10 @@ def router_label(context, base):
     page = seeded(context, base)
     page.locator("sky-mascot-widget .launcher").click()
     chat = page.frame_locator("sky-mascot-widget iframe")
-    chat.get_by_text("Прочитать наклейку роутера", exact=True).click()
     expected = [("TP-Link Archer C54 Ver: 1.0", "C54"), ("Cudy M3000 V1.0", "CUDY_M3000"),
                 ("Cudy M3000 V8.0", "UNKNOWN")]
     for label, model in expected:
+        chat.locator("#photo-details > summary").click()
         chat.get_by_role("button", name="Ввести модель вручную").click()
         chat.get_by_label("Модель роутера с наклейки").fill(label)
         chat.get_by_role("button", name="Подтвердить модель").click()
