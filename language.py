@@ -672,7 +672,64 @@ def interpret_facts(text: str, state: dict) -> dict:
     return _rules(text, state)
 
 
-def interpret(text: str, state: dict) -> dict:
+CLOUD_ACTIVITY = re.compile(
+    r"\b(?:заняти\w*|урок\w*|семинар\w*|совещани\w*|встреч\w*|планерк\w*|переговор\w*|"
+    r"синхронизаци\w*|видеосвяз\w*|архив\w*|патч\w*|steam|стим|клип\w*|лент\w*|"
+    r"переписк\w*|новост\w*|сериал\w*|музык\w*|параллельно|одновременно)\b")
+CLOUD_SPEAKER = re.compile(
+    r"\b(?:я|мы|нам|мне|веду|ведем|провожу|проводим|показываю|показываем|"
+    r"смотрю|смотрим|читаю|читаем|слушаю|слушаем|выступаю|выступаем|"
+    r"обновляю|обновляем|устанавливаю|устанавливаем|играю|играем|тяну|тянем)\b|"
+    r"\bс (?:коллегами|командой|клиентами)\b")
+CLOUD_SERVICE_CONTEXT = re.compile(
+    r"\b(?:подключ\w*|провести|доступ\w*|дом\w*|устройств\w*|антенн\w*|мига\w*|огоньк\w*|"
+    r"тариф\w*|интернет\w*|скорост\w*|оплат\w*|кошел\w*|запла\w*|заплач\w*|обойд\w*|"
+    r"выгод\w*|вариант\w*|скидк\w*|акци\w*|порт\w*|кабел\w*|оборудовани\w*)\b")
+
+
+def _apply_cloud_hint(result, text, state, hint):
+    """A remote classifier can identify a need or a topic. It cannot order or quote."""
+    if (not isinstance(hint, dict) or set(hint) != {"label", "clarification", "model"}
+            or hint["label"] not in LABELS or hint["clarification"] not in (None, "home", "router")
+            or not isinstance(hint["model"], str) or not 1 <= len(hint["model"].strip()) <= 120):
+        return result
+    # Keep confirmed choices, explicit actions and split statement/question turns local.
+    if (result["changes"] or result.get("clarify") or result.get("household")
+            or result["intent"] not in ("help", "ask") or result["topic"] not in ("general", "usage")
+            or assertion_part(text)):
+        return result
+    label, clarification = hint["label"], hint["clarification"]
+    t = _normalize(text)
+    if (HYPOTHETICAL.search(t) or REPORTED_ACTIVITY.search(t)
+            or re.search(r'["«»“”]|\b(?:не|нет|вряд|якобы|вроде|кажется|возможно|слышал\w*|'
+                         r'сосед\w*|родител\w*|мам\w*|пап\w*|бабуш\w*)\b', t)):
+        return result
+    if label in USAGE_LABELS:
+        # A statement about a real activity is evidence; a general question or
+        # mention of another person's setup is insufficient to modify the quote.
+        if (state.get("usage") or assertion_part(text) is not None
+                or not CLOUD_ACTIVITY.search(t) or not CLOUD_SPEAKER.search(t)):
+            return result
+        return {**result, "topic": "usage", "intent": "update",
+                "changes": {"usage": USAGE_LABELS[label]}, "engine": "cloud-demo"}
+    if result["topic"] != "general":
+        return result
+    if label in TOPIC_LABELS:
+        # These topics select a locally calculated answer. They carry no values.
+        if not CLOUD_SERVICE_CONTEXT.search(t):
+            return result
+        updated = {**result, "topic": TOPIC_LABELS[label], "intent": "ask", "engine": "cloud-demo"}
+        if (clarification == "router" and label == "ROUTER" and not state.get("router")
+                and re.search(r"короб|устройств|антенн|мига|огоньк", t)):
+            updated["clarify"] = "router"
+        if (clarification == "home" and label == "COVERAGE" and not state.get("home")
+                and re.search(r"подключ|провести|доступ|дом", t)):
+            updated["clarify"] = "home"
+        return updated
+    return result
+
+
+def interpret(text: str, state: dict, *, cloud_hint=None) -> dict:
     """Interpret, never execute. Real customer messages stay local in every mode."""
     result = interpret_facts(text, state)
     if result["topic"] == "browsing":
@@ -683,6 +740,8 @@ def interpret(text: str, state: dict) -> dict:
     ):
         # A bare demo address has no remaining intent for the language model to resolve.
         return result
+    if cloud_hint is not None:
+        return _apply_cloud_hint(result, text, state, cloud_hint)
     mode = os.environ.get("SKYNET_LANGUAGE", "rules").lower().strip()
     if mode not in ("local", "ollama") or not text.strip():
         return result

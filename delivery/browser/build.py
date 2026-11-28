@@ -74,6 +74,8 @@ with zipfile.ZipFile(runtime / "rules.zip", "w", compression=zipfile.ZIP_DEFLATE
 shutil.copy2(here / "worker.js", runtime / "worker.js")
 shutil.copy2(here / "client.js", runtime / "client.js")
 shutil.copy2(here / "offline-control.js", runtime / "offline-control.js")
+for name in ("consultation.mjs", "lexicon.mjs"):
+    shutil.copy2(here.parent / "cloud" / name, runtime / name)
 static = source / "static"
 dst = dist / "static"
 dst.mkdir(exist_ok=True)
@@ -114,7 +116,7 @@ write(dst / "app.js", app)
 head = ('<meta name="referrer" content="no-referrer">'
         '<meta http-equiv="Content-Security-Policy" content="default-src \'self\'; script-src \'self\' \'wasm-unsafe-eval\'; '
         'style-src \'self\' \'unsafe-inline\'; img-src \'self\' blob: data:; font-src \'self\' data:; '
-        'connect-src \'self\' blob:; worker-src \'self\' blob:; frame-src \'self\'; form-action \'none\'; object-src \'none\'; base-uri \'none\'">'
+        'connect-src \'self\' blob: https://sky-signal-consult.alsimbaevkarim.chatgpt.site; worker-src \'self\' blob:; frame-src \'self\'; form-action \'none\'; object-src \'none\'; base-uri \'none\'">'
         '<script src="/runtime/client.js"></script>')
 page_assets = []
 for path, original in pages.items():
@@ -122,9 +124,9 @@ for path, original in pages.items():
     if original == index:
         html = html.replace('id="nav-chat" href="/"', 'id="nav-chat" href="/assistant/"')
         html = html.replace('<p class="data-note">Учебный стенд. Используйте вымышленные данные.</p>',
-                            '<details class="demo-details"><summary>Только учебные данные</summary>'
-                            '<p>Подбор и распознавание фото работают на вашем устройстве. Заявка сохраняется в этой вкладке. '
-                            'Версия с Qwen запускается отдельно на компьютере.</p></details>')
+                            '<details class="demo-details"><summary>Демо · используйте вымышленные данные</summary>'
+                            '<p>Скай может передать облачной модели слова из словаря консультации. Фото, адрес дома и заявка '
+                            'обрабатываются на вашем устройстве. Не вводите имя или телефон.</p></details>')
     elif original == static / "quality.html":
         html = html.replace("</head>", '<script src="/runtime/offline-control.js" defer></script></head>', 1)
         html = html.replace('<h2 class="saved-title">', '''<section class="live-check" aria-labelledby="offline-title">
@@ -150,7 +152,7 @@ for path, original in pages.items():
 
 # Enumerate build inputs explicitly. An output folder could also contain a
 # developer's notes, a previous release, or provider-specific metadata.
-assets = [runtime / name for name in (*core_files, wheel.name, "rules.zip", "worker.js", "client.js", "offline-control.js")]
+assets = [runtime / name for name in (*core_files, wheel.name, "rules.zip", "worker.js", "client.js", "offline-control.js", "consultation.mjs", "lexicon.mjs")]
 assets.extend(dst / name for name in (*static_files, "app.js", "widget.js", "brandsite/skai.webp"))
 assets.extend(dist / "ocr-assets" / name for name in ocr_files)
 assets.extend(stage_semantic(runtime / "semantic", source / ".runtime/semantic-assets"))

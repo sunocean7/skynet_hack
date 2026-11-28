@@ -11,6 +11,7 @@ os.environ["SKYNET_LANGUAGE"] = "rules"
 from server import Desk, Problem
 import casework
 import grounding
+import language
 import self_check
 
 
@@ -38,7 +39,15 @@ def needs_help_search(text):
     return grounding.question_only(text) and not grounding.retrieve(text)
 
 
-def respond(method, url, payload, support_hint=None):
+def cloud_state_json():
+    state = desk.read(sid)["state"]
+    shared = {key: state.get(key) if state.get(key) in language.FIELDS[key] else None
+              for key in ("router", "usage", "offer", "equipment")}
+    shared["home"] = "known" if state.get("home") in language.FIELDS["home"] and state["home"] != "UNKNOWN" else None
+    return json.dumps(shared)
+
+
+def respond(method, url, payload, support_hint=None, cloud_hint_json=None):
     parts = urlsplit(url)
     key = parts.path.removeprefix("/api/")
     body = json.loads(payload) if payload else {}
@@ -49,7 +58,13 @@ def respond(method, url, payload, support_hint=None):
             elif key == "self-check":
                 result = self_check.run(Desk)
             elif key in {"action", "message", "reset", "handoff", "confirm"}:
-                result = desk.mutate(sid, key, body, support_hint=support_hint)
+                cloud_hint = None
+                if key == "message" and isinstance(cloud_hint_json, str) and len(cloud_hint_json) <= 512:
+                    try:
+                        cloud_hint = json.loads(cloud_hint_json)
+                    except (ValueError, RecursionError):
+                        pass
+                result = desk.mutate(sid, key, body, support_hint=support_hint, cloud_hint=cloud_hint)
             else:
                 raise Problem(404, "Неизвестное действие.")
         elif key == "session":

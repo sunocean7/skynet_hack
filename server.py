@@ -478,7 +478,7 @@ class Desk:
         if rev != current:
             raise Problem(409, "Расчёт изменился. Проверьте свежую версию.")
 
-    def mutate(self, sid, operation, body, *, support_hint=None):
+    def mutate(self, sid, operation, body, *, support_hint=None, cloud_hint=None):
         current = self.read(sid)
         rev = current["revision"]
         if operation != "reset" or "revision" in body:
@@ -550,8 +550,12 @@ class Desk:
                           "household": {"simultaneous_users": short_count}}
             else:
                 catalog_lookup = cited and (asserted == "" or cited["topic"] == "lowest_payment")
-                interpret = language.interpret_facts if asserted or catalog_lookup else language.interpret
-                parsed = interpret(text, current["state"])
+                if asserted or catalog_lookup:
+                    parsed = language.interpret_facts(text, current["state"])
+                elif cloud_hint is not None:
+                    parsed = language.interpret(text, current["state"], cloud_hint=cloud_hint)
+                else:
+                    parsed = language.interpret(text, current["state"])
             operator_request = casework.requested_operator(text)
             if operator_request is False:
                 parsed.pop("handoff", None)

@@ -2,6 +2,12 @@
 importScripts("/runtime/pyodide.js");
 let queue = Promise.resolve();
 let runtime;
+let consultation;
+function cloud() {
+  if (self.navigator.onLine === false) return null;
+  consultation ??= import("./consultation.mjs").then(m => m.createConsultation()).catch(() => null);
+  return consultation;
+}
 let semanticWorker, semanticReady = false;
 let pendingHint;
 let firstHelpQuery = true;
@@ -61,9 +67,10 @@ async function boot(saved) {
   const source = await fetch("/runtime/rules.zip");
   if (!source.ok) throw new Error("Не удалось загрузить справочник помощника.");
   py.unpackArchive(await source.arrayBuffer(), "zip", {extractDir: "/app"});
-  py.runPython("import sys; sys.path.insert(0, '/app'); from browser_runtime import needs_help_search, open_session, respond");
+  py.runPython("import sys; sys.path.insert(0, '/app'); from browser_runtime import cloud_state_json, needs_help_search, open_session, respond");
   py.globals.get("open_session")(saved);
-  return {respond: py.globals.get("respond"), needsHelpSearch: py.globals.get("needs_help_search")};
+  return {respond: py.globals.get("respond"), needsHelpSearch: py.globals.get("needs_help_search"),
+    cloudState: py.globals.get("cloud_state_json")};
 }
 
 self.onmessage = ({data}) => {
@@ -72,10 +79,19 @@ self.onmessage = ({data}) => {
     try {
       runtime ??= boot(data.saved);
       desk = await runtime;
-      const hint = await paperFor(data, desk);
-      const answer = desk.respond(data.method, data.path, data.payload, hint);
+      let cloudHint = null;
+      if (data.method === "POST" && data.path === "/api/message") {
+        const input = JSON.parse(data.payload);
+        const service = await cloud();
+        cloudHint = service?.interpret(input.text, desk.cloudState);
+      }
+      const [paper, interpretation] = await Promise.all([paperFor(data, desk), cloudHint]);
+      const answer = desk.respond(data.method, data.path, data.payload, paper, interpretation ?? null);
       self.postMessage({id: data.id, ...JSON.parse(answer)});
-      if (data.path === "/api/session") warmHelpSearch();
+      if (data.path === "/api/session") {
+        warmHelpSearch();
+        (await cloud())?.status();
+      }
     } catch (error) {
       console.error("Скай: ошибка подготовки браузерной версии", error);
       self.postMessage({id: data.id, bootFailed: !desk, status: 503,

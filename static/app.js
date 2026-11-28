@@ -793,7 +793,7 @@ function drawSummary(view) {
 
 function accept(data) {
   session = data;
-  byId("mode").textContent = "На связи";
+  byId("mode").textContent = data.mode === "cloud-demo" ? "Разбор · Nemotron 3 Ultra" : "На связи";
   drawMessages(data.messages || []);
   drawStep(data.view);
   drawSummary(data.view);
@@ -804,6 +804,7 @@ function accept(data) {
       catalog: "Последний вопрос получил ответ из справочника SkyNet с датированными источниками.",
       local: "Последнюю свободную реплику разбирала локальная языковая модель.",
       ollama: "Последнюю свободную реплику разбирала локальная модель Ollama.",
+      "cloud-demo": "Nemotron 3 Ultra помогла понять вашу реплику. Тариф и цену проверил расчёт по каталогу SkyNet.",
       "related-material": "По формулировке вопроса RuBERT на вашем устройстве подобрал статью. Ссылка на источник находится под ответом.",
       "local-rag": "Локальная модель выбрала фразы из найденной справки. Источники указаны под ответом.",
       "local-retrieval": "Ответ собран из найденной справки. Источники указаны под ответом.",
