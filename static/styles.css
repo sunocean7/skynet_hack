@@ -208,12 +208,13 @@ summary::-webkit-details-marker { display: none; }
   .text-action { font-size: 12px; }
   .workspace { display: flex; flex-direction: column; }
   .panel { width: 100%; border-radius: 18px; }
-  .chat-head { min-height: 106px; padding: 18px; }
+  .chat-head { min-height: 106px; padding: 18px; display: grid; grid-template-columns: minmax(0,1fr) clamp(48px,24%,88px); column-gap: 10px; }
+  .chat-identity { min-width: 0; overflow-wrap: anywhere; }
   .chat-head::after { width: 185px; right: -17px; }
   .messages { max-height: 36vh; min-height: 85px; padding-top: 15px; }
   .summary { padding: 17px 16px; }
   .field { grid-template-columns: 80px minmax(0,1fr); }
-  .mascot-frame { right: 0; }
+  .mascot-frame { position: static; width: 100%; height: clamp(54px,22vw,84px); }
   .jump-summary { display: inline-block; }
   .metric-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 }
