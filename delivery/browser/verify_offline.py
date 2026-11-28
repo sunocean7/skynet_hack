@@ -66,13 +66,14 @@ def two_releases(directory):
 
 def exercise(browser, base, fixture=None):
     context = browser.new_context(viewport={"width": 412, "height": 860})
+    mount = urlsplit(base).path.rstrip("/")
     page = context.new_page()
     loaded = []
     context.on("request", lambda request: loaded.append(urlsplit(request.url).path))
     page.goto(base + "/")
     page.goto(base + "/quality/")
     expect(page.locator("#save-offline")).to_be_enabled()
-    assert not page.evaluate("() => navigator.serviceWorker.getRegistration('/').then(Boolean)")
+    assert not page.evaluate("(path) => navigator.serviceWorker.getRegistration(path).then(Boolean)", mount + "/")
     assert not any(path.endswith(("pyodide.asm.wasm", "eng.traineddata.gz")) for path in loaded)
     page.locator("#save-offline").click()
     status = page.locator("#offline-status")
@@ -118,7 +119,8 @@ def exercise(browser, base, fixture=None):
       return keys;
     }""")
     assert keys and not any(urlsplit(url).query or urlsplit(url).path.startswith("/api/") for url in keys)
-    if any(urlsplit(url).path == "/runtime/semantic/model-0.bin" for url in keys):
+    assert all(urlsplit(url).path.startswith(mount + "/") for url in keys)
+    if any(urlsplit(url).path == mount + "/runtime/semantic/model-0.bin" for url in keys):
         # The optional encoder warms after the first answer. Exercise the actual message form.
         expect(fresh.locator("#mode")).to_contain_text("В браузере", timeout=90000)
         question = "Двушка длинная, коробочка стоит у входной двери. Куда её лучше перенести, чтобы в детской тоже ловило?"

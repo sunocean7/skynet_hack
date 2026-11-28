@@ -154,7 +154,7 @@ function drawMessages(messages) {
     if (!visitor && msg.trace?.mode === "ticket-status") {
       const status = node("a", "case-link", "Мои обращения →");
       status.href = "/status";
-      if (embedded) status.target = "_top";
+      if (embedded) status.target = "_parent";
       bubble.append(status);
     }
     if (!visitor && msg.handoff_reason && ["billing-support", "connection-support"].includes(msg.trace?.mode)) {
@@ -500,7 +500,7 @@ function displayReceipt(order) {
   if (order.outcome_label) block.append(node("p", "", order.outcome_label));
   const link = node("a", "", "Посмотреть статус обращения");
   link.href = "/status";
-  if (embedded) link.target = "_top";
+  if (embedded) link.target = "_parent";
   block.append(link);
   return block;
 }
@@ -694,7 +694,7 @@ function contactSection(view) {
   showTicket();
   const statusLink = node("a", "case-link", "Мои обращения и статус");
   statusLink.href = "/status";
-  if (embedded) statusLink.target = "_top";
+  if (embedded) statusLink.target = "_parent";
   body.append(label, preview, receipt, submit, statusLink);
   return fold("Помощь оператора", body, "handoff");
 }
@@ -781,7 +781,7 @@ function drawSummary(view) {
   if (view.ready && !session.order) {
     const form = node("a", "case-link form-link", "Посмотреть заполненную форму на сайте →");
     form.href = "/site/order/";
-    if (embedded) form.target = "_top";
+    if (embedded) form.target = "_parent";
     container.append(form);
   }
   container.append(contactSection(view));

@@ -1,6 +1,9 @@
 import {handleConsultation} from './gateway.mjs';
 
-const frontend = 'https://sky-signal-1hp.alsimbaevkarim.chatgpt.site';
+const frontendOrigins = new Set([
+  'https://flawlessfreak.github.io',
+  'https://sky-signal-1hp.alsimbaevkarim.chatgpt.site',
+]);
 const statusPath = '/api/demo-ai/status';
 const interpretPath = '/api/demo-ai/interpret';
 const period = 60_000;
@@ -35,13 +38,13 @@ function json(status, code) {
   return Response.json({error: code}, {status});
 }
 
-function withHeaders(response, allowOrigin) {
+function withHeaders(response, allowedOrigin) {
   const headers = new Headers(response.headers);
-  headers.set('Vary', 'Origin');
+  headers.set('Vary', 'Origin, Access-Control-Request-Method, Access-Control-Request-Headers');
   headers.set('Cache-Control', 'no-store');
   headers.set('X-Content-Type-Options', 'nosniff');
   headers.set('Referrer-Policy', 'no-referrer');
-  if (allowOrigin) headers.set('Access-Control-Allow-Origin', frontend);
+  if (allowedOrigin) headers.set('Access-Control-Allow-Origin', allowedOrigin);
   return new Response(response.body, {status: response.status, headers});
 }
 
@@ -49,37 +52,37 @@ export default {
   async fetch(request, env) {
     const {pathname, search} = new URL(request.url);
     const origin = request.headers.get('Origin');
-    const knownOrigin = origin === frontend;
+    const allowedOrigin = frontendOrigins.has(origin) ? origin : null;
     if (search || (pathname !== statusPath && pathname !== interpretPath)) {
-      return withHeaders(json(404, 'unknown_route'), knownOrigin);
+      return withHeaders(json(404, 'unknown_route'), allowedOrigin);
     }
-    if ((origin && !knownOrigin) || (!knownOrigin && pathname === interpretPath)) {
-      return withHeaders(json(403, 'origin_denied'), false);
+    if (!allowedOrigin && (origin !== null || pathname === interpretPath)) {
+      return withHeaders(json(403, 'origin_denied'), null);
     }
     const method = pathname === statusPath ? 'GET' : 'POST';
-    if (request.method === 'OPTIONS' && knownOrigin) {
+    if (request.method === 'OPTIONS' && allowedOrigin) {
       const askedMethod = request.headers.get('Access-Control-Request-Method');
       const askedHeaders = (request.headers.get('Access-Control-Request-Headers') || '')
         .split(',').map(value => value.trim().toLowerCase()).filter(Boolean);
       if (askedMethod !== method || askedHeaders.some(header => header !== 'content-type')) {
-        return withHeaders(json(403, 'preflight_denied'), true);
+        return withHeaders(json(403, 'preflight_denied'), allowedOrigin);
       }
       return withHeaders(new Response(null, {status: 204, headers: {
         'Access-Control-Allow-Methods': method,
         'Access-Control-Allow-Headers': 'Content-Type',
         'Access-Control-Max-Age': '300',
-      }}), true);
+      }}), allowedOrigin);
     }
-    if (request.method !== method) return withHeaders(json(405, 'method_not_allowed'), knownOrigin);
+    if (request.method !== method) return withHeaders(json(405, 'method_not_allowed'), allowedOrigin);
     if (pathname === interpretPath && env.XKIRO_API_KEY && !admit(request)) {
       const response = json(429, 'rate_limit');
       response.headers.set('Retry-After', String(Math.max(1, Math.ceil((windowStart + period - Date.now()) / 1000))));
-      return withHeaders(response, true);
+      return withHeaders(response, allowedOrigin);
     }
     try {
-      return withHeaders(await handleConsultation(request, env), knownOrigin);
+      return withHeaders(await handleConsultation(request, env), allowedOrigin);
     } catch {
-      return withHeaders(json(503, 'unavailable'), knownOrigin);
+      return withHeaders(json(503, 'unavailable'), allowedOrigin);
     }
   },
 };

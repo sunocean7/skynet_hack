@@ -10,6 +10,11 @@
     status.textContent = "Этот браузер не поддерживает сохранение сайта. Откройте страницу по HTTPS в современном браузере.";
     return;
   }
+  const scope = new URL("../", document.currentScript.src);
+  async function siteRegistration() {
+    const registration = await navigator.serviceWorker.getRegistration(scope.href);
+    return registration?.scope === scope.href ? registration : undefined;
+  }
 
   function show(message) {
     if (message.type === "progress") {
@@ -75,9 +80,9 @@
     button.disabled = true;
     status.textContent = "Проверяем версию сайта…";
     try {
-      let registration = await navigator.serviceWorker.getRegistration("/");
+      let registration = await siteRegistration();
       if (!registration) {
-        registration = await navigator.serviceWorker.register("/service-worker.js", {scope: "/", updateViaCache: "none"});
+        registration = await navigator.serviceWorker.register(new URL("service-worker.js", scope), {scope: scope.href, updateViaCache: "none"});
       } else if (navigator.onLine) {
         await registration.update();
       }
@@ -89,7 +94,7 @@
     }
   });
 
-  navigator.serviceWorker.getRegistration("/").then(async registration => {
+  siteRegistration().then(async registration => {
     if (button.disabled) return;
     if (registration?.active) await talk(registration.active, "status");
     else show({type: "status", saved: false, current: false});
