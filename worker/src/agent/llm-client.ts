@@ -56,7 +56,7 @@ async function workersTopic(
         max_tokens: 24,
       }),
       new Promise<never>((_, reject) => {
-        timer = setTimeout(() => reject(unavailable()), 1000);
+        timer = setTimeout(() => reject(unavailable()), 2500);
       }),
     ])) as {
       response?: string;
@@ -82,6 +82,7 @@ export async function generateLlmTurn(
   if (tools.length || !isClassifierInput(messages)) throw unavailable();
   const provider = (env.LLM_PROVIDER ?? "workers-ai").trim().toLowerCase();
   const model = env.LLM_MODEL?.trim();
+  if (provider === "offline") throw unavailable();
   if (provider === "workers-ai")
     return workersTopic(
       env,
@@ -114,7 +115,7 @@ export async function generateLlmTurn(
         method: "POST",
         headers,
         body: JSON.stringify(body),
-        signal: AbortSignal.timeout(1600),
+        signal: AbortSignal.timeout(3500),
       });
       if (response.status === 429) retryPrimaryAfter = cooldown(response);
       if (response.ok) {

@@ -307,6 +307,14 @@ test("Compact daily metrics deduplicate per-session funnel stages and export CSV
     new Request("http://localhost/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Session-Token": s1.sessionToken },
+      body: JSON.stringify({ sessionId: s1.sessionId, clientAction: { type: "provide_router_later" } }),
+    }),
+    env
+  );
+  await handleApiRequest(
+    new Request("http://localhost/api/chat", {
+      method: "POST",
+      headers: { "Content-Type": "application/json", "X-Session-Token": s1.sessionToken },
       body: JSON.stringify({
         sessionId: s1.sessionId,
         clientAction: { type: "prepare_application" },

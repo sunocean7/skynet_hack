@@ -123,7 +123,7 @@ export function comparePrepayment(
   );
 }
 
-function deviceMentions(text: string): Mention<string>[] {
+export function deviceMentions(text: string): Mention<string>[] {
   const pattern =
     /(?<![а-яa-z0-9])(?:(?:archer\s+)?[acx]{1,3}[- ]?\d{1,4}[a-z0-9-]*|(?:tl[- ]?)?wr[- ]?\d{3,4}[a-z0-9-]*|(?:deco\s+)?m\d{1,4}[a-z0-9-]*)(?![а-яa-z0-9])/gu;
   return [...text.matchAll(pattern)].map((m) => ({

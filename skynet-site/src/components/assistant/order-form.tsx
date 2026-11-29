@@ -1,6 +1,7 @@
 "use client";
 
 import { normalizePhone } from "../../../../shared/contact-phone";
+import { checkoutKey } from "../../../../shared/checkout-key";
 import { useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import {
@@ -22,13 +23,6 @@ const coverageLabel: Record<CoverageStatus, string> = {
   unknown: "Требуется проверка",
   unavailable: "Подключение недоступно",
 };
-
-function newKey(): string {
-  if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
-    return crypto.randomUUID();
-  }
-  return `idem-${Date.now()}-${Math.random().toString(16).slice(2)}`;
-}
 
 function formatRub(val: number | null | undefined): string {
   return typeof val === "number" ? `${val.toLocaleString("ru-RU")} ₽` : "не опубликовано";
@@ -55,7 +49,6 @@ export function OrderForm({
   onSubmittedApplication: (app: ApplicationRecord) => void;
   onSubmittedCoverage: (cov: CoverageRequestRecord) => void;
 }) {
-  const [idempotencyKey] = useState<string>(() => newKey());
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [addressOverride, setAddressOverride] = useState(
@@ -81,7 +74,8 @@ export function OrderForm({
       setError("Укажите ваше имя (минимум 2 символа).");
       return;
     }
-    if (!normalizePhone(customerPhone)) {
+    const normalizedPhone = normalizePhone(customerPhone);
+    if (!normalizedPhone) {
       setError("Проверьте номер телефона. Например, +7 (000) 123-45-67.");
       return;
     }
@@ -97,7 +91,7 @@ export function OrderForm({
         const res = await submitApplication({
           quoteVersion,
           creds,
-          idempotencyKey,
+          idempotencyKey: await checkoutKey(creds.sessionToken, mode, quoteVersion, customerName, normalizedPhone),
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
           consent: confirmed,
@@ -113,7 +107,7 @@ export function OrderForm({
         }
         const res = await submitCoverageRequest({
           creds,
-          idempotencyKey,
+          idempotencyKey: await checkoutKey(creds.sessionToken, mode, addr, customerName, normalizedPhone),
           addressId: state.resolvedAddress?.address?.id ?? null,
           addressText: addr,
           reason: coverageReason,
@@ -200,7 +194,7 @@ export function OrderForm({
           )}
           <div>
             <span>Ваш роутер:</span>{" "}
-            {snapshot.router.clientModel || "не указан"}
+            {snapshot.router.customerProvidesLater ? "подключу свой позже" : snapshot.router.clientModel || "не указан"}
             {snapshot.router.keepCurrentRouter ? " — оставляем текущий" : ""}
           </div>
           {snapshot.equipment.length > 0 && (

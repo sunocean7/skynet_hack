@@ -168,6 +168,9 @@ export interface AddressInput {
 }
 
 export interface AddressResolutionResult {
+  /** Names verified in the street directory. A suggestion needs an explicit reply from the customer. */
+  canonicalStreet?: string;
+  suggestedStreet?: string;
   status:
     | "resolved"
     | "ambiguous_building"
@@ -189,6 +192,7 @@ export interface AddressResolutionResult {
 }
 
 export interface NeedsProfile {
+  requiredFeatures?: CatalogFeature[];
   usersCount: number | null;
   simultaneousCalls: boolean | null;
   highResVideo: boolean | null;
@@ -279,7 +283,22 @@ export interface ClientRouterInfo {
   skipped: boolean;
 }
 
+export type CatalogFeature = "tv" | "ivi" | "external_ip" | "static_ip";
+
+/** Only public facets and catalogue identifiers; no customer text or contact details. */
+export interface CatalogDiscussion {
+  kind: "tariffs" | "routers" | "tv" | "services";
+  features: CatalogFeature[];
+  shownIds: string[];
+  askedBundleChoice?: boolean;
+}
+
 export interface SessionState {
+  awaitingRephrase?: boolean;
+  displayedOffers?: { addressId: string; tariffIds: string[]; period: PeriodDays };
+  generalConsultation?: boolean;
+  pendingAddressField?: "street" | "street_spelling" | "street_confirmation" | "house" | "building" | "locality" | "property_type" | null;
+  catalogDiscussion?: CatalogDiscussion;
   equipmentChangePending?: boolean;
   stage: "greeting" | "address" | "needs" | "tariff" | "router" | "summary" | "submitted";
   addressInput: AddressInput | null;
@@ -295,6 +314,7 @@ export interface SessionState {
   confirmed: boolean;
   lastApplicationId: string | null;
   lastCoverageRequestId: string | null;
+  previousReceiptId?: string | null;
 }
 
 export interface ApplicationEquipmentItem {
@@ -335,6 +355,7 @@ export interface ApplicationSnapshot {
     wifiStatus: "unknown" | "limited_by_wan";
     requiresOnt: boolean;
     keepCurrentRouter: boolean;
+    customerProvidesLater?: boolean;
     ontMode: "buy" | "rent" | "client_has_ont" | null;
   };
   equipment: ApplicationEquipmentItem[];
@@ -462,10 +483,12 @@ export interface ChatClientAction {
     | "toggle_equipment"
     | "set_ont_mode"
     | "keep_current_router"
+    | "provide_router_later"
     | "prepare_application";
   tariffId?: string;
   periodDays?: PeriodDays;
   equipmentId?: string;
+  selected?: boolean;
   ontMode?: "buy" | "rent" | "client_has_ont";
 }
 
@@ -480,6 +503,7 @@ export interface ChatMessageRecord {
 }
 
 export interface ChatTurnResult {
+  modelDecision?: { provider: string; model: string; outcome: "accepted" | "invalid" | "unavailable" | "quota" };
   degraded?: boolean;
   reply: string;
   state: SessionState;

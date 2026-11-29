@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useRef, useState, useSyncExternalStore } from "react";
+import { useEffect, useRef, useState } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Asset } from "./asset";
 import { account, assetRoot, audiences, audienceSections, phone, services, slides } from "./content";
 import { SkyLink } from "./sky-link";
+import { dismissNotice, useNoticeDismissed } from "./browser-notice";
 
 export function Header() {
   const [open, setOpen] = useState(false);
@@ -167,24 +168,11 @@ export function Carousel() {
   </section>;
 }
 
-const cookieKey = "skynet-cookie-notice";
-const subscribe = (listener: () => void) => {
-  window.addEventListener(cookieKey, listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    window.removeEventListener(cookieKey, listener);
-    window.removeEventListener("storage", listener);
-  };
-};
-
 export function CookieNotice() {
-  const dismissed = useSyncExternalStore(subscribe, () => localStorage.getItem(cookieKey) === "dismissed", () => false);
+  const dismissed = useNoticeDismissed();
   if (dismissed) return null;
-  return <aside className="cookie-notice" aria-label="Использование файлов cookie">
-    <p>Продолжая пользование настоящим сайтом вы выражаете своё согласие на обработку ваших персональных данных (файлов cookie) с использованием Yandex.Metrika.</p>
-    <button type="button" className="green-button" onClick={() => {
-      localStorage.setItem(cookieKey, "dismissed");
-      window.dispatchEvent(new Event(cookieKey));
-    }}>Понятно</button>
+  return <aside className="cookie-notice" aria-label="Сохранение диалога">
+    <p>Сайт может сохранить в этом браузере номер сессии, чтобы вы могли вернуться к подбору тарифа.</p>
+    <button type="button" className="green-button" onClick={dismissNotice}>Понятно</button>
   </aside>;
 }

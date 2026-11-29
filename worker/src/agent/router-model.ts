@@ -22,3 +22,16 @@ export function currentDeviceStatement(text: string): string {
   const question = /(?:^|[\s,;.!?])(?:если (?:бы |потом |в будущем )?(?:у меня(?: окажется| будет)?|у нас(?: окажется| будет)?|купить|взять|поставить|заменить|заказать|я куплю|мы купим)|сколько (?:будет )?сто[ия]|(?:можно|стоит|выгодно) ли (?:мне |нам )?(?:купить|взять|поменять|заказать)|сравни(?:ть|те)?\s|чем (?:лучше|отличается)|присматриваюсь к|думаю (?:купить|взять))/.exec(text);
   return question ? text.slice(0, question.index) : text;
 }
+
+/** Full model and revision suffix, never guessed from a brand or photograph alone. */
+export function readRouterModel(deviceText: string): string | undefined {
+  const match = deviceText.match(
+    /(?<![а-яa-z0-9])(?:(?:tp[- ]?link\s+)?archer\s+[acx]{1,3}[- ]?\d{1,4}[a-z0-9]*|(?:tp[- ]?link\s+)?tl[- ]?wr\d{3,4}[a-z0-9]*|(?:cudy\s+)?(?:wr3000[a-z0-9]*|m3000[a-z0-9]*)|(?:tp[- ]?link\s+)?deco\s+m\d{1,2}[a-z0-9]*|c(?:50|54|64)[a-z0-9]*|wr(?:740n|850n)[a-z0-9]*|(?:tp[- ]?link|keenetic|d[- ]?link|xiaomi|asus|кинетик|тп[- ]?линк)(?:\s+[a-z]{1,5}[- ][a-z0-9-]{2,15}|\s+[a-z]{1,6}\d[a-z0-9-]{1,12})?)(?![а-яa-z0-9])/i,
+  );
+  if (match) {
+    const model = match[0];
+    const base = /^(?:cudy )?wr3000$/.test(model) ? "Cudy WR3000" : model;
+    return base + deviceVariant(deviceText.slice(match.index! + model.length));
+  }
+  return undefined;
+}

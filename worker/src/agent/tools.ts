@@ -489,7 +489,8 @@ export async function executeToolCall(
       }
 
       const nextNeeds = {
-        monthlyBudgetRub: asOptionalNum(rawArgs.monthlyBudgetRub) ?? state.needs.monthlyBudgetRub ?? null,
+        ...state.needs,
+        monthlyBudgetRub: rawArgs.monthlyBudgetRub === null ? null : asOptionalNum(rawArgs.monthlyBudgetRub) ?? state.needs.monthlyBudgetRub ?? null,
         simultaneousCallsCount: asOptionalNum(rawArgs.simultaneousCallsCount) ?? state.needs.simultaneousCallsCount ?? null,
         usersCount: asOptionalNum(rawArgs.usersCount) ?? state.needs.usersCount,
         simultaneousCalls:
@@ -647,6 +648,8 @@ export async function executeToolCall(
       const periodDays = validPeriodDays(rawArgs.periodDays ?? state.selectedPeriodDays);
       const offer = evaluateTariffForAddress({
         tariff, zone: state.resolvedAddress?.zone ?? null, resolution: state.resolvedAddress,
+        requiredFeatures: state.needs.requiredFeatures,
+        monthlyBudgetRub: state.needs.monthlyBudgetRub,
         periodDays, currentDateIso,
       });
       if (!offer.canOrderDirectly) {

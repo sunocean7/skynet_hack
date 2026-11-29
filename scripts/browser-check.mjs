@@ -174,6 +174,62 @@ try {
     assert.equal(await admin.locator("#rows li").count(),0);
     console.log("Browser: both customer receipts match the protected operator queue");
   }
+
+  // Losing the first response to "start again" must leave no orderable state from the previous customer.
+  const photoPanel = page.locator("details.skynet-bot-photo");
+  if (await photoPanel.evaluate(element => element.open)) await photoPanel.locator("summary").click();
+  await page.route("**/api/session", route => route.abort("internetdisconnected"));
+  await page.getByRole("button", { name: "Начать новый диалог" }).click();
+  const retry = page.getByRole("button", { name: "Повторить", exact: true });
+  await retry.waitFor();
+  assert.equal(await page.locator(".skynet-bot-status-bar").count(), 0);
+  assert.equal(await page.getByRole("button", { name: "Оформить", exact: true }).count(), 0);
+  await page.unroute("**/api/session");
+  const recovery = page.waitForResponse(r => r.url().endsWith("/api/session"));
+  await retry.click();
+  assert.equal((await recovery).status(), 201);
+  await page.getByText("Адрес не указан", { exact: true }).waitFor();
+  await page.getByRole("button", { name: "Сводка для оператора" }).focus();
+  await page.keyboard.press("Shift+Tab");
+  assert.ok(await page.getByRole("dialog").evaluate(panel => panel.contains(document.activeElement)));
+  await page.keyboard.press("Escape");
+  await page.waitForFunction(() => document.activeElement?.matches(".skynet-bot-launcher-btn"));
+  console.log("Browser: a failed reset releases the previous address; retry opens a clean chat and keyboard focus returns");
+
+  await page.getByRole("button", { name: /Открыть чат/ }).click();
+  await say("Санкт-Петербург, улица Липовых Аллей, 10. Нас четверо. Двое ведут видеозвонки, дети скачивают большие игры. Мой роутер TP-Link Archer C50.");
+  assert.equal(await page.getByRole("button", { name: "Сначала выберите тариф" }).first().isEnabled(), false);
+  const faster = page.locator(".skynet-bot-card").filter({has:page.getByText(/^[ТT][-‑]400$/)}).last();
+  await chat(() => faster.getByRole("button", {name:"Выбрать этот тариф"}).click());
+  let committedSelection;
+  await page.route("**/api/chat", async route => {
+    committedSelection = route.request().postDataJSON().clientAction;
+    const saved = await route.fetch();
+    assert.ok(saved.ok());
+    await route.abort("internetdisconnected");
+  });
+  await page.getByRole("button", { name: "Добавить роутер к заявке" }).filter({visible:true}).last().click();
+  await retry.waitFor();
+  await page.unroute("**/api/chat");
+  assert.equal(committedSelection.type, "toggle_equipment");
+  assert.equal(committedSelection.selected, true);
+  const retriedOrder = await chat(() => retry.click());
+  assert.deepEqual(retriedOrder.state.selectedEquipmentIds, [committedSelection.equipmentId]);
+  console.log("Browser: retry after a lost confirmation keeps the intended item in the order");
+
+  const restricted = await browser.newPage();
+  restricted.on("pageerror", error => errors.push(error.message));
+  await restricted.addInitScript(() => {
+    Object.defineProperty(window, "localStorage", { get() { throw new DOMException("Storage disabled", "SecurityError"); } });
+  });
+  await restricted.goto(origin.href);
+  await restricted.getByRole("button", { name: "Понятно" }).click();
+  await restricted.getByRole("link", { name: "Проверить адрес", exact: true }).click();
+  await restricted.getByText("Адрес не указан", { exact: true }).waitFor();
+  assert.equal(new URL(restricted.url()).origin, origin.origin);
+  assert.equal(await restricted.getByRole("dialog").getAttribute("aria-modal"), null);
+  await restricted.close();
+  console.log("Browser: privacy settings that disable storage allow a new chat for the current visit");
   assert.deepEqual(errors,[]);
 } finally {
   await browser.close();

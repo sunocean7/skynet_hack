@@ -4,8 +4,8 @@ import { handleApiRequest } from "../src/routes/api.ts";
 import type { ChatTurnResult, Env, SessionState } from "../src/types.ts";
 import { createApiTestDb } from "./sqlite-d1.ts";
 
-async function session() {
-  const env: Env = { DB: createApiTestDb() };
+async function session(db = createApiTestDb()) {
+  const env: Env = { DB: db };
   async function request(route: string, body: unknown, token = "") {
     const response = await handleApiRequest(new Request("https://fixture.test/api/" + route, {
       method: "POST", headers: { "Content-Type": "application/json", "X-Session-Token": token },
@@ -96,6 +96,101 @@ test("Возобновление диалога не заменяет неизв
   assert.equal(corrected.resolvedAddress?.address, null);
   const newAddress = await person.say("Меняю адрес. Санкт-Петербург, Демо-улица, дом 10, квартира.");
   assert.equal(newAddress.resolvedAddress?.address?.id, "address-01");
+});
+
+test("Похожее название после вопроса об улице становится предложением, а не подтверждением покрытия", async () => {
+  const person = await session();
+  const city = await person.chat("Питер");
+  assert.match(city.reply, /улиц/iu);
+  const typo = await person.chat("липовых русов");
+  assert.match(typo.reply, /имели в виду.*Липовых Аллей/iu);
+  assert.equal(typo.state.addressInput?.locality, "Санкт-Петербург");
+  assert.equal(typo.state.addressInput?.street, null);
+  assert.notEqual(typo.state.resolvedAddress?.coverageStatus, "demo_confirmed");
+  assert.doesNotMatch((await person.persisted())!, /липов[а-я]* русов/iu);
+  await person.resume();
+  const confirmedStreet = await person.chat("Да, верно");
+  assert.match(confirmedStreet.reply, /номер дома/iu);
+  assert.equal(confirmedStreet.state.addressInput?.street, "улица Липовых Аллей");
+  assert.notEqual(confirmedStreet.state.resolvedAddress?.coverageStatus, "demo_confirmed");
+  const house = await person.say("десять");
+  assert.equal(house.resolvedAddress?.address?.id, "address-film-10");
+});
+
+test("Совпадение без типа улицы берётся из текущего справочника, в том числе после перезапуска диалога", async () => {
+  const db = createApiTestDb();
+  await db.prepare(`INSERT INTO addresses(id, region, locality, street, house, property_type, technology, coverage_status, promo_eligibility, zone_id, normalized_key)
+    SELECT ?, region, locality, ?, ?, property_type, technology, coverage_status, promo_eligibility, zone_id, 'fixture-extra-street-4' FROM addresses WHERE id=?`)
+    .bind("fixture-extra-street", "бульвар Дальних Берегов", "4", "address-film-10").run();
+  const person = await session(db);
+  await person.say("Санкт-Петербург");
+  const street = await person.chat("Дальних Берегов");
+  assert.equal(street.state.addressInput?.street, "бульвар Дальних Берегов");
+  assert.match(street.reply, /номер дома/iu);
+  await person.resume();
+  const house = await person.say("четыре");
+  assert.equal(house.resolvedAddress?.address?.id, "fixture-extra-street");
+  assert.equal(house.needs.usersCount, null);
+});
+
+test("Смена темы отменяет ожидаемое «да» и сохраняет введённый город", async () => {
+  const person = await session();
+  await person.say("Питер");
+  await person.say("липовых аллеи");
+  const question = await person.chat("Что такое Wi-Fi 6?");
+  assert.equal(question.state.addressInput?.locality, "Санкт-Петербург");
+  assert.equal(question.state.pendingAddressField, null);
+  const ok = await person.say("Да");
+  assert.ok(!ok.addressInput?.street);
+  assert.notEqual(ok.resolvedAddress?.coverageStatus, "demo_confirmed");
+});
+
+test("Отказ от прежнего места подключения сбрасывает согласованные условия даже при смене темы", async () => {
+  for (const correction of [
+    "Этот адрес больше не мой, пока не хочу отправлять заявку.",
+    "Я не в Петербурге, а в Выборге.",
+    "Город подключения не Петербург. Хочу оператора.",
+    "Уточняю адрес. Выборг или Петербург, еще выясняю.",
+  ]) {
+    const person = await session();
+    await person.say("Санкт-Петербург, улица Липовых Аллей, дом 10, квартира.");
+    const selected = await person.say("Беру Т-100");
+    assert.equal(selected.selectedTariffId, "spb-t100");
+    await person.say(correction);
+    const fresh = await person.resume();
+    assert.notEqual(fresh.resolvedAddress?.coverageStatus, "demo_confirmed", correction);
+    assert.equal(fresh.selectedTariffId, null, correction);
+    assert.equal(fresh.confirmed, false, correction);
+    assert.equal(fresh.addressInput?.house ?? null, null, correction);
+    if (correction.includes("а в Выборге")) assert.equal(fresh.addressInput?.locality, "Выборг");
+  }
+});
+
+test("Вопрос о возможном переезде сохраняет текущий подбор; явный переезд проверяет новое место", async () => {
+  const person = await session();
+  await person.say("Санкт-Петербург, улица Липовых Аллей, дом 10, квартира.");
+  await person.say("Беру Т-100");
+  const later = await person.say("Если я перееду в Выборг, как изменится тариф?");
+  assert.equal(later.selectedTariffId, "spb-t100");
+  const moved = await person.say("Раньше жил в Петербурге, теперь в Выборге, Демо-улица, дом 1.");
+  assert.equal(moved.addressInput?.locality, "Выборг");
+  assert.equal(moved.resolvedAddress?.address?.id, "address-04");
+  assert.equal(moved.selectedTariffId, null);
+});
+
+test("Части похожего адреса не наследуют подтверждённую улицу или город", async () => {
+  for (const message of [
+    "Проверить дом 10 в Москве по улице Липовых Аллей",
+    "Проверить улицу Липовых Аллей в Москве, дом 10",
+    "СПб, улица Липовых Аллей Северная, дом 10",
+    "СПб, Демо-улица Новая, дом 10",
+    "Новый адрес: Липовых Аллей, дом 10",
+  ]) {
+    const person = await session();
+    await person.say("Санкт-Петербург, улица Липовых Аллей, дом 10.");
+    const state = await person.say(message);
+    assert.notEqual(state.resolvedAddress?.coverageStatus, "demo_confirmed", message);
+  }
 });
 
 test("Строение дома переживает возобновление и уточнение типа жилья", async () => {

@@ -12,7 +12,8 @@ import type {
   RouterRecord,
   SessionState,
 } from "../types.ts";
-import { resolveAddress } from "./address.ts";
+import { resolveAddress, sameServiceLocation } from "./address.ts";
+import { holdsSessionLease } from "./session-write.ts";
 import { evaluateTariffForAddress, getTariffById } from "./tariffs.ts";
 
 interface RouterRow {
@@ -111,6 +112,9 @@ export function applyAddressToSessionState(
     prevAddrId !== (resolution.address?.id ?? null) ||
     prevTech !== resolution.technology ||
     state.resolvedAddress?.formattedAddress !== resolution.formattedAddress;
+  const sameProperty = (prevAddrId && prevAddrId === resolution.address?.id) ||
+    (!prevAddrId && !resolution.address && sameServiceLocation(state.addressInput, addressInput));
+  const moved = !sameProperty && (houseChanged || zoneChanged);
 
   return {
     ...state,
@@ -120,6 +124,11 @@ export function applyAddressToSessionState(
         : "address",
     addressInput,
     resolvedAddress: resolution,
+    previousReceiptId: moved ? state.lastApplicationId ?? state.lastCoverageRequestId ?? state.previousReceiptId : state.previousReceiptId,
+    lastApplicationId: moved ? null : state.lastApplicationId,
+    lastCoverageRequestId: moved ? null : state.lastCoverageRequestId,
+    displayedOffers: zoneChanged || houseChanged ? undefined : state.displayedOffers,
+    generalConsultation: false,
     selectedTariffId: zoneChanged || houseChanged ? null : state.selectedTariffId,
     routerCheck: zoneChanged || houseChanged ? null : state.routerCheck,
     keepCurrentRouter: zoneChanged || houseChanged ? false : state.keepCurrentRouter,
@@ -182,6 +191,7 @@ export function applyNeedsUpdateToSessionState(
   return {
     ...state,
     needs: nextNeeds,
+    displayedOffers: needsChanged ? undefined : state.displayedOffers,
     clientRouter: nextClientRouter,
     selectedTariffId: needsChanged ? null : state.selectedTariffId,
     routerCheck: needsChanged || routerReplacedOrCleared ? null : state.routerCheck,
@@ -240,6 +250,8 @@ export async function prepareApplication(
   const periodDays: PeriodDays = state.selectedPeriodDays ?? 30;
   const evaluated = evaluateTariffForAddress({
     tariff,
+    requiredFeatures: state.needs.requiredFeatures,
+    monthlyBudgetRub: state.needs.monthlyBudgetRub,
     zone: resolution.zone,
     resolution,
     periodDays,
@@ -311,10 +323,17 @@ export async function prepareApplication(
     missingFields.push("ont_mode");
     warnings.push("Для оптики укажите свой терминал или выберите аренду либо покупку.");
   }
-  if (equipmentItems.some((item) => item.priceRub === null) ||
-      equipmentItems.filter((item) => item.role === "router").length > 1 ||
-      (state.keepCurrentRouter && equipmentItems.some((item) => item.role === "router"))) {
+  const selectedRouters = equipmentItems.filter((item) => item.role === "router");
+  if (equipmentItems.some((item) => item.priceRub === null) || selectedRouters.length > 1 ||
+      (state.keepCurrentRouter && selectedRouters.length > 0)) {
     missingFields.push("equipment");
+  }
+  const routerDecisionNeeded = state.clientRouter?.no_router || state.routerCheck?.cableStatus === "limited";
+  if (routerDecisionNeeded && !state.clientRouter?.skipped && !state.keepCurrentRouter && selectedRouters.length === 0) {
+    missingFields.push("router_decision");
+    warnings.push(state.clientRouter?.no_router
+      ? "Выберите роутер или укажите, что подключите свой позже."
+      : "Подтвердите, что оставляете свой роутер с ограничением скорости, или выберите другой.");
   }
 
   const snapshot: ApplicationSnapshot = {
@@ -347,6 +366,8 @@ export async function prepareApplication(
       wifiStatus: state.routerCheck?.wifiStatus ?? "unknown",
       requiresOnt: state.routerCheck?.requiresOnt ?? resolution.technology === "PON",
       keepCurrentRouter: state.keepCurrentRouter,
+      ...(state.clientRouter?.no_router && state.clientRouter.skipped && selectedRouters.length === 0
+        ? { customerProvidesLater: true } : {}),
       ontMode: state.ontMode,
     },
     equipment: equipmentItems,
@@ -387,6 +408,31 @@ function mapApplicationRow(row: ApplicationRow): ApplicationRecord {
   };
 }
 
+/** The receipt, the pointer in chat and its business metric have a single commit point. */
+async function writeReceipt(
+  db: D1Database, insert: D1PreparedStatement, kind: "application" | "coverage",
+  sessionId: string, receiptId: string, createdAt: string, leaseOwner?: string,
+) {
+  if (!leaseOwner) {
+    await insert.run();
+    return;
+  }
+  // A replay uses a new candidate ID. Only the request that inserted it advances the session.
+  const application = kind === "application";
+  const table = application ? "applications" : "coverage_requests";
+  const inserted = `EXISTS (SELECT 1 FROM ${table} WHERE id=? AND session_id=?)`;
+  const updates = application
+    ? "'$.lastApplicationId', ?, '$.stage', 'submitted', '$.confirmed', json('true')"
+    : "'$.lastCoverageRequestId', ?";
+  await db.batch([
+    insert,
+    db.prepare(`UPDATE sessions SET state_json=json_set(state_json,${updates}), updated_at=?
+      WHERE id=? AND ${inserted}`).bind(receiptId, createdAt, sessionId, receiptId, sessionId),
+    db.prepare(`INSERT OR IGNORE INTO funnel_stages(session_id,stage) SELECT ?,? WHERE ${inserted}`)
+      .bind(sessionId, application ? "application_submitted" : "coverage_requested", receiptId, sessionId),
+  ]);
+}
+
 export async function submitApplication(
   db: D1Database,
   params: {
@@ -394,6 +440,7 @@ export async function submitApplication(
     sessionId: string;
     state: SessionState;
     expectedQuoteVersion: string;
+    leaseOwner?: string;
     customerName: string;
     customerPhone: string;
     comment?: string | null;
@@ -438,14 +485,22 @@ export async function submitApplication(
   const id = `app-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const snap = prepared.snapshot;
+  const snapshotJson = JSON.stringify(snap);
+  // Older builds generated a new request key whenever a form reopened. Identity includes
+  // the whole accepted quote and contact so an actual change can still create a new order.
+  const equivalent = `SELECT * FROM applications WHERE session_id=? AND customer_phone=?
+    AND customer_name=? AND comment IS ? AND snapshot_json=? LIMIT 1`;
+  const identity = [params.sessionId, normalizedPhone, customerName, comment, snapshotJson];
 
-  await db
+  const guard = params.leaseOwner ? `AND ${holdsSessionLease}` : "";
+  const insert = db
     .prepare(
       `INSERT INTO applications (
         id, idempotency_key, session_id, address_id, address_text, tariff_id,
         period_days, total_payment_rub, router_model, selected_equipment_json,
         snapshot_json, customer_name, customer_phone, comment, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE NOT EXISTS (${equivalent}) ${guard} ON CONFLICT(idempotency_key) DO NOTHING`
     )
     .bind(
       id,
@@ -458,17 +513,18 @@ export async function submitApplication(
       snap.totalDueNowRub,
       snap.router.clientModel,
       JSON.stringify(snap.equipment),
-      JSON.stringify(snap),
+      snapshotJson,
       customerName,
       normalizedPhone,
-      params.comment?.trim() || null,
+      comment,
       "demo_saved",
-      now
-    )
-    .run();
+      now,
+      ...identity, ...(params.leaseOwner ? [params.sessionId, params.leaseOwner] : [])
+    );
+  await writeReceipt(db, insert, "application", params.sessionId, id, now, params.leaseOwner);
 
-  const row = await loadReceipt();
-  if (!row) throw new Error("Не удалось подтвердить сохранение заявки.");
+  const row = await loadReceipt() ?? await db.prepare(equivalent).bind(...identity).first<ApplicationRow>();
+  if (!row) throw new QuoteConflictError("Диалог обновился. Проверьте расчёт и повторите отправку.");
   return { created: row.id === id, application: await sameRequest(row) };
 
 }
@@ -489,6 +545,20 @@ function mapCoverageRow(row: CoverageRequestRow): CoverageRequestRecord {
   };
 }
 
+export async function replayCoverageRequest(db: D1Database, params: {
+  sessionId: string; idempotencyKey: string; addressText: string;
+  customerName: string; customerPhone: string; comment?: string | null;
+}) {
+  const key = await scopedKey(params.sessionId, params.idempotencyKey);
+  const row = await db.prepare("SELECT * FROM coverage_requests WHERE session_id=? AND idempotency_key=?")
+    .bind(params.sessionId, key).first<CoverageRequestRow>();
+  if (!row) return null;
+  if (row.address_text !== params.addressText.trim() || row.customer_name !== params.customerName.trim() ||
+      row.customer_phone !== normalizePhone(params.customerPhone) || row.comment !== (params.comment?.trim() || null))
+    throw new QuoteConflictError("Этот номер запроса уже использован для другого адреса или контакта.");
+  return { id: row.id, status: row.status };
+}
+
 export async function requestCoverageCheck(
   db: D1Database,
   params: {
@@ -496,6 +566,7 @@ export async function requestCoverageCheck(
     sessionId: string;
     addressId?: string | null;
     addressText: string;
+    leaseOwner?: string;
     reason: "address_not_in_db" | "no_available_offers" | "unknown_coverage";
     customerName: string;
     customerPhone: string;
@@ -527,13 +598,20 @@ export async function requestCoverageCheck(
     reason: params.reason,
     createdAt: now,
   };
+  const comment = params.comment?.trim() || null;
+  const equivalent = `SELECT * FROM coverage_requests WHERE session_id=? AND customer_phone=?
+    AND customer_name=? AND comment IS ? AND address_text=? AND address_id IS ? AND reason=?
+    AND status='pending_technical_check' LIMIT 1`;
+  const identity = [params.sessionId, normalizedPhone, customerName, comment, addressText, params.addressId ?? null, params.reason];
 
-  await db
+  const guard = params.leaseOwner ? `AND ${holdsSessionLease}` : "";
+  const insert = db
     .prepare(
       `INSERT INTO coverage_requests (
         id, idempotency_key, session_id, address_id, address_text, reason,
         customer_name, customer_phone, comment, snapshot_json, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`
+      ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
+      WHERE NOT EXISTS (${equivalent}) ${guard} ON CONFLICT(idempotency_key) DO NOTHING`
     )
     .bind(
       id,
@@ -544,18 +622,19 @@ export async function requestCoverageCheck(
       params.reason,
       customerName,
       normalizedPhone,
-      params.comment?.trim() || null,
+      comment,
       JSON.stringify(snapshot),
       "pending_technical_check",
-      now
-    )
-    .run();
+      now,
+      ...identity, ...(params.leaseOwner ? [params.sessionId, params.leaseOwner] : [])
+    );
+  await writeReceipt(db, insert, "coverage", params.sessionId, id, now, params.leaseOwner);
 
   const row = await db
     .prepare("SELECT * FROM coverage_requests WHERE idempotency_key = ? AND session_id = ?")
     .bind(idempotencyKey, params.sessionId)
-    .first<CoverageRequestRow>();
-  if (!row) throw new Error("Не удалось подтвердить сохранение запроса.");
+    .first<CoverageRequestRow>() ?? await db.prepare(equivalent).bind(...identity).first<CoverageRequestRow>();
+  if (!row) throw new QuoteConflictError("Диалог обновился. Проверьте адрес и повторите отправку.");
   if (row.address_text !== addressText || row.reason !== params.reason || row.address_id !== (params.addressId ?? null) ||
       row.customer_name !== customerName || row.customer_phone !== normalizedPhone || row.comment !== (params.comment?.trim() || null)) {
     throw new QuoteConflictError("Этот номер запроса уже использован для другого адреса или контакта.");

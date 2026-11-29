@@ -1,20 +1,22 @@
 import {
   formatMetricsCsv,
   getBusinessMetricsReport,
-  recordBlockedInjection,
-  recordSessionStageMetric,
+  chatMetricWrites,
+  countModelDecision,
 } from "../analytics/metrics.ts";
 import { runChatTurn, type LlmCaller } from "../agent/orchestrator.ts";
 import { normalizePhrase, readAddress } from "../agent/language.ts";
-import { formatAddressText, resolveAddress } from "../domain/address.ts";
+import { formatAddressText, resolveAddress, sameServiceLocation } from "../domain/address.ts";
 import {
   createInitialSessionState,
   QuoteConflictError,
   requestCoverageCheck,
+  replayCoverageRequest,
   submitApplication,
 } from "../domain/applications.ts";
 import { getCurrentDateIso } from "../domain/date.ts";
-import type { ChatClientAction, Env, SessionState } from "../types.ts";
+import { holdsSessionLease } from "../domain/session-write.ts";
+import type { ChatClientAction, ChatTurnResult, Env, SessionState } from "../types.ts";
 import { takeQuota } from "./quota.ts";
 
 type Body = Record<string, unknown>;
@@ -114,7 +116,7 @@ async function resumableState(
         "(SELECT locality FROM addresses WHERE locality=? LIMIT 1) AS locality," +
         "(SELECT municipal_area FROM addresses WHERE municipal_area=? LIMIT 1) AS municipal_area," +
         "(SELECT street FROM addresses WHERE street=? LIMIT 1) AS street",
-    ).bind(input.region ?? null, input.locality ?? null, input.municipal_area ?? null, input.street ?? null)
+    ).bind(input.region ?? null, input.locality ?? null, input.municipal_area ?? null, resolution?.canonicalStreet ?? input.street ?? null)
       .first<{ region: string | null; locality: string | null; municipal_area: string | null; street: string | null }>();
     const unknownRegion = "Регион не подтверждён";
     const unknownArea = "Район не подтверждён";
@@ -160,7 +162,8 @@ async function authorize(
   if (!row) throw new HttpError("Сессия не найдена.", 404);
   if ((await digest(token)) !== row.session_token_hash)
     throw new HttpError("Ключ сессии не подходит.", 403);
-  const { addressVersion, ...stored } = JSON.parse(row.state_json) as SessionState & { addressVersion?: number };
+  const { addressVersion, chatWriteId: _writeId, ...stored } = JSON.parse(row.state_json) as
+    SessionState & { addressVersion?: number; chatWriteId?: string };
   const previous = stored.resolvedAddress;
   if (addressVersion !== addressStorageVersion && stored.addressInput && previous && !previous.address) {
     // Old rows sometimes contain the first indexed city or omit a building qualifier.
@@ -177,21 +180,23 @@ async function authorize(
   return { id, state: await resumableState(db, stored) };
 }
 
-async function save(
+async function saveChatTurn(
   db: D1Database,
   id: string,
   owner: string,
   state: SessionState,
+  turn: ChatTurnResult,
 ) {
-  const result = await db
+  const update = db
     .prepare(
       `
     UPDATE sessions SET state_json=?, updated_at=? WHERE id=?
-    AND EXISTS (SELECT 1 FROM session_write_leases WHERE session_id=? AND owner=? AND expires_at>unixepoch())
+    AND ${holdsSessionLease}
   `,
     )
-    .bind(JSON.stringify({ ...state, addressVersion: addressStorageVersion }), new Date().toISOString(), id, id, owner)
-    .run();
+    .bind(JSON.stringify({ ...state, addressVersion: addressStorageVersion, chatWriteId: owner }), new Date().toISOString(), id, id, owner);
+  // A late turn cannot emit business events. A failed event rolls back the turn too.
+  const [result] = await db.batch([update, ...chatMetricWrites(db, id, owner, turn)]);
   if (result.meta.changes !== 1)
     throw new HttpError("Диалог обновился. Повторите действие.", 409);
 }
@@ -263,8 +268,11 @@ function parseAction(value: unknown): ChatClientAction | undefined {
   if (type === "select_tariff")
     return { type, tariffId: field(b, "tariffId", 80), periodDays: period };
   if (type === "select_period" && period) return { type, periodDays: period };
-  if (type === "toggle_equipment")
-    return { type, equipmentId: field(b, "equipmentId", 80) };
+  if (type === "toggle_equipment") {
+    if (b.selected !== undefined && typeof b.selected !== "boolean")
+      throw new HttpError("Уточните выбор оборудования.", 400);
+    return { type, equipmentId: field(b, "equipmentId", 80), selected: b.selected };
+  }
   if (
     type === "set_ont_mode" &&
     (b.ontMode === "buy" ||
@@ -272,7 +280,7 @@ function parseAction(value: unknown): ChatClientAction | undefined {
       b.ontMode === "client_has_ont")
   )
     return { type, ontMode: b.ontMode };
-  if (type === "keep_current_router" || type === "prepare_application")
+  if (type === "keep_current_router" || type === "provide_router_later" || type === "prepare_application")
     return { type };
   throw new HttpError("Неизвестное действие.", 400);
 }
@@ -447,40 +455,26 @@ export async function handleApiRequest(
             clientAction: action,
             llmCaller: deps?.llmCaller,
           });
+          // Unknown streets are removed from chat storage. Compare a recheck with the
+          // separately submitted coverage request before deciding its receipt belongs to a past address.
+          if (state.lastCoverageRequestId && !turn.state.lastCoverageRequestId && turn.state.addressInput?.street &&
+              turn.state.addressInput.house && !turn.state.resolvedAddress?.address) {
+            const address = await env.DB.prepare("SELECT address_text FROM coverage_requests WHERE session_id=? AND id=?")
+              .bind(id, state.lastCoverageRequestId).first<string>("address_text");
+            if (address && sameServiceLocation(
+              readAddress(normalizePhrase(address), createInitialSessionState()), turn.state.addressInput,
+            )) {
+              turn.state.lastCoverageRequestId = state.lastCoverageRequestId;
+              turn.state.previousReceiptId = state.previousReceiptId;
+            }
+          }
           const next = await resumableState(env.DB, turn.state);
-          await save(env.DB, id, owner, next);
-          if (
-            turn.analyticsEvents.some(
-              (e) => e.eventType === "prompt_injection_blocked",
-            )
-          )
-            await recordBlockedInjection(env.DB);
-          else {
-            const startedSelection = turn.analyticsEvents.some((e) =>
-              [
-                "address_checked",
-                "needs_updated",
-                "offers_shown",
-                "router_checked",
-                "tariff_selected",
-              ].includes(e.eventType),
-            );
-            if (startedSelection)
-              await recordSessionStageMetric(env.DB, {
-                sessionId: id,
-                stage: "engaged",
-              });
-            if (
-              turn.actionRequired === "open_application_form" ||
-              turn.actionRequired === "open_coverage_form" ||
-              turn.cards.some(
-                (c) => c.type === "application_summary" && c.ready,
-              )
-            ) {
-              await recordSessionStageMetric(env.DB, {
-                sessionId: id,
-                stage: "reached_form",
-              });
+          await saveChatTurn(env.DB, id, owner, next, turn);
+          if (turn.modelDecision) {
+            try {
+              await countModelDecision(env.DB, turn.modelDecision);
+            } catch {
+              console.warn("Model usage counter unavailable");
             }
           }
           return jsonResponse({
@@ -508,24 +502,13 @@ export async function handleApiRequest(
           try {
             submitted = await submitApplication(
               env.DB,
-              { ...fields, state, expectedQuoteVersion },
+              { ...fields, state, expectedQuoteVersion, leaseOwner: owner },
               getCurrentDateIso(env),
             );
           } catch (e) {
             handleValidation(e);
           }
           const { id: applicationId, status } = submitted.application;
-          if (submitted.created || !state.lastApplicationId)
-            await save(env.DB, id, owner, {
-              ...state,
-              stage: "submitted",
-              confirmed: true,
-              lastApplicationId: applicationId,
-            });
-          await recordSessionStageMetric(env.DB, {
-            sessionId: id,
-            stage: "application_submitted",
-          });
           return jsonResponse(
             {
               created: submitted.created,
@@ -544,6 +527,13 @@ export async function handleApiRequest(
         body,
         async ({ id, state }, owner) => {
           const fields = formFields(body, id);
+          const addressText = field(body, "addressText", 250);
+          try {
+            const receipt = await replayCoverageRequest(env.DB, { ...fields, addressText });
+            if (receipt) return jsonResponse({ created: false, coverageRequest: receipt });
+          } catch (error) {
+            handleValidation(error);
+          }
           const linked = state.resolvedAddress;
           if (
             !linked ||
@@ -554,7 +544,6 @@ export async function handleApiRequest(
             throw new HttpError("Сначала уточните адрес в чате.", 400);
           if (linked.coverageStatus === "demo_confirmed")
             throw new HttpError("По этому адресу доступен подбор тарифа.", 400);
-          const addressText = field(body, "addressText", 250);
           const entered = readAddress(
             normalizePhrase(addressText),
             createInitialSessionState(),
@@ -582,6 +571,7 @@ export async function handleApiRequest(
           try {
             result = await requestCoverageCheck(env.DB, {
               ...fields,
+              leaseOwner: owner,
               addressId: checked.address?.id ?? null,
               addressText,
               reason:
@@ -593,15 +583,6 @@ export async function handleApiRequest(
             handleValidation(e);
           }
           const { id: coverageId, status } = result.coverageRequest;
-          if (result.created || !state.lastCoverageRequestId)
-            await save(env.DB, id, owner, {
-              ...state,
-              lastCoverageRequestId: coverageId,
-            });
-          await recordSessionStageMetric(env.DB, {
-            sessionId: id,
-            stage: "coverage_requested",
-          });
           return jsonResponse(
             {
               created: result.created,
@@ -614,10 +595,10 @@ export async function handleApiRequest(
     }
     if (path === "/api/handoff" && req.method === "POST") {
       const body = await readBody(req);
-      return await withSessionWrite(req, env, body, async ({ id, state }) => {
+      return await withSessionWrite(req, env, body, async ({ id, state }, owner) => {
         const row = await env.DB.prepare(
           `
-          INSERT INTO operator_tickets(id,session_id,summary_json,created_at) VALUES (?,?,?,?)
+          INSERT INTO operator_tickets(id,session_id,summary_json,created_at) SELECT ?,?,?,? WHERE ${holdsSessionLease}
           ON CONFLICT(session_id) DO UPDATE SET summary_json=excluded.summary_json, status='queued'
           RETURNING id,status,summary_json,created_at
         `,
@@ -627,9 +608,10 @@ export async function handleApiRequest(
             id,
             JSON.stringify(operatorSummary(state)),
             new Date().toISOString(),
+            id, owner,
           )
           .first<TicketRow>();
-        if (!row) throw new Error("Ticket write failed");
+        if (!row) throw new HttpError("Диалог обновился. Повторите обращение к оператору.", 409);
         const { summary, ...ticket } = ticketView(row);
         return jsonResponse({ ok: true, ticket, summary });
       });

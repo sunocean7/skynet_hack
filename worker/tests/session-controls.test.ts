@@ -238,3 +238,170 @@ test("Session write lease fences concurrent changes, requests are bounded and pr
   assert.ok(await takeQuota(env.DB, "fixture", 60, 1));
   assert.equal(await takeQuota(env.DB, "fixture", 60, 1), false);
 });
+
+test("Receipt, chat marker and funnel roll back together if a write fails, then a retry creates one order", async () => {
+  for (const kind of ["applications", "coverage-requests"] as const) {
+    const env = envForTest();
+    const { sessionId, sessionToken } = await open(env);
+    const application = kind === "applications";
+    const table = application ? "applications" : "coverage_requests";
+    const marker = application ? "$.lastApplicationId" : "$.lastCoverageRequestId";
+    const stage = application ? "application_submitted" : "coverage_requested";
+    const address = await installAddress(env, sessionId, application ? "10" : "99");
+    const state = application ? applyTariffToSessionState(address, "spb-t100", 30) : address;
+    await setState(env, sessionId, state);
+    const body = {
+      sessionId, consent: true, idempotencyKey: "retry-after-interruption",
+      customerName: "Тестовый Абонент", customerPhone: "+70000000000",
+      quoteVersion: (await prepareApplication(env.DB, state, "2026-11-28")).quoteVersion,
+      addressText: "Санкт-Петербург, Демо-улица, дом 99",
+    };
+    const progress = () => env.DB.prepare(`SELECT
+      (SELECT count(*) FROM ${table} WHERE session_id=?) AS receipts,
+      json_extract(state_json,?) AS marker,
+      (SELECT count(*) FROM funnel_stages WHERE session_id=? AND stage=?) AS metrics
+      FROM sessions WHERE id=?`).bind(sessionId, marker, sessionId, stage, sessionId)
+      .first<{ receipts: number; marker: string | null; metrics: number }>();
+
+    // Inject a failure in the last statement of the transaction.
+    await env.DB.prepare("CREATE TRIGGER disk_failure BEFORE INSERT ON funnel_stages BEGIN SELECT RAISE(ABORT, 'simulated write failure'); END").run();
+    assert.equal((await post(env, kind, body, sessionToken)).status, 500);
+    assert.deepEqual({ ...(await progress()) }, { receipts: 0, marker: null, metrics: 0 });
+    await env.DB.prepare("DROP TRIGGER disk_failure").run();
+
+    const attempts = await Promise.all([
+      post(env, kind, body, sessionToken), post(env, kind, body, sessionToken),
+    ]);
+    const accepted = attempts.find(response => response.status === 201);
+    assert.ok(accepted, "one submission must succeed");
+    assert.ok(attempts.every(response => [200, 201, 409].includes(response.status)));
+    const receipt = await accepted.json() as { application?: { id: string }; coverageRequest?: { id: string } };
+    const id = (receipt.application ?? receipt.coverageRequest)!.id;
+    assert.equal((await post(env, kind, body, sessionToken)).status, 200);
+    assert.deepEqual({ ...(await progress()) }, { receipts: 1, marker: id, metrics: 1 });
+  }
+});
+
+test("A request that loses its write lease cannot create an order or replace an operator summary", async () => {
+  const env = envForTest();
+  const { sessionId, sessionToken } = await open(env);
+  await installAddress(env, sessionId, "10");
+  assert.equal((await post(env, "handoff", { sessionId }, sessionToken)).status, 200);
+  const savedSummary = () => env.DB.prepare("SELECT summary_json FROM operator_tickets WHERE session_id=?")
+    .bind(sessionId).first("summary_json");
+  const initialSummary = await savedSummary();
+  await env.DB.prepare(`CREATE TRIGGER lose_lease AFTER INSERT ON session_write_leases BEGIN
+    UPDATE session_write_leases SET expires_at=unixepoch()-1 WHERE session_id=NEW.session_id; END`).run();
+  for (const route of ["applications", "coverage-requests", "handoff"]) {
+    const address = await installAddress(env, sessionId, route === "applications" ? "10" : "99");
+    const state = applyTariffToSessionState(address, "spb-t100", 30);
+    await setState(env, sessionId, state);
+    const response = await post(env, route, {
+      sessionId, consent: true, idempotencyKey: "obsolete-session-lock",
+      customerName: "Тестовый Абонент", customerPhone: "+70000000000",
+      quoteVersion: (await prepareApplication(env.DB, state, "2026-11-28")).quoteVersion,
+      addressText: "Санкт-Петербург, Демо-улица, дом 99",
+    }, sessionToken);
+    assert.equal(response.status, 409, route);
+  }
+  assert.equal(await env.DB.prepare(`SELECT (SELECT count(*) FROM applications) +
+    (SELECT count(*) FROM coverage_requests) AS total`).first("total"), 0);
+  assert.equal(await savedSummary(), initialSummary);
+});
+
+test("Retrying equipment selection preserves the quote; older cards without a target still toggle", async () => {
+  const env = envForTest();
+  const { sessionId, sessionToken } = await open(env);
+  const state = applyTariffToSessionState(await installAddress(env, sessionId, "10"), "spb-t100", 30);
+  await setState(env, sessionId, state);
+  const equipmentId = "cudy-wr3000";
+  const select = async (selected?: boolean) => {
+    const response = await post(env, "chat", {
+      sessionId, clientAction: { type: "toggle_equipment", equipmentId, selected },
+    }, sessionToken);
+    assert.equal(response.status, 200);
+    const { state: next } = await response.json() as { state: SessionState };
+    return { ids: next.selectedEquipmentIds, quote: (await prepareApplication(env.DB, next, "2026-11-28")).quoteVersion };
+  };
+  const add = await select(true);
+  assert.deepEqual(add.ids, [equipmentId]);
+  assert.deepEqual(await select(true), add);
+  const remove = await select(false);
+  assert.deepEqual(remove.ids, []);
+  assert.notEqual(remove.quote, add.quote);
+  assert.deepEqual(await select(false), remove);
+  assert.deepEqual(await select(), add);
+  assert.deepEqual(await select(), remove);
+  assert.equal((await post(env, "chat", {
+    sessionId, clientAction: { type: "toggle_equipment", equipmentId, selected: "false" },
+  }, sessionToken)).status, 400);
+});
+
+test("A failed chat write leaves its original context and a retry advances it exactly once", async () => {
+  const env = envForTest();
+  const { sessionId, sessionToken } = await open(env);
+  const body = { sessionId, message: "Санкт-Петербург, Демо-улица, дом 10" };
+  const saved = () => env.DB.prepare("SELECT state_json FROM sessions WHERE id=?").bind(sessionId).first<string>("state_json");
+  const original = await saved();
+  await env.DB.prepare("CREATE TRIGGER metric_failure BEFORE INSERT ON funnel_stages BEGIN SELECT RAISE(ABORT, 'test error'); END").run();
+  assert.equal((await post(env, "chat", body, sessionToken)).status, 500);
+  assert.equal(await saved(), original);
+  await env.DB.prepare("DROP TRIGGER metric_failure").run();
+  await env.DB.prepare(`CREATE TRIGGER lose_chat_lease AFTER INSERT ON session_write_leases BEGIN
+    UPDATE session_write_leases SET expires_at=unixepoch()-1 WHERE session_id=NEW.session_id; END`).run();
+  assert.equal((await post(env, "chat", body, sessionToken)).status, 409);
+  assert.equal(await saved(), original);
+  const engaged = () => env.DB.prepare("SELECT count(*) AS n FROM funnel_stages WHERE session_id=? AND stage='engaged'").bind(sessionId).first("n");
+  assert.equal(await engaged(), 0);
+  await env.DB.prepare("DROP TRIGGER lose_chat_lease").run();
+
+  const turn = await post(env, "chat", body, sessionToken);
+  assert.equal(turn.status, 200);
+  const { state } = await turn.json() as { state: SessionState };
+  assert.equal(state.resolvedAddress?.coverageStatus, "demo_confirmed");
+  assert.equal(await engaged(), 1);
+  const resumed = await post(env, "session", { sessionId }, sessionToken);
+  assert.ok(!(await resumed.text()).includes("chatWriteId"));
+});
+
+test("A receipt stays with its house and replaying an earlier order cannot attach it to the new house", async () => {
+  for (const route of ["applications", "coverage-requests"] as const) {
+    const application = route === "applications";
+    const env = envForTest();
+    const { sessionId, sessionToken } = await open(env);
+    const house = application ? "10" : "99";
+    const address = await installAddress(env, sessionId, house);
+    const state = application ? applyTariffToSessionState(address, "spb-t100", 30) : address;
+    await setState(env, sessionId, state);
+    const addressText = "Санкт-Петербург, Демо-улица, дом " + house;
+    const body = {
+      sessionId, consent: true, idempotencyKey: "first-house", customerName: "Иван Пример",
+      customerPhone: "+70000000000", addressText,
+      quoteVersion: (await prepareApplication(env.DB, state, "2026-11-28")).quoteVersion,
+    };
+    const response = await post(env, route, body, sessionToken);
+    assert.equal(response.status, 201);
+    const receipt = await response.json() as { application?: { id: string }; coverageRequest?: { id: string } };
+    const id = (receipt.application ?? receipt.coverageRequest)!.id;
+    const say = async (message: string) => {
+      const res = await post(env, "chat", { sessionId, message }, sessionToken);
+      assert.equal(res.status, 200);
+      return (await res.json() as { state: SessionState }).state;
+    };
+    const same = await say(addressText);
+    assert.equal(same.lastApplicationId ?? same.lastCoverageRequestId, id);
+    const changed = await say("Новый адрес: Санкт-Петербург, улица Липовых Аллей, дом 10");
+    assert.equal(changed.resolvedAddress?.address?.id, "address-film-10");
+    assert.equal(changed.lastApplicationId, null);
+    assert.equal(changed.lastCoverageRequestId, null);
+    assert.equal(changed.previousReceiptId, id);
+    assert.equal((await post(env, route, body, sessionToken)).status, 200);
+    assert.equal((await post(env, route, { ...body, customerName: "Другой Абонент" }, sessionToken)).status, 409);
+    const resumed = await post(env, "session", { sessionId }, sessionToken);
+    const savedState = (await resumed.json() as { state: SessionState }).state;
+    assert.equal(savedState.lastApplicationId, null);
+    assert.equal(savedState.lastCoverageRequestId, null);
+    const table = application ? "applications" : "coverage_requests";
+    assert.ok(await env.DB.prepare(`SELECT id FROM ${table} WHERE id=? AND session_id=?`).bind(id, sessionId).first());
+  }
+});

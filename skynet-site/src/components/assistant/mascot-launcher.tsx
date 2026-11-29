@@ -1,37 +1,20 @@
 "use client";
 
-import { useSyncExternalStore } from "react";
 import { MessageSquare } from "lucide-react";
+import type { Ref } from "react";
 import { MascotCharacter } from "./mascot-icon";
-
-const COOKIE_KEY = "skynet-cookie-notice";
-
-function subscribeCookieNotice(listener: () => void): () => void {
-  window.addEventListener(COOKIE_KEY, listener);
-  window.addEventListener("storage", listener);
-  return () => {
-    window.removeEventListener(COOKIE_KEY, listener);
-    window.removeEventListener("storage", listener);
-  };
-}
-
-function getCookieDismissed(): boolean {
-  if (typeof window === "undefined") return false;
-  return window.localStorage.getItem(COOKIE_KEY) === "dismissed";
-}
+import { useNoticeDismissed } from "../sites/skynet/browser-notice";
 
 export function MascotLauncher({
   open,
   onToggle,
+  buttonRef,
 }: {
   open: boolean;
   onToggle: () => void;
+  buttonRef: Ref<HTMLButtonElement>;
 }) {
-  const cookieDismissed = useSyncExternalStore(
-    subscribeCookieNotice,
-    getCookieDismissed,
-    () => false
-  );
+  const cookieDismissed = useNoticeDismissed();
 
   if (open) return null;
 
@@ -45,6 +28,7 @@ export function MascotLauncher({
     >
       <button
         type="button"
+        ref={buttonRef}
         className="skynet-bot-launcher-btn"
         aria-label="Открыть чат с помощником Скаем для подбора тарифа SkyNet"
         aria-expanded={open}

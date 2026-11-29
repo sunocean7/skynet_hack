@@ -1,31 +1,31 @@
-import type { BusinessMetricsReport, DailyMetricItem } from "../types.ts";
+import type { BusinessMetricsReport, ChatTurnResult, DailyMetricItem } from "../types.ts";
 
-type Stage =
-  | "opened"
-  | "engaged"
-  | "reached_form"
-  | "application_submitted"
-  | "coverage_requested";
-
-export async function recordSessionStageMetric(
+export async function countModelDecision(
   db: D1Database,
-  event: { sessionId: string; stage: Stage },
+  decision: { provider: string; model: string; outcome: string },
 ) {
-  await db
-    .prepare(
-      "INSERT OR IGNORE INTO funnel_stages (session_id,stage) VALUES (?,?)",
-    )
-    .bind(event.sessionId, event.stage)
-    .run();
+  await db.prepare(
+    "INSERT INTO model_usage(day,provider,model,outcome,calls) VALUES(date('now'),?,?,?,1) " +
+      "ON CONFLICT(day,provider,model,outcome) DO UPDATE SET calls=calls+1",
+  ).bind(decision.provider, decision.model, decision.outcome).run();
 }
 
-export async function recordBlockedInjection(db: D1Database) {
-  await db
-    .prepare(
-      "INSERT INTO blocked_counts(day,total) VALUES (date('now'),1) " +
-        "ON CONFLICT(day) DO UPDATE SET total=total+1",
-    )
-    .run();
+export function chatMetricWrites(db: D1Database, sessionId: string, writeId: string, turn: ChatTurnResult) {
+  const committed = "EXISTS (SELECT 1 FROM sessions WHERE id=? AND json_extract(state_json,'$.chatWriteId')=?)";
+  const events = turn.analyticsEvents.map(event => event.eventType);
+  if (events.includes("prompt_injection_blocked")) {
+    return [db.prepare(`INSERT INTO blocked_counts(day,total) SELECT date('now'),1 WHERE ${committed}
+      ON CONFLICT(day) DO UPDATE SET total=total+1`).bind(sessionId, writeId)];
+  }
+  const stages: string[] = [];
+  if (events.some(event => ["address_checked", "needs_updated", "offers_shown", "router_checked", "tariff_selected"].includes(event)))
+    stages.push("engaged");
+  if (turn.actionRequired === "open_application_form" || turn.actionRequired === "open_coverage_form" ||
+      turn.cards.some(card => card.type === "application_summary" && card.ready))
+    stages.push("reached_form");
+  return stages.map(stage => db.prepare(
+    `INSERT OR IGNORE INTO funnel_stages(session_id,stage) SELECT ?,? WHERE ${committed}`,
+  ).bind(sessionId, stage, sessionId, writeId));
 }
 
 const percentage = (n: number, base: number) =>

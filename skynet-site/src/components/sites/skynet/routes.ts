@@ -39,6 +39,7 @@ export function destination(href: string) {
   const url = new URL(path, "https://skynet.ru");
   const pathname = decodeURI(url.pathname);
 
+  if (pathWithSlash(pathname) === "/order/") return "#skay";
   if (local.has(pathWithSlash(pathname))) {
     return (url.pathname.replace(/\/$/, "") || "/") + url.search + url.hash;
   }

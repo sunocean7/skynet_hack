@@ -1,4 +1,22 @@
-import type { AddressInput, SessionState } from "../types.ts";
+import type { AddressInput, AddressResolutionResult, SessionState } from "../types.ts";
+import { topicSignals } from "./topics.ts";
+
+type AddressField = NonNullable<SessionState["pendingAddressField"]>;
+
+export function nextAddressField(resolution: AddressResolutionResult | null): AddressField | null {
+  if (!resolution) return null;
+  if (resolution.status === "multiple_matches") return "locality";
+  const priority: AddressField[] = ["street_confirmation", "street_spelling", "building", "street", "house", "locality", "property_type"];
+  return priority.find(field => resolution.missingFields.includes(field)) ?? null;
+}
+
+function bareStreetName(text: string): string | null {
+  // A short noun phrase is informative only after an explicit street question. Don't consume a new topic.
+  if (topicSignals(text).length || /(?:^|\s)(?:я|мы|мне|уже|хочу|хотим|можно|давай\S*|подскажи\S*|скажите|есть|нет|да|пока|не|это|како\S*|каки\S*|сколько|что|как|где|почему|зачем|спасибо|привет|здравств\S*|понятно|хорошо|окей|позже|человек\S*|вдвоем|один|фильм\S*|игр\S*|кино|звонк\S*|работа\S*|интернет\S*|дом|улица)(?:\s|[.!?,]|$)/u.test(text))
+    return null;
+  const name = text.replace(/[.]$/, "").trim();
+  return /^[а-я][а-я-]{1,32}(?:\s+[а-я][а-я-]{1,32}){0,3}$/u.test(name) ? name : null;
+}
 
 const NUMERALS: Record<string, number> = {
   один: 1, два: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9,
@@ -39,6 +57,61 @@ function normalizeNumbers(text: string) {
     .replace(/(\d+(?:\/\d+)?)[,\s]+(?:лит(?:ера|ер|\.?)|буква|буквой)\s*[«"]?([а-яa-z])(?=$|[\s»,.!?"])/g, "$1$2");
 }
 
+const cityWord = /(?<![а-я])(?:(?:санкт[- ]?)?петербург[ае]?|питер[ае]?|спб|выборг[ае]?)(?![а-я])/gu;
+const canonicalCity = (city: string) => /выборг/u.test(city) ? "Выборг" : "Санкт-Петербург";
+const addressNoun = "(?:адрес[аеу]?|дом[еау]?|город[аеу]?|улиц[еуая])";
+const withdrawal = new RegExp([
+  "(?:забуд|отмен|сброс|удал|убер|отзыва|отозв|аннулир)[а-я]*\\s+(?:\\S+\\s+){0,3}" + addressNoun,
+  addressNoun + "(?:\\s+(?:этот|тот|уже|больше|теперь|был|совсем|просто|точно|пока|на самом деле)){0,4}\\s+(?:не\\s+(?:мой|наш|то[тм]|подходит|актуал|действител|верен|нужен|подключ|жив|для подключ)|невер|неправил|ошибоч|неактуал|изменил|поменял|устарел|отзыва|отменя|друг(?:ой|ая))",
+  "(?:ошибся|ошиблась|ошибка|перепутал[аи]?)\\s+(?:с |в |при вводе )?(?:адрес[а-я]*|город[а-я]*|домом|улицей)",
+  "(?<![а-я])не\\s+(?:по|на|в)\\s+(?:этому|этом|этой|указанн[а-я]*|прежн[а-я]*|стар[а-я]*|том|моем|нашем)\\s+" + addressNoun,
+  "(?:не\\s+мой|не\\s+наш|неправильный|ошибочный|указал[аи]?\\s+не\\s+тот)\\s+(?:адрес|город|дом)",
+  "(?:неверн|неточн|неподтвержденн)[а-я]*\\s+" + addressNoun,
+  addressNoun + "\\s+(?:(?:указал|назвал|ввел|написал|продиктовал)[а-я]*\\s+)?(?:неверно|неточно|наугад|под вопросом|пока под вопросом|не тот|не этот|не [0-9]+)",
+  "(?<![а-я])не\\s+(?:(?:этот|та|эта|тот|на)\\s+)?(?:улица|ул\\.|дом|корпус|проспект|переулок)(?![а-я])",
+  "(?:для примера|пример)\\s+(?:адреса|дома)|(?:по другому|на другой|в другом)\\s+(?:адресу|улице|доме|городе)",
+  "(?:переехал[аи]?|сменил[аи]?\\s+(?:место жительства|адрес)|съехал[аи]?)(?![а-я])",
+  "в другом (?:месте|городе|доме)|на другой улице",
+].join("|"), "u");
+
+function informationalLocation(text: string): boolean {
+  if (/(?:если(?: бы)?|в случае|при переезде).{0,34}(?:переед|переез|смен[юи]|изменю)|не (?:переехал|переезжаю|собираюсь переезжать|меняю адрес|хочу менять адрес)/u.test(text)) return true;
+  if (withdrawal.test(text)) return false;
+  return /(?:у\s+(?:сестр|друз|знаком|родител|сосед)|у них).{0,45}(?:роутер|тариф|скорость)/u.test(text)
+    || /(?:какие|какая|сколько|какова|есть ли|сравни\S*)\s+.{0,40}(?:тариф|услуг|пакет|цен|услови|акци)/u.test(text) &&
+       !/(?:по моему адресу|живу|переех|улиц[аеу]|(?:дом|д\.)\s*\d)/u.test(text);
+}
+
+// undefined: ordinary turn; null: previous destination withdrawn; string: the explicitly intended destination.
+export function serviceAddressUpdate(text: string): string | null | undefined {
+  if (informationalLocation(text)) return undefined;
+  const deniedCity = /(?<![а-я])не\s+(?:(?:из|в)\s+)?(?:(?:город[еа]?|поселк[еа])\s+|(?:санкт[- ]?)?петербург|питер|спб|выборг)|не\s+в\s+[а-я-]{2,},?\s+а\s+в\s+/u.exec(text);
+  if (deniedCity) {
+    const clause = text.slice(deniedCity.index);
+    const after = clause.match(/^[^,.;!]{1,64}(?:,?\s+(?:а|но)\s+|[.!;]\s*(?:а\s+)?(?:живу\s+|подключить\s+)?в\s+)(.+)$/u);
+    if (after) return after[1];
+    const before = text.slice(0, deniedCity.index).replace(/[,;\s]+(?:а\s*)?$/u, "").trim();
+    // «Нужен Выборг, а не Петербург». Without an affirmative location ask again.
+    const rest = clause.match(/^[^,;.!]+[,;.!]+\s*(.+)$/u)?.[1];
+    return [...before.matchAll(cityWord)].length === 1 ? [before, rest].filter(Boolean).join(", ") : null;
+  }
+  const transition = text.match(/(?:раньше|прежде|до этого|ранее|старый адрес|был[аи]? прописан[а-я]*|по прописке).{0,100}?(?:сейчас|но живу|теперь|фактически(?: живу)?|подключать (?:надо|нужно))\s+(?:в|на)\s+(.+)$/u);
+  if (transition) return transition[1];
+  const intended = /(?:по\s+)?(?:нов(?:ый|ому)|фактическ(?:ий|ому)|правильн(?:ый|ому)|актуальн(?:ый|ому)|друг(?:ой|ому))\s+адрес[у]?\s*[:=-]\s*|(?:нужен|правильный|фактический)\s+город\s*[:=-]?\s+|(?:меняю|сменил[аи]?|поменял[аи]?|измени[лт][а-я]*)\s+(?:город|адрес)\s+на\s+|(?:подключать|подключить)\s+(?:надо|нужно)\s+в\s+|(?:переехал[аи]?|переезжа[юе]м?)\s+в\s+/gu;
+  const last = [...text.matchAll(intended)].at(-1);
+  if (last) return text.slice(last.index! + last[0].length).trim() || null;
+  const givenAsExample = /адрес|улиц|(?:^|\s)дом(?:[аеау]|\s|$)|город/u.test(text) &&
+    /(?:для примера|был[аи]? примером|а не сво[йю]|не адрес подключения|нов(?:ый|ого) пока не знаю|забуд[ьт][а-я]* (?:его|ее))/u.test(text);
+  if (withdrawal.test(text) || givenAsExample) {
+    const correction = text.match(/(?:[.!;,:]\s*(?:(?:а\s+)?(?:теперь|сейчас|на самом деле|правильн[оы]й?)\s+|(?:подключение|интернет)\s+(?:надо|нужно)\s+)|(?:я\s+)?(?:переехал[аи]?|живу)\s+(?:в|на)\s+)(.+)$/u);
+    return correction?.[1] ?? null;
+  }
+  // Never select either city by parser ordering when the visitor has mentioned alternative sites.
+  const cities = new Set([...text.matchAll(cityWord)].map(match => canonicalCity(match[0])));
+  if (cities.size > 1) return null;
+  return undefined;
+}
+
 // Customer text may name a delivery address or a former home alongside the installation site.
 // Keep one explicit destination; clearing ambiguous input also invalidates the previous quote.
 function destination(text: string): string | null {
@@ -67,22 +140,39 @@ export function readAddress(
   text: string,
   state: SessionState,
 ): AddressInput | null {
-  const previous = state.addressInput;
-  const focus = destination(normalizeNumbers(text));
+  if (informationalLocation(text)) return null;
+  const changed = serviceAddressUpdate(text);
+  if (changed === null) return {};
+  const previous = changed === undefined ? state.addressInput : null;
+  const pending = state.pendingAddressField === undefined
+    ? nextAddressField(state.resolvedAddress)
+    : state.pendingAddressField;
+  const focus = destination(normalizeNumbers(changed ?? text));
   if (focus === null) return {};
   text = focus;
+  if (pending === "street_confirmation" && state.resolvedAddress?.suggestedStreet) {
+    const yes = text.match(/^(?:да(?:[, ]+верно)?|верно|точно|именно|все верно|она)[.! ]*(?:,?\s*(?:дом\s+)?(\d{1,4}(?:[/-]\d+)?[а-я]?))?[.!]?$/u);
+    if (yes) return { ...previous, street: state.resolvedAddress.suggestedStreet, house: yes[1] ?? null, building: null };
+    if (/^(?:нет|не она|другая улица)[.!]?$/u.test(text)) return { ...previous, street: null, house: null, building: null };
+  }
   const explicitCity = text.match(
     /(?:^|[,; ])(?:г\.|город(?:е)?|пос[её]лок|пос\.)\s*([а-я][а-я-]{2,30})(?=[.,:;!? ]|$)/,
   )?.[1];
   const localBeforeStreet = text.match(
-    /(?:^|[\s,])в\s+([а-я][а-я-]{2,35})\s*,?\s+(?:на\s+)?(?=(?:демо[- ]улиц|улиц[еа]\s+|ул\.\s+|липовых алле|проспект|шоссе))/,
+    /(?:^|[\s,])в\s+([а-я][а-я-]{2,35})\s*,?\s+(?:(?:на|по(?: адресу)?)\s+)?(?=(?:демо[- ]улиц|улиц[еа]\s+|ул\.\s+|липовых алле|проспект|шоссе))/,
   )?.[1];
+  const afterStreet = text.match(/(?:улиц[аеыу]|ул\.|проспект[еу]?|переул(?:ок|ке)|аллей|шоссе)\s*[^.?!,;]{0,64}?\s+в\s+([а-я][а-я-]{2,35})(?=[,;.!?]|$)/u)?.[1];
+  const place = localBeforeStreet ?? afterStreet;
   const leadCity = text.match(
     /^([а-я][а-я-]{2,30}(?: [а-я-]{2,30})?)\s*,\s*(?:ул\.?|проспект|пр-т|демо-улиц|липовых алле)/,
   )?.[1];
+  const replacementCity = changed !== undefined ? text.match(/^(?:в\s+)?([а-я][а-я-]{2,35})(?:[,;.!?]|$)/u)?.[1] : null;
+  const cityReply = pending === "locality" && changed === undefined ? bareStreetName(text) : null;
   const cityName =
     explicitCity ??
-    (localBeforeStreet && !/^(квартире|доме|здании|офисе|договоре|заявке|корпусе|объявлении|чате|адресе|городе)$/.test(localBeforeStreet) ? localBeforeStreet : null) ??
+    (replacementCity && !/^(?:улиц[аеу]|проспект|переулок|квартира|дом)$/u.test(replacementCity) ? replacementCity : null) ??
+    cityReply ??
+    (place && !/^(квартире|доме|здании|офисе|договоре|заявке|корпусе|объявлении|чате|адресе|городе)$/.test(place) ? place : null) ??
     (leadCity &&
     !/^(адрес|вот адрес|мой адрес|улица|квартира|привет|дом|добрый|добрый день|хорошо|давайте|здравствуйте)$/.test(
       leadCity,
@@ -93,7 +183,7 @@ export function readAddress(
     cityName &&
     !/^(спб|(?:санкт-)?петербург(?:е|а)?|питер(?:е|а)?|выборг(?:е|а)?|учебный)$/.test(cityName)
       ? cityName
-      : /санкт[- ]петербург|петербург|(?:^|\W)спб(?:\W|$)|питер/.test(text)
+      : /(?<![а-яa-z])(?:(?:санкт[- ]?)?петербург[ае]?|спб|питер[ае]?)(?![а-яa-z])/.test(text)
         ? "Санкт-Петербург"
         : /(?:^|[,\s])выборг(?:е|а)?(?=$|[\s.,;:!?])/.test(text)
           ? "Выборг"
@@ -121,10 +211,13 @@ export function readAddress(
     /(?:липовых\s+аллей|демо[- ]улиц[аеуы]?)(?![а-яa-z-])/,
   );
   const aliasPrefix = alias ? text.slice(0, alias.index).trimEnd() : "";
+  const aliasTail = alias ? text.slice(alias.index! + alias[0].length) : "";
+  // Do not trim distinguishing suffixes from a longer street name («Липовых Аллей Северная»).
+  const completeAlias = /^(?:$|\s*$|\s*[,;.!?\d]|\s+(?:дом(?:е)?|д\.|корпус|строение|квартира|в|г\.|город|рядом|около|возле)(?=\s|\d|$))/u.test(aliasTail);
   const prefixWord = aliasPrefix.match(/([а-я-]+)\.?$/)?.[1];
   // An extra part of a street name must stay in the actual lookup, e.g. «Новыми Липовыми Аллеями».
   const known =
-    alias &&
+    alias && completeAlias &&
     (!prefixWord ||
       /^(?:ул|улиц[аеуы]|на|адрес|адресу|проспект[е]?|пр-т|пр-кт|пр|пер|переулок|переулке|бульвар[е]?|б-р|наб|набережная|набережной|шоссе|проверить|проверьте|проверь)$/.test(
         prefixWord,
@@ -196,22 +289,33 @@ export function readAddress(
     );
     if (streetOnly) street = streetOnly[1].trim();
   }
+  if (!street && !locality && !property && !buildingValue && !houseWord &&
+      (pending === "street" || pending === "street_spelling" || pending === "street_confirmation")) {
+    const answer = text.replace(/^(?:нет,?\s+|точнее[, :]+|улица называется\s+)/u, "");
+    street = bareStreetName(answer) ?? undefined;
+  }
   if (street)
     return {
       street,
       house: house ?? null,
       building: buildingValue ?? null,
       locality:
-        locality ?? previous?.locality ?? (known ? "Санкт-Петербург" : null),
-      property_type: property,
+        locality ?? previous?.locality ?? (known && !state.addressInput && state.stage === "greeting" ? "Санкт-Петербург" : null),
+      property_type: property ?? (previous && !previous.street ? previous.property_type : null),
     };
+  if (alias && !known) return { locality: locality ?? previous?.locality, property_type: property };
   if (!previous)
-    return locality || property || houseWord ? { locality, property_type: property, house: houseWord } : null;
-  const bare = /^\d{1,3}[абв]?$/.test(text) ? text : null;
-  const clarifying = state.resolvedAddress?.missingFields ?? [];
-  const houseUpdate = houseWord ?? (clarifying.includes("house") ? bare : null);
+    return locality || property || houseWord ? { locality, property_type: property, house: houseWord } : changed !== undefined ? {} : null;
+  if (locality && previous.locality && locality !== previous.locality)
+    return { locality, house: houseWord, building: buildingValue, property_type: property };
+  const numeric = text.replace(/[.!]$/, "");
+  const spoken = numeric.split(" ").every(word => Object.hasOwn(NUMERALS, word))
+    ? numberAfterLabel("", "дом", numeric).slice(4) : "";
+  const numberReply = spoken || numeric;
+  const bare = /^\d{1,4}(?:[/-]\d+)?[а-я]?$/.test(numberReply) ? numberReply : null;
+  const houseUpdate = houseWord ?? (pending === "house" ? bare : null);
   const buildingUpdate =
-    buildingValue ?? (clarifying.includes("building") ? bare : null);
+    buildingValue ?? (pending === "building" ? bare : null);
   if (buildingUpdate || houseUpdate || locality || property)
     return {
       ...previous,

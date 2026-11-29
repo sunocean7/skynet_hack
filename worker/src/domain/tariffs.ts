@@ -1,5 +1,6 @@
 import type {
   AddressResolutionResult,
+  CatalogFeature,
   EvaluatedTariff,
   NeedsProfile,
   OffersResult,
@@ -13,6 +14,13 @@ interface TariffRow {
   raw_json: string;
 }
 
+export const featureNames: Record<CatalogFeature, string> = { tv: "ТВ", ivi: "Иви", external_ip: "внешний IP", static_ip: "статический IP" };
+
+export function tariffIncludesFeature(tariff: TariffRecord, feature: CatalogFeature): boolean {
+  // The published catalogue records whether an address is external; it does not establish permanence.
+  return feature !== "static_ip" && tariff[feature] === true;
+}
+
 export function getPaymentForPeriod(
   tariff: TariffRecord,
   periodDays: PeriodDays
@@ -20,6 +28,14 @@ export function getPaymentForPeriod(
   const key = `days_${periodDays}` as keyof TariffRecord["payments_rub"];
   const val = tariff.payments_rub?.[key];
   return typeof val === "number" ? val : null;
+}
+
+export function fitsMonthlyBudget(tariff: TariffRecord, period: PeriodDays, limit?: number | null): boolean {
+  if (limit == null) return true;
+  if (tariff.type === "promo") return tariff.promotion != null && tariff.promotion.monthly_price_rub <= limit;
+  const charge = getPaymentForPeriod(tariff, period);
+  const months = { 30: 1, 90: 3, 180: 6, 365: 12 }[period];
+  return charge != null && charge <= limit * months;
 }
 
 export function getConnectionFeeRub(
@@ -75,6 +91,8 @@ function collectUnknownConditions(
 
 export function evaluateTariffForAddress(params: {
   tariff: TariffRecord;
+  requiredFeatures?: CatalogFeature[];
+  monthlyBudgetRub?: number | null;
   zone: ZoneRecord | null;
   resolution: AddressResolutionResult | null;
   periodDays: PeriodDays;
@@ -151,6 +169,15 @@ export function evaluateTariffForAddress(params: {
     if (isAvailableForAddress) availabilityReason = unknownConditions.join(" ") || "Условия оплаты требуют уточнения.";
   }
 
+  const missingFeatures = (params.requiredFeatures ?? []).filter(feature => !tariffIncludesFeature(tariff, feature));
+  if (canOrderDirectly && !fitsMonthlyBudget(tariff, periodDays, params.monthlyBudgetRub)) {
+    canOrderDirectly = false;
+    availabilityReason = "Платёж за тариф превышает ваш бюджет " + params.monthlyBudgetRub + " ₽ в месяц. Можно изменить бюджет или выбрать другой тариф.";
+  }
+  if (isAvailableForAddress && missingFeatures.length) {
+    canOrderDirectly = false;
+    availabilityReason = "В составе тарифа не подтверждены нужные услуги: " + missingFeatures.map(f => featureNames[f]).join(", ") + ".";
+  }
   const bullets: string[] = [
     `Скорость до ${tariff.download_mbps} Мбит/с${tariff.technology ? ` (${tariff.technology})` : ""}.`,
   ];
@@ -226,6 +253,8 @@ export async function getAvailableOffers(params: {
   const evaluated = tariffs.map((tariff) =>
     evaluateTariffForAddress({
       tariff,
+      requiredFeatures: needs?.requiredFeatures,
+      monthlyBudgetRub: needs?.monthlyBudgetRub,
       zone: resolution?.zone ?? null,
       resolution,
       periodDays,
@@ -237,14 +266,7 @@ export async function getAvailableOffers(params: {
   const unavailableTariffs = evaluated.filter((item) => !item.isAvailableForAddress);
 
   const target = targetSpeed(needs);
-  const budget = needs?.monthlyBudgetRub;
-  const bookable = availableTariffs.filter((item) => {
-    if (!item.canOrderDirectly || item.selectedPaymentRub === null) return false;
-    const monthly = item.tariff.type === "promo"
-      ? item.tariff.promotion?.monthly_price_rub
-      : item.selectedPaymentRub * 30 / periodDays;
-    return budget == null || (monthly != null && monthly <= budget);
-  });
+  const bookable = availableTariffs.filter(item => item.canOrderDirectly && item.selectedPaymentRub !== null);
 
   const standard = bookable.filter((item) => item.tariff.type === "standard");
   const sufficient = standard.filter((item) => item.tariff.download_mbps >= target);
@@ -270,7 +292,7 @@ export async function getAvailableOffers(params: {
           ? "Для обычных звонков и просмотра кино достаточно начальной скорости. Быстрее заметнее при скачивании больших файлов."
           : "Это наиболее быстрый доступный вариант в заданном бюджете.");
   }
-  if (needs?.wantsPromo) {
+  if (needs?.wantsPromo || !primary && needs?.requiredFeatures?.length) {
     const promo = bookable.find((item) => item.tariff.type === "promo" && item.tariff.download_mbps >= target);
     if (promo) {
       recommendedPrimary = promo;

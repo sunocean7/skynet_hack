@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type FormEvent } from "react";
 import {
   FileCheck2,
   Headphones,
@@ -37,9 +37,16 @@ const INITIAL_GREETING: ChatMessageRecord = {
   id: "welcome",
   role: "assistant",
   content:
-    "Привет! Чтобы подобрать 2–3 подходящих тарифа SkyNet и сравнить требования к роутеру с вашим текущим, уточню адрес (город/район, улицу, дом), нагрузку дома и модель вашего роутера. С какого адреса начнём?",
+    "Здравствуйте! Помогу выбрать тариф и проверить ваш роутер. По какому адресу хотите подключить интернет?",
   created_at: "",
 };
+
+const mobilePanel = "(max-width: 767px)";
+function subscribeToLayout(change: () => void) {
+  const media = window.matchMedia(mobilePanel);
+  media.addEventListener("change", change);
+  return () => media.removeEventListener("change", change);
+}
 
 export function AssistantWidget() {
   const [open, setOpen] = useState(false);
@@ -57,22 +64,56 @@ export function AssistantWidget() {
 
   const listEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
+  const launcherRef = useRef<HTMLButtonElement>(null);
+  const panelRef = useRef<HTMLElement>(null);
+  const fullScreen = useSyncExternalStore(subscribeToLayout, () => window.matchMedia(mobilePanel).matches, () => false);
+  const closeChat = useCallback(() => {
+    setOpen(false);
+    requestAnimationFrame(() => launcherRef.current?.focus({ preventScroll: true }));
+  }, []);
+
+  useEffect(() => {
+    function openOrderLink() {
+      if (window.location.hash !== "#skay") return;
+      window.history.replaceState(window.history.state, "", window.location.pathname + window.location.search);
+      launcherRef.current?.click();
+    }
+    openOrderLink();
+    window.addEventListener("hashchange", openOrderLink);
+    return () => window.removeEventListener("hashchange", openOrderLink);
+  }, []);
 
   useEffect(() => {
     if (!open) return;
-    listEndRef.current?.scrollIntoView({ behavior: "smooth" });
+    listEndRef.current?.scrollIntoView({
+      behavior: window.matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth",
+      block: "nearest",
+    });
   }, [open, messages, loading, view]);
 
   useEffect(() => {
     if (!open) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Escape") {
-        setOpen(false);
+        closeChat();
+      } else if (event.key === "Tab" && fullScreen && panelRef.current) {
+        const elements = [...panelRef.current.querySelectorAll<HTMLElement>(
+          'button:not(:disabled), input:not(:disabled), summary, a[href], [tabindex="0"]'
+        )].filter(element => element.getClientRects().length);
+        const first = elements.at(0);
+        const last = elements.at(-1);
+        if (event.shiftKey && document.activeElement === first) {
+          event.preventDefault();
+          last?.focus();
+        } else if (!event.shiftKey && document.activeElement === last) {
+          event.preventDefault();
+          first?.focus();
+        }
       }
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [open]);
+  }, [open, fullScreen, closeChat]);
 
   async function initSession(forceNew = false): Promise<StoredSessionCreds | null> {
     setLoading(true);
@@ -127,6 +168,9 @@ export function AssistantWidget() {
   async function handleResetSession() {
     if (loading) return;
     clearStoredCreds();
+    setCreds(null);
+    setSessionState(null);
+    setMessages([INITIAL_GREETING]);
     setInput("");
     setQuoteVersion(null);
     setDegraded(false);
@@ -315,13 +359,14 @@ export function AssistantWidget() {
 
   return (
     <div className="skynet-bot-root">
-      <MascotLauncher open={open} onToggle={() => void handleToggleOpen()} />
+      <MascotLauncher open={open} onToggle={() => void handleToggleOpen()} buttonRef={launcherRef} />
 
       {open && (
         <section
           className="skynet-bot-panel"
           role="dialog"
-          aria-modal="true"
+          ref={panelRef}
+          aria-modal={fullScreen || undefined}
           aria-label="Консультант SkyNet"
         >
           <header className="skynet-bot-header">
@@ -356,7 +401,7 @@ export function AssistantWidget() {
                 className="skynet-bot-icon-btn"
                 title="Закрыть чат"
                 aria-label="Закрыть чат"
-                onClick={() => setOpen(false)}
+                onClick={closeChat}
               >
                 <X size={18} aria-hidden="true" />
               </button>
@@ -410,7 +455,7 @@ export function AssistantWidget() {
             </div>
           ) : (
             <>
-              <div className="skynet-bot-messages">
+              <div className="skynet-bot-messages" role="log" aria-label="Сообщения диалога" aria-live="polite" aria-relevant="additions">
                 {messages.map((msg, index) => (
                   <div
                     key={msg.id}
@@ -461,13 +506,11 @@ export function AssistantWidget() {
                 {error && (
                   <div className="skynet-bot-error" role="alert">
                     <span>{error.message}</span>
-                    {(error.retryMessage || error.retryAction) && (
+                    {(!creds || error.retryMessage || error.retryAction) && (
                       <button
                         type="button"
                         className="skynet-bot-mini-btn"
-                        onClick={() =>
-                          void dispatchChat(error.retryMessage, error.retryAction, false)
-                        }
+                        onClick={() => creds ? void dispatchChat(error.retryMessage, error.retryAction, false) : void initSession()}
                       >
                         Повторить
                       </button>

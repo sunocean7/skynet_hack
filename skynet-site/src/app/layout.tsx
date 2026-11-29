@@ -5,7 +5,7 @@ import { SiteFooter } from "@/components/sites/skynet/site-footer";
 import "./globals.css";
 
 export const metadata: Metadata = {
-  title: "SkyNet - интернет-провайдер в СПб - официальный сайт",
+  title: "SkyNet — домашний интернет и помощник Скай",
   description: "Домашний интернет, цифровое телевидение и Wi-Fi от SkyNet в Санкт-Петербурге.",
   icons: { icon: "/sites/skynet/img/favicon-32x32.webp" },
 };

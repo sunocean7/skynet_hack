@@ -52,6 +52,47 @@ function normalizeStreet(street: string | null | undefined): {name: string; type
   return {name: words.join(" "), type: suffix.endsWith("-улица") ? "улица" : undefined};
 }
 
+export function sameServiceLocation(left: AddressInput | null, right: AddressInput | null): boolean {
+  if (!left?.street || !left.house || !right?.street || !right.house || !right.locality || !left.locality) return false;
+  const a = normalizeStreet(left.street), b = normalizeStreet(right.street);
+  return a.name === b.name && (!a.type || !b.type || a.type === b.type) &&
+    (["locality", "house", "building"] as const).every(key => normalizeText(left[key]) === normalizeText(right[key])) &&
+    (["region", "municipal_area", "property_type"] as const).every(key => !left[key] || !right[key] || normalizeText(left[key]) === normalizeText(right[key]));
+}
+
+// Rank only names in the same locality. This score can prompt a question, never confirm coverage.
+function streetSimilarity(left: string, right: string): number {
+  if (left.length < 4 || right.length < 4) return 0;
+  const pairs = (value: string) => {
+    const chars = "^" + value + "$";
+    return new Set(Array.from({ length: chars.length - 1 }, (_, i) => chars.slice(i, i + 2)));
+  };
+  const a = pairs(left);
+  const b = pairs(right);
+  const overlap = [...a].filter(pair => b.has(pair)).length;
+  const dice = 2 * overlap / (a.size + b.size);
+  // A partly remembered multiword name often has just one distinctive word in common.
+  const words = left.split(" ");
+  const other = right.split(" ");
+  const sharedWord = words.length > 1 && other.length > 1 && words.some(word =>
+    word.length >= 5 && other.includes(word) && !/^(?:больш|мал[а-я]|нов[а-я]|стар|верх|нижн)/u.test(word));
+  return sharedWord && dice >= 0.43 ? Math.max(0.68, dice) : dice;
+}
+
+function matchPartialStreet(records: AddressRecord[], locality: string, query: ReturnType<typeof normalizeStreet>) {
+  const names = new Set(records.filter(row => normalizeText(row.locality) === normalizeText(locality)).map(row => row.street));
+  const ranked = [...names].map(street => ({ street, parsed: normalizeStreet(street) }))
+    .filter(entry => !query.type || query.type === entry.parsed.type)
+    .map(entry => ({ street: entry.street, exact: query.name === entry.parsed.name, score: streetSimilarity(query.name, entry.parsed.name) }))
+    .sort((a, b) => b.score - a.score);
+  const exact = ranked.filter(entry => entry.exact);
+  if (exact.length === 1) return { canonicalStreet: exact[0].street };
+  const [first, second] = ranked;
+  if (!exact.length && first && first.score >= 0.66 && (!second || first.score - second.score >= 0.12))
+    return { suggestedStreet: first.street };
+  return {};
+}
+
 function normalizeHouse(house: string | null | undefined): string {
   return normalizeText(house).replace(/^(?:дом|д)\s*(?=\d)/i, "").trim();
 }
@@ -400,6 +441,22 @@ export async function resolveAddress(
     house: input.house,
     building: input.building,
   });
+
+  // The house number is still missing. Resolve the spelling now so a later number cannot
+  // accidentally turn an unknown (or merely similar) street into a confirmed address.
+  if (streetQuery.name && !houseQuery && locality) {
+    const street = matchPartialStreet(allAddresses, locality, streetQuery);
+    const missing = street.canonicalStreet ? "house" : street.suggestedStreet ? "street_confirmation" : "street_spelling";
+    return {
+      ...street, status: "needs_clarification", zoneId: zoneResolution.zoneId, zone,
+      address: null, formattedAddress, candidates: [], needsUrbanShowcaseConfirmation: false,
+      coverageStatus: "unknown", promoEligibility: "unknown", technology: null,
+      missingFields: [missing, ...zoneResolution.missingFields.filter(field => field !== missing)],
+      message: street.canonicalStreet ? "Какой номер дома?"
+        : street.suggestedStreet ? `Вы имели в виду «${street.suggestedStreet}»?`
+        : "Не нашёл улицу с таким названием в справочнике. Уточните написание или пришлите улицу и номер дома целиком.",
+    };
+  }
 
   if (zoneResolution.needsUrbanShowcaseConfirmation) {
     return {

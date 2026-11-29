@@ -153,6 +153,7 @@ export interface ApplicationSnapshot {
     wifiStatus: "unknown" | "limited_by_wan";
     requiresOnt: boolean;
     keepCurrentRouter?: boolean;
+    customerProvidesLater?: boolean;
     ontMode: "buy" | "rent" | "client_has_ont" | null;
   };
   equipment: ApplicationEquipmentItem[];
@@ -180,6 +181,7 @@ export interface SessionState {
     model: string | null;
     hardware_revision: string | null;
     purchase_year: number | null;
+    no_router?: boolean;
     skipped: boolean;
   } | null;
   routerCheck: RouterCompatibilityResult | null;
@@ -274,10 +276,12 @@ export interface ChatClientAction {
     | "toggle_equipment"
     | "set_ont_mode"
     | "keep_current_router"
+    | "provide_router_later"
     | "prepare_application";
   tariffId?: string;
   periodDays?: PeriodDays;
   equipmentId?: string;
+  selected?: boolean;
   ontMode?: "buy" | "rent" | "client_has_ont";
 }
 

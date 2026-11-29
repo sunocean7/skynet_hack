@@ -1,8 +1,9 @@
 import type { ChatCard, ChatSourceRef, Env, SessionState } from "../types.ts";
 import { searchKnowledge } from "../rag/search.ts";
-import { evaluateTariffForAddress, getTariffById } from "../domain/tariffs.ts";
-import { getCurrentDateIso } from "../domain/date.ts";
-import { TOPICS, intentHints, type Topic } from "./topics.ts";
+import { catalogFacts, catalogParagraphs } from "../rag/catalog-facts.ts";
+import { evaluateTariffForAddress, featureNames, getTariffById } from "../domain/tariffs.ts";
+import { getCurrentDateIso, isPromoExpired } from "../domain/date.ts";
+import { intentHints, type Topic } from "./topics.ts";
 
 type TariffCard = Extract<ChatCard, { type: "tariff" }>;
 
@@ -13,7 +14,10 @@ export function offerReply(cards: ChatCard[], state: SessionState): string {
   );
   const primary = tariffs.find((card) => card.recommended) ?? tariffs[0];
   if (!primary)
-    return "Подходящего предложения с этими условиями не нашёл. Можем изменить пожелания или передать вопрос оператору.";
+    return state.needs.requiredFeatures?.length
+      ? "Среди тарифов для этого дома не нашёл предложения, которое можно оформить с выбранными условиями и услугами: " +
+        state.needs.requiredFeatures.map(f => featureNames[f]).join(", ") + ". Могу проверить другие условия."
+      : "Подходящего предложения с этими условиями не нашёл. Можем изменить пожелания или передать вопрос оператору.";
   const cost =
     primary.tariffType === "promo" && primary.promotion
       ? primary.promotion.monthly_price_rub +
@@ -24,11 +28,18 @@ export function offerReply(cards: ChatCard[], state: SessionState): string {
         ? primary.paymentRub + " ₽ за " + primary.periodDays + " дней"
         : "стоимость нужно уточнить";
   const needs = state.needs;
-  const motivation = needs.largeDownloads
-    ? "Такая скорость сократит ожидание при загрузке больших файлов."
-    : needs.simultaneousCalls || (needs.usersCount ?? 0) >= 3
-      ? "Скорость подобрана с учётом одновременной работы домашних устройств."
-      : "Для обычных домашних задач можно начать с этой скорости.";
+  let motivation = "Для переписки и просмотра сайтов такой скорости обычно достаточно.";
+  if (needs.largeDownloads) {
+    motivation = "Большие игры и рабочие файлы скачаются быстрее, если сервер и домашняя сеть поддерживают такую скорость.";
+  } else if (needs.simultaneousCalls && needs.highResVideo) {
+    motivation = "Можно созваниваться по работе, пока дома смотрят кино. Один звонок сам по себе редко требует более быстрого тарифа.";
+  } else if (needs.simultaneousCalls) {
+    motivation = "Для видеозвонков важна стабильная связь. Запас скорости пригодится, если несколько человек созваниваются или скачивают файлы одновременно.";
+  } else if (needs.highResVideo) {
+    motivation = (needs.usersCount ?? 1) > 1 ? "Такой скорости обычно хватает смотреть видео на нескольких экранах одновременно." : "Для кино на одном экране такой скорости обычно хватает. Доплата за более быстрый тариф сама по себе не улучшит изображение.";
+  } else if (needs.gaming) {
+    motivation = "Для самой игры важнее задержка. Более быстрый тариф сокращает ожидание при скачивании игр и обновлений.";
+  }
   const pieces = [
     "Подойдёт «" +
       primary.name +
@@ -39,9 +50,14 @@ export function offerReply(cards: ChatCard[], state: SessionState): string {
       ".",
     motivation,
   ];
+  if (primary.promotion && primary.tariffType === "promo") {
+    const later = primary.promotion.after_promo_price_rub;
+    pieces.push(later == null ? "Цена после акции пока не опубликована." : "После акции — " + later + " ₽/мес.");
+  }
   const alt = tariffs.find((card) => card.tariffId !== primary.tariffId);
   if (
     alt &&
+    alt.tariffType === "standard" && primary.tariffType === "standard" &&
     alt.paymentRub != null &&
     primary.paymentRub != null &&
     alt.periodDays === primary.periodDays &&
@@ -96,10 +112,11 @@ export async function promotionAnswer(
     periodDays: 30,
     currentDateIso: getCurrentDateIso(env),
   });
+  const expired = isPromoExpired(promo.connect_by, getCurrentDateIso(env));
   const parts = [
     "«" +
       tariff.name +
-      "» — " +
+      (expired ? "»: срок подключения по акции истёк " + promo.connect_by + ". В опубликованной карточке была цена " : "» — ") +
       promo.monthly_price_rub +
       " ₽/мес. в период акции. Для активации нужно пополнить счёт на " +
       promo.activation_topup_rub +
@@ -109,11 +126,10 @@ export async function promotionAnswer(
     parts.push("Цена после акции в опубликованных условиях не указана.");
   else parts.push("После акции — " + promo.after_promo_price_rub + " ₽/мес.");
   if (
-    state.resolvedAddress?.status === "resolved" ||
-    evaluated.promoStatus === "expired"
+    !expired && state.resolvedAddress?.status === "resolved"
   )
     parts.push(evaluated.availabilityReason);
-  else parts.push("Доступность проверяется по конкретному дому.");
+  else if (!expired) parts.push("Доступность проверяется по конкретному дому.");
   return {
     reply: parts.join(" "),
     sources: source
@@ -132,16 +148,19 @@ export async function faqAnswer(
   env: Env,
   topic: Topic,
   text: string,
+  state?: SessionState,
 ): Promise<{ reply: string; sources: ChatSourceRef[] }> {
-  const requestedSpec =
-    /(?:гаранти|доставк|остатк|антенн|питани|размер|индикатор|комплектаци|скидк|аренд|рассрочк|настройк|ревизи|размещен)[а-я]*/.exec(
-      text,
-    )?.[0];
-  const search = await searchKnowledge(
-    env,
-    (requestedSpec || "") + " " + TOPICS[topic].query,
-    5,
-  );
+  if (topic === "receipt") {
+    const receipt = state?.lastApplicationId ?? state?.lastCoverageRequestId;
+    if (!receipt && state?.previousReceiptId)
+      return { reply: "По предыдущему адресу сохранено обращение " + state.previousReceiptId + ". По новому адресу заявка пока не отправлена.", sources: [] };
+    return { reply: receipt ? "В этом чате сохранено обращение " + receipt + ". Статус работы специалиста можно уточнить у оператора по этому номеру."
+      : "В этом чате пока нет номера сохранённого обращения. Номер появится после подтверждения и отправки формы. Если оформляли в другом месте, статус может проверить оператор.", sources: [] };
+  }
+  if (topic === "visit")
+    return { reply: "Дату и время подключения нужно согласовать со специалистом после проверки дома. Расписание мастеров мне недоступно. Могу проверить адрес или передать вопрос оператору.", sources: [] };
+  if (topic === "subscriber")
+    return { reply: "Баланс и сведения по договору можно проверить в личном кабинете SkyNet. Если войти не получается, вверху чата есть кнопка «Оператор». Пароль и коды в чат вводить не нужно.", sources: [] };
   const hints = intentHints(text);
   if (topic === "promotion" && hints.includes("after_promotion")) {
     const conditions = await searchKnowledge(
@@ -199,40 +218,17 @@ export async function faqAnswer(
         "Доплата за скорость заметнее всего при скачивании больших файлов. Назовите два интересующих тарифа и адрес: сравню стоимость и доступную скорость по вашему дому.",
       sources: [],
     };
-  if (topic === "equipment" || topic === "ont" || topic === "operator") {
-    const match = search.hits.find((hit) => {
-      const property = hit.chunk.data?.["Параметр"];
-      if (typeof property !== "string") return false;
-      if (requestedSpec)
-        return property.toLowerCase().includes(requestedSpec.slice(0, 5));
-      return topic === "operator"
-        ? property === "Как заказать"
-        : topic === "equipment"
-          ? property === "Совместимый роутер абонента"
-          : /оптический вход/i.test(property);
-    });
-    if (match) {
-      const value = match.chunk.data?.["Значение"];
-      const prop = String(match.chunk.data?.["Параметр"]);
-      const reply =
-        typeof value === "string" && value.trim() && value !== "null"
-          ? (topic === "equipment" && requestedSpec ? prop + ": " : "") +
-            value +
-            (/[.!?]$/.test(value) ? "" : ".")
-          : "В справочнике SkyNet пока нет подтверждённых сведений по этому вопросу. Можно уточнить у оператора.";
-      return {
-        reply,
-        sources: [
-          {
-            id: match.chunk.id,
-            ...match.chunk.source,
-            snapshot_date: match.chunk.snapshot_date,
-          },
-        ],
-      };
-    }
+  if (topic === "ont") {
+    const [definition] = await catalogParagraphs(env, "PRODUCT_RAG.md", "Терминал для линии GPON");
+    if (definition) return { reply: definition.text, sources: [definition.source] };
   }
-  const reply: Record<Topic, string> = {
+  if (topic === "operator" || topic === "equipment" && /настро|сво[ией]|обязательн[а-я]* (?:покупать|купить)/u.test(text)) {
+    const property = topic === "operator" ? "Как заказать" : "Совместимый роутер абонента";
+    const [match] = await catalogFacts(env, "Параметр", property);
+    const value = match?.data["Значение"];
+    if (typeof value === "string") return { reply: value + (/[.!?]$/.test(value) ? "" : "."), sources: [match.source] };
+  }
+  const reply: Record<Exclude<Topic, "visit" | "receipt" | "subscriber">, string> = {
     coverage: "Для проверки напишите город, улицу, дом и корпус, если он есть.",
     plans:
       "Доступные тарифы зависят от дома. Напишите адрес и для чего нужен интернет.",

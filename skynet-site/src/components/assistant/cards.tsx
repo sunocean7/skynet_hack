@@ -235,13 +235,15 @@ export function AssistantCards({
               <div className="skynet-bot-card-actions">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !state.selectedTariffId}
                   className={`skynet-bot-btn ${
                     state.keepCurrentRouter ? "skynet-bot-btn--primary" : "skynet-bot-btn--secondary"
                   }`}
-                  onClick={() => onAction({ type: "keep_current_router" })}
+                  onClick={() => onAction({ type: state.clientRouter?.no_router ? "provide_router_later" : "keep_current_router" })}
                 >
-                  {state.keepCurrentRouter
+                  {state.clientRouter?.no_router
+                    ? state.clientRouter.skipped ? "Подключу свой позже ✓" : "Подключу свой позже"
+                    : state.keepCurrentRouter
                     ? "Выбран текущий роутер ✓"
                     : "Оставить мой текущий роутер"}
                 </button>
@@ -255,7 +257,7 @@ export function AssistantCards({
                   <div className="skynet-bot-periods">
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !state.selectedTariffId}
                       className={`skynet-bot-period-btn ${state.ontMode === "buy" ? "is-active" : ""}`}
                       onClick={() => onAction({ type: "set_ont_mode", ontMode: "buy" })}
                     >
@@ -263,7 +265,7 @@ export function AssistantCards({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !state.selectedTariffId}
                       className={`skynet-bot-period-btn ${state.ontMode === "rent" ? "is-active" : ""}`}
                       onClick={() => onAction({ type: "set_ont_mode", ontMode: "rent" })}
                     >
@@ -271,7 +273,7 @@ export function AssistantCards({
                     </button>
                     <button
                       type="button"
-                      disabled={busy}
+                      disabled={busy || !state.selectedTariffId}
                       className={`skynet-bot-period-btn ${state.ontMode === "client_has_ont" ? "is-active" : ""}`}
                       onClick={() => onAction({ type: "set_ont_mode", ontMode: "client_has_ont" })}
                     >
@@ -306,13 +308,13 @@ export function AssistantCards({
               <div className="skynet-bot-card-actions">
                 <button
                   type="button"
-                  disabled={busy}
+                  disabled={busy || !state.selectedTariffId}
                   className="skynet-bot-btn skynet-bot-btn--secondary"
                   onClick={() =>
-                    onAction({ type: "toggle_equipment", equipmentId: card.routerId })
+                    onAction({ type: "toggle_equipment", equipmentId: card.routerId, selected: !added })
                   }
                 >
-                  {added ? "Убрать из комплекта ✓" : "Добавить роутер к заявке"}
+                  {!state.selectedTariffId ? "Сначала выберите тариф" : added ? "Убрать из комплекта ✓" : "Добавить роутер к заявке"}
                 </button>
               </div>
             </article>

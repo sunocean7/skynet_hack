@@ -283,14 +283,12 @@ export async function checkRouterCompatibility(
 
     const yearHint =
       typeof purchaseYear === "number"
-        ? purchaseYear <= 2019
-          ? ` Устройства ~${purchaseYear} года часто имеют порты 100 Мбит/с и Wi-Fi 4, что ограничит тариф ${tariffSpeedMbps} Мбит/с до ~100 Мбит/с (но при желании текущий роутер можно оставить).`
-          : ` Устройства ~${purchaseYear} года часто поддерживают гигабитные порты и 5 ГГц, но для точного вывода проверьте маркировку WAN/LAN или модель на корпусе.`
+        ? ` Примерный год покупки — ${purchaseYear}. У устройств одного года встречаются разные порты; скорость можно проверить по модели или маркировке WAN и LAN.`
         : "";
 
     const baseExplanation =
       cableStatus === "limited" && cableLimitMbps !== null
-        ? `По указанным параметрам порты ограничены до ${cableLimitMbps} Мбит/с при тарифе ${tariffSpeedMbps} Мбит/с — ваш текущий роутер можно использовать, но скорость по кабелю и Wi-Fi будет не выше ~${cableLimitMbps} Мбит/с.`
+        ? `При тарифе ${tariffSpeedMbps} Мбит/с указанный порт ограничивает соединение по кабелю до ${cableLimitMbps} Мбит/с. ${wan !== null && wan < tariffSpeedMbps ? "Вход WAN также ограничит интернет по Wi-Fi до " + wan + " Мбит/с." : "По скорости LAN нельзя определить предел Wi-Fi."} Текущий роутер можно оставить.`
         : cableStatus === "ok"
           ? `По названным параметрам портов (${wan} Мбит/с) ваш текущий роутер подходит для тарифа ${tariffSpeedMbps} Мбит/с.`
           : `Совместимость текущего роутера не подтверждена. Для тарифа ${tariffSpeedMbps} Мбит/с рекомендуются порты от ${requiredSpecs.minWanMbps} Мбит/с и ${requiredSpecs.recommendedWifi}.${yearHint} Вы можете использовать текущий роутер как есть или сравнить его с моделью из каталога.`;

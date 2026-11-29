@@ -1,4 +1,5 @@
 import { currentDeviceStatement } from "./router-model.ts";
+import { nextAddressField, serviceAddressUpdate } from "./address-parser.ts";
 import {
   applyTariffToSessionState,
   prepareApplication,
@@ -44,6 +45,7 @@ import {
 } from "./language.ts";
 import { faqAnswer, offerReply, promotionAnswer } from "./replies.ts";
 import { CLASSIFIER_PROMPT, intentHints, topicSignals } from "./topics.ts";
+import { relatedTopics } from "./faq-router.ts";
 import { reserveModelCall } from "../routes/quota.ts";
 import {
   billingIntent,
@@ -51,7 +53,9 @@ import {
   replacementModel,
   uncertainDevice,
 } from "./commercial-intents.ts";
-import { adviceForHomeNetwork } from "./home-network.ts";
+import { adviceForHomeNetwork, answerEquipmentQuestion } from "./home-network.ts";
+import { answerCatalogQuestion, withCatalogRequirements } from "./catalog-dialog.ts";
+import { chosenOffer, clarifyUnrecognizedTurn, displayedOffers, explanationForQuestion, generalAdvice, wantsAdviceWithoutAddress } from "./conversation-help.ts";
 
 const SAFE_OUT_OF_SCOPE_REPLY =
   "Я консультант SkyNet и помогаю только с проверкой адреса, подбором домашнего тарифа, проверкой роутера и оформлением заявки. Подскажите ваш адрес или вопрос по подключению.";
@@ -218,6 +222,8 @@ async function handleClientAction(
       action.periodDays ?? state.selectedPeriodDays ?? 30;
     const evaluated = evaluateTariffForAddress({
       tariff,
+      requiredFeatures: state.needs.requiredFeatures,
+      monthlyBudgetRub: state.needs.monthlyBudgetRub,
       zone: state.resolvedAddress?.zone ?? null,
       resolution: state.resolvedAddress,
       periodDays: period,
@@ -232,8 +238,7 @@ async function handleClientAction(
     ) {
       return {
         state,
-        reply:
-          "Этот тариф нельзя оформить по этому адресу на выбранных условиях.",
+        reply: evaluated.canOrderDirectly ? "Этот тариф нельзя оформить по этому адресу." : evaluated.availabilityReason,
         cards: [],
         actionRequired: "none",
         analyticsEvents: [],
@@ -282,6 +287,14 @@ async function handleClientAction(
         cards.push(evaluatedTariffToCard(offers.recommendedAlternative, false));
     }
     reply = `Пересчитал стоимость для предоплаты на ${period} дней.`;
+  } else if (action.type === "provide_router_later") {
+    if (!state.selectedTariffId || !state.clientRouter?.no_router) return invalid(ROUTER_QUESTION);
+    nextState = {
+      ...state, clientRouter: { ...state.clientRouter, skipped: true },
+      keepCurrentRouter: false, equipmentChangePending: false, confirmed: false,
+      selectedEquipmentIds: state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l"),
+    };
+    reply = "Записал: вы подключите свой роутер позже. Покупку роутера в заявку не включаю.";
   } else if (action.type === "keep_current_router") {
     if (!state.clientRouter || state.clientRouter.no_router)
       return invalid(ROUTER_QUESTION);
@@ -316,36 +329,38 @@ async function handleClientAction(
       return invalid(
         "Для оптического терминала выберите покупку или аренду в его карточке.",
       );
-    if (spec && spec.offer) {
-      const exists = state.selectedEquipmentIds.includes(spec.id);
-      const selectedEquipmentIds = exists
-        ? state.selectedEquipmentIds.filter((id) => id !== spec.id)
-        : [
-            ...(spec.device_role === "router"
-              ? state.selectedEquipmentIds.filter((id) => id === "eltex-ntu-1l")
-              : state.selectedEquipmentIds),
-            spec.id,
-          ];
-      const keepCurrentRouter =
-        !exists && spec.device_role === "router"
-          ? false
-          : state.keepCurrentRouter;
-      nextState = {
-        ...state,
-        selectedEquipmentIds,
-        equipmentChangePending: false,
-        keepCurrentRouter,
-        confirmed: false,
-      };
-      reply = exists
-        ? `Убрал «${spec.model}» из комплекта.`
-        : `Добавил «${spec.model}» к вашему комплекту.`;
-      analyticsEvents.push({
-        eventType: "equipment_selected",
-        stage: "router",
-        payload: { equipmentIds: selectedEquipmentIds },
-      });
+    if (!spec?.offer)
+      return invalid("Не удалось найти это оборудование среди доступных позиций.");
+    const exists = state.selectedEquipmentIds.includes(spec.id);
+    if (action.selected === exists) {
+      reply = exists ? `«${spec.model}» уже в комплекте.` : `«${spec.model}» не входит в комплект.`;
+      return { state, reply, cards, actionRequired, analyticsEvents };
     }
+    const selectedEquipmentIds = exists
+      ? state.selectedEquipmentIds.filter((id) => id !== spec.id)
+      : [
+          ...(spec.device_role === "router"
+            ? state.selectedEquipmentIds.filter((id) => id === "eltex-ntu-1l")
+            : state.selectedEquipmentIds),
+          spec.id,
+        ];
+    const keepCurrentRouter =
+      !exists && spec.device_role === "router" ? false : state.keepCurrentRouter;
+    nextState = {
+      ...state,
+      selectedEquipmentIds,
+      equipmentChangePending: false,
+      keepCurrentRouter,
+      confirmed: false,
+    };
+    reply = exists
+      ? `Убрал «${spec.model}» из комплекта.`
+      : `Добавил «${spec.model}» к вашему комплекту.`;
+    analyticsEvents.push({
+      eventType: "equipment_selected",
+      stage: "router",
+      payload: { equipmentIds: selectedEquipmentIds },
+    });
   } else if (action.type === "set_ont_mode" && action.ontMode) {
     if (
       !["buy", "rent", "client_has_ont"].includes(action.ontMode) ||
@@ -402,6 +417,7 @@ async function handleClientAction(
       valid_tariff: "доступный тариф",
       equipment: "комплект оборудования",
       equipment_choice: "подтверждённая модель для замены",
+      router_decision: "решение по роутеру",
       ont_mode: "покупка, аренда или собственный терминал ONT",
     };
     reply = prepared.ready
@@ -428,14 +444,20 @@ export async function runChatTurn(params: {
   const { env, clientAction } = params;
   const today = getCurrentDateIso(env);
   const result: ChatTurnResult = {
-    state: params.state,
+    state: { ...params.state, awaitingRephrase: false },
     cards: [],
     sources: [],
     actionRequired: "none",
     analyticsEvents: [],
     reply: "",
   };
-  const finish = (reply: string) => ({ ...result, reply });
+  const finish = (reply: string) => ({
+    ...result,
+    state: { ...result.state, displayedOffers: displayedOffers(result.state, result.cards) ?? result.state.displayedOffers, pendingAddressField: result.actionRequired === "clarify_address"
+      ? nextAddressField(result.state.resolvedAddress) ?? "street"
+      : null },
+    reply,
+  });
   const text = normalizePhrase(params.userMessage ?? "");
   const injection = detectPromptInjection(text);
   if (injection.suspicious) {
@@ -449,7 +471,7 @@ export async function runChatTurn(params: {
 
   const act = async (action: ChatClientAction) => {
     const output = await handleClientAction(env, result.state, action, today);
-    result.state = output.state;
+    result.state = { ...output.state, catalogDiscussion: undefined, displayedOffers: undefined };
     result.cards = mergeCards(result.cards, output.cards);
     result.analyticsEvents.push(...output.analyticsEvents);
     result.actionRequired = output.actionRequired;
@@ -466,6 +488,14 @@ export async function runChatTurn(params: {
     return output;
   };
   if (clientAction) return finish(await act(clientAction));
+  result.state = withCatalogRequirements(result.state, text);
+  // A withdrawal also takes effect when the same message asks for an operator or defers checkout.
+  const replacementAddress = serviceAddressUpdate(text) !== undefined ? readAddress(text, result.state) : null;
+  const locationChanged = replacementAddress !== null && result.state.addressInput !== null;
+  if (locationChanged) await run("resolve_address", { ...replacementAddress });
+  const choice = chosenOffer(text, result.state);
+  if (choice)
+    return finish(await act({ type: "select_tariff", tariffId: choice, periodDays: result.state.displayedOffers?.period }));
   if (
     !text ||
     /пузырьком|javascript|python|питон|напиши код|сочини|стихотворени/.test(
@@ -480,10 +510,22 @@ export async function runChatTurn(params: {
   ) {
     return finish("Хорошо. Можно вернуться к подбору здесь, когда вам удобно.");
   }
-  if (/оператор|живой человек|сотрудник/.test(text))
+  if (/^(?:оператор[ау]?|сотрудник[ау]?|живой человек)[!. ]*$|(?:позов|свяж|переда|перевед|переключ|связаться|поговорить|нужен|хочу|дайте|помощь).{0,35}(?:оператор|человек|консультант|сотрудник)/u.test(text))
     return finish(
       "Нажмите «Оператор» в чате. Там можно передать сотруднику вопрос и краткий итог подбора.",
     );
+  const explanation = explanationForQuestion(text, result.state);
+  if (wantsAdviceWithoutAddress(text)) result.state = { ...result.state, generalConsultation: true };
+  if (explanation) return finish(explanation);
+  const serviceQuestion = topicSignals(text).find(topic => topic === "visit" || topic === "receipt" || topic === "subscriber");
+  if (serviceQuestion && !/^(?:отправ|оформи|подай|проверь мой адрес)/u.test(text))
+    return finish((await faqAnswer(env, serviceQuestion, text, result.state)).reply);
+  const catalogAnswer = await answerCatalogQuestion(env, result.state, text);
+  if (catalogAnswer) {
+    result.state = { ...result.state, catalogDiscussion: catalogAnswer.discussion, displayedOffers: undefined };
+    result.sources = catalogAnswer.sources;
+    return finish(catalogAnswer.reply);
+  }
   if (
     /(?:где|куда|как|лучше).{0,30}(?:постав|размест|располож|установ).{0,24}(?:роутер|маршрутизатор)|(?:роутер|маршрутизатор).{0,24}(?:лучше поставить|лучше разместить)/.test(
       text,
@@ -553,7 +595,7 @@ export async function runChatTurn(params: {
       return finish(intro + " Напишите населённый пункт, улицу и номер дома — проверю ваш адрес.");
     }
   }
-  const addr = readAddress(text, state);
+  const addr = replacementAddress ?? readAddress(text, state);
   const retention =
     /дорог[оа]|дороговат|переплач|уйду|ухожу|конкурент|друг(?:ой|ого) провайдер/.test(
       text,
@@ -576,7 +618,9 @@ export async function runChatTurn(params: {
     billing.compare ||
     cancelEquipmentChange ||
     replacement === false;
-  const profile = readProfile(text, result.state);
+  const profile = readProfile(text, result.state, Number(today.slice(0, 4)));
+  if (addr && (state.pendingAddressField === "house" || state.pendingAddressField === "building") &&
+      /^[а-я\d/-]+[.!]?$/u.test(text)) delete profile.usersCount;
   // Model names in a shopping request describe the desired purchase, not the device the customer owns.
   if (replacement !== undefined || uncertain) delete profile.routerModel;
   const ownerStatement = currentDeviceStatement(text);
@@ -592,7 +636,7 @@ export async function runChatTurn(params: {
     : undefined;
   const profileChanged =
     Object.keys(profile).length > 0 && !informative && !protectedEnquiry;
-  if (addr && !/у сосед|по сосед/.test(text))
+  if (addr && !locationChanged && !/у сосед|по сосед/.test(text))
     await run("resolve_address", { ...addr });
   if (profileChanged) await run("update_needs", profile);
   const resolution = result.state.resolvedAddress;
@@ -631,17 +675,17 @@ export async function runChatTurn(params: {
     }
     if (resolution.status !== "resolved") {
       result.actionRequired = "clarify_address";
-      const fields = resolution.missingFields;
-      const question = fields.includes("street")
-        ? "Как называется улица?"
-        : fields.includes("house")
-          ? "Какой номер дома?"
-          : fields.includes("locality")
-            ? "В каком городе или посёлке находится дом?"
-            : fields.includes("property_type")
-              ? "Это квартира или частный дом?"
-              : "Уточните район или населённый пункт для проверки адреса.";
-      return finish(question);
+      const field = nextAddressField(resolution);
+      if (field === "street_confirmation" || field === "street_spelling")
+        return finish(resolution.message);
+      const questions = {
+        street: "Как называется улица?",
+        house: "Какой номер дома?",
+        locality: "В каком городе или посёлке находится дом?",
+        property_type: "Это квартира или частный дом?",
+        building: "Какой у вас номер корпуса?",
+      };
+      return finish(field ? questions[field] : "Уточните район или населённый пункт для проверки адреса.");
     }
   }
   if (cancelEquipmentChange) {
@@ -723,8 +767,13 @@ export async function runChatTurn(params: {
         confirmed: false,
       };
     }
-    return finish(ROUTER_QUESTION);
+    if (profile.routerPurchaseYear) {
+      return finish("По году покупки нельзя определить скорость портов. На наклейке снизу найдите строку Model или пришлите её фото — сверю характеристики. Можно продолжить подбор со своим роутером.");
+    }
+    return finish("Если модель неизвестна, примерно когда вы купили роутер? Можно также сфотографировать наклейку снизу или ввести модель вручную.");
   }
+  if (/(?:как|где|когда|зачем|можно ли).{0,32}(?:оформ|подат|подать|отправ|остав).{0,16}заявк/u.test(text))
+    return finish("Выберите тариф для своего дома и нажмите «Оформить». В форме уже будут адрес, тариф и выбранное оборудование. После подтверждения вы увидите номер заявки.");
   if (
     /заявк|оформим подключение|готов.{0,8}подключиться/.test(text) &&
     !asking &&
@@ -869,7 +918,7 @@ export async function runChatTurn(params: {
     );
     if (!tariff || !tariff.canOrderDirectly)
       return finish(
-        "Этот тариф нельзя оформить по вашему адресу. Могу показать доступные варианты.",
+        tariff?.availabilityReason ?? "Этот тариф нельзя оформить по вашему адресу. Могу показать доступные варианты.",
       );
     if (billing.compare) {
       const comparison = comparePrepayment(tariff.tariff, billing.periods);
@@ -892,7 +941,7 @@ export async function runChatTurn(params: {
         !result.state.selectedEquipmentIds.includes("cudy-wr3000") &&
         /новый (?:cudy )?wr3000|добав[а-я]* (?:cudy )?wr3000/.test(text)
       )
-        await act({ type: "toggle_equipment", equipmentId: "cudy-wr3000" });
+        await act({ type: "toggle_equipment", equipmentId: "cudy-wr3000", selected: true });
       if (/новый .{0,22}\+ ont|покуп[а-я]* (?:терминал|ont)/.test(text))
         await act({ type: "set_ont_mode", ontMode: "buy" });
       return finish(chosen);
@@ -913,6 +962,8 @@ export async function runChatTurn(params: {
       }
       const quote = evaluateTariffForAddress({
         tariff: current,
+        requiredFeatures: result.state.needs.requiredFeatures,
+        monthlyBudgetRub: result.state.needs.monthlyBudgetRub,
         zone: resolution.zone,
         resolution,
         periodDays: pickedPeriod,
@@ -949,6 +1000,13 @@ export async function runChatTurn(params: {
   const wantsKeep =
     /остав[а-я]* (?:свой|старый|текущий)|обойдусь своим/.test(text) && !asking;
   const needs = getProfileMissingFields(result.state).missingFields;
+  if (!commit && !addr && !replacement && !billing.target && !billing.compare &&
+      (!routerUpdate || !hasCoverage)) {
+    const equipment = await answerEquipmentQuestion(env, result.state, text);
+    if (equipment) return finish(equipment);
+  }
+  if (!addr && !hasCoverage && result.state.generalConsultation && (profileChanged || asksPlans))
+    return finish(generalAdvice(result.state));
   if ((addr || profileChanged || asksPlans) && !hasCoverage)
     return finish(profileQuestion(["address"]));
   const wantOffers =
@@ -1002,16 +1060,6 @@ export async function runChatTurn(params: {
       resolution?.promoEligibility === "demo_ineligible"
     )
       reply += " По этому адресу акция не действует.";
-    if (
-      result.state.needs.wantsPromo &&
-      result.cards.some(
-        (card) =>
-          card.type === "tariff" &&
-          card.promotion &&
-          card.promotion.after_promo_price_rub === null,
-      )
-    )
-      reply += " Размер платежа после акции пока не опубликован.";
     return finish(reply);
   }
   if (addr || profileChanged) {
@@ -1025,13 +1073,16 @@ export async function runChatTurn(params: {
     return finish(
       "Здравствуйте! Подскажу, какой интернет доступен у вас дома. В каком городе, на какой улице и в каком доме нужно подключение?",
     );
-  const signals = topicSignals(text);
+  const exactTopics = topicSignals(text);
+  const signals = exactTopics.length ? exactTopics : relatedTopics(text);
   if (signals.length) {
     let topic = signals[0];
     if (signals.length > 1 && (params.llmCaller || env.AI || env.LLM_API_KEY)) {
       try {
-        if (!params.llmCaller && !(await reserveModelCall(env.DB)))
+        if (!params.llmCaller && !(await reserveModelCall(env.DB))) {
+          result.modelDecision = { outcome: "quota", provider: "local", model: "" };
           throw new Error("quota");
+        }
         const choice = await (params.llmCaller ?? generateLlmTurn)(
           env,
           [
@@ -1048,9 +1099,15 @@ export async function runChatTurn(params: {
           [],
         );
         const valid = signals.find((label) => label === choice.content.trim());
+        result.modelDecision = {
+          outcome: valid && !choice.toolCalls.length ? "accepted" : "invalid",
+          // These values come from the adapter configuration, never from model-generated text.
+          provider: choice.provider, model: choice.model,
+        };
         if (!valid || choice.toolCalls.length) throw new Error("invalid topic");
         topic = valid;
       } catch {
+        result.modelDecision ??= { outcome: "unavailable", provider: "local", model: "" };
         result.degraded = true;
         result.analyticsEvents.push({
           eventType: "assistant_local_fallback",
@@ -1058,11 +1115,11 @@ export async function runChatTurn(params: {
         });
       }
     }
-    const answer = await faqAnswer(env, topic, text);
+    result.state = { ...result.state, catalogDiscussion: undefined };
+    const answer = await faqAnswer(env, topic, text, result.state);
     result.sources = answer.sources;
     return finish(answer.reply);
   }
-  return finish(
-    "Могу помочь с домашним интернетом SkyNet. " + profileQuestion(needs),
-  );
+  result.state = { ...result.state, awaitingRephrase: true };
+  return finish(clarifyUnrecognizedTurn(result.state, !!params.state.awaitingRephrase));
 }
