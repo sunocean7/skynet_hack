@@ -567,7 +567,7 @@ export function AssistantWidget() {
                   maxLength={2000}
                   value={input}
                   onChange={(e) => setInput(e.target.value)}
-                  placeholder="Адрес, задачи или модель роутера…"
+                  placeholder="Адрес, тариф или роутер…"
                   aria-label="Сообщение для помощника SkyNet"
                   disabled={loading}
                 />

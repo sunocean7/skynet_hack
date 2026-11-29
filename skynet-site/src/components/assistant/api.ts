@@ -235,6 +235,7 @@ export async function submitCoverageRequest(params: {
   consent: boolean;
   addressId?: string | null;
   addressText: string;
+  originalAddressText?: string;
   reason: "address_not_in_db" | "no_available_offers" | "unknown_coverage";
   customerName: string;
   customerPhone: string;
@@ -255,6 +256,7 @@ export async function submitCoverageRequest(params: {
         sessionId: params.creds.sessionId,
         addressId: params.addressId ?? null,
         addressText: params.addressText,
+        originalAddressText: params.originalAddressText,
         reason: params.reason,
         customerName: params.customerName,
         customerPhone: params.customerPhone,

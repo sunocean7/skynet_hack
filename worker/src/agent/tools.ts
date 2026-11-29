@@ -80,7 +80,9 @@ export const AGENT_TOOLS: ToolDefinition[] = [
           notes: { type: "string", description: "Дополнительные заметки о сценарии клиента" },
           routerModel: { type: "string", description: "Модель текущего роутера клиента, если названа" },
           routerPurchaseYear: { type: "number", description: "Примерный год покупки роутера" },
-          routerReportedWanMbps: { type: "number", description: "Скорость WAN/портов роутера со слов клиента (например 100 или 1000)" },
+          routerReportedWanMbps: { type: "number", description: "Указанный клиентом номинал входа WAN, Мбит/с" },
+          routerReportedLanMbps: { type: "number", description: "Указанный клиентом номинал LAN, Мбит/с" },
+          routerReportedPortMbps: { type: "number", description: "Указанный клиентом номинал проводных портов роутера, когда их роль неизвестна, Мбит/с" },
           routerReportedWifi: { type: "string", description: "Стандарт/диапазоны Wi-Fi со слов клиента (например Wi-Fi 5, 2.4 ГГц)" },
           noRouter: { type: "boolean", description: "true, если у клиента нет роутера" },
           routerSkipped: { type: "boolean", description: "true, если клиент просит подобрать тариф без проверки роутера" },
@@ -137,8 +139,9 @@ export const AGENT_TOOLS: ToolDefinition[] = [
           modelQuery: { type: "string", description: "Модель роутера клиента, например Cudy WR3000 или TP-Link Archer" },
           hardwareRevision: { type: "string", description: "Аппаратная ревизия (например 1.0 или 2.0), если известна" },
           purchaseYear: { type: "number", description: "Примерный год покупки роутера, если модель неизвестна" },
-          reportedWanMbps: { type: "number", description: "Скорость WAN/портов роутера со слов клиента (100, 1000)" },
+          reportedWanMbps: { type: "number", description: "Номинал именно входа WAN со слов клиента, Мбит/с" },
           reportedLanMbps: { type: "number", description: "Скорость LAN-портов со слов клиента" },
+          reportedPortMbps: { type: "number", description: "Номинал проводных портов без указания роли, Мбит/с" },
           reportedWifi: { type: "string", description: "Wi-Fi стандарт или диапазон (2.4 ГГц, Wi-Fi 5, Wi-Fi 6)" },
           noRouter: { type: "boolean", description: "true, если роутера нет" },
           skipped: { type: "boolean", description: "true, если клиент пропустил проверку роутера" },
@@ -358,8 +361,9 @@ export async function executeToolCall(
         urban_showcase_confirmed: asOptionalBool(rawArgs.urban_showcase_confirmed) === true,
       };
 
-      const resolution = await resolveAddress(env.DB, input);
-      const nextState = applyAddressToSessionState(state, input, resolution);
+      const resolution = await resolveAddress(env.DB, { ...input, infer_unique_locality: rawArgs.infer_unique_locality === true });
+      const checkedInput = !input.locality && resolution.address ? { ...input, locality: resolution.address.locality } : input;
+      const nextState = applyAddressToSessionState(state, checkedInput, resolution);
       const actionRequired =
         resolution.status === "ambiguous_building" ||
         resolution.status === "multiple_matches" ||
@@ -414,6 +418,8 @@ export async function executeToolCall(
       const routerModel = asOptionalStr(rawArgs.routerModel, 120);
       const routerPurchaseYear = asOptionalNum(rawArgs.routerPurchaseYear);
       const routerReportedWanMbps = asOptionalNum(rawArgs.routerReportedWanMbps);
+      const routerReportedLanMbps = asOptionalNum(rawArgs.routerReportedLanMbps);
+      const routerReportedPortMbps = asOptionalNum(rawArgs.routerReportedPortMbps);
       const routerReportedWifi = asOptionalStr(rawArgs.routerReportedWifi, 80);
       const noRouterArg = asOptionalBool(rawArgs.noRouter);
       const routerSkippedArg = asOptionalBool(rawArgs.routerSkipped);
@@ -424,6 +430,8 @@ export async function executeToolCall(
         routerModel !== null ||
         routerPurchaseYear !== null ||
         routerReportedWanMbps !== null ||
+        routerReportedLanMbps !== null ||
+        routerReportedPortMbps !== null ||
         routerReportedWifi !== null ||
         noRouterArg !== null ||
         routerSkippedArg !== null;
@@ -468,7 +476,8 @@ export async function executeToolCall(
             hardware_revision: null,
             purchase_year: routerPurchaseYear,
             reported_wan_mbps: routerReportedWanMbps,
-            reported_lan_mbps: null,
+            reported_lan_mbps: routerReportedLanMbps,
+            reported_port_mbps: routerReportedPortMbps,
             reported_wifi: routerReportedWifi,
             no_router: false,
             skipped: false,
@@ -480,7 +489,8 @@ export async function executeToolCall(
             purchase_year: routerPurchaseYear ?? state.clientRouter?.purchase_year ?? null,
             reported_wan_mbps:
               routerReportedWanMbps ?? state.clientRouter?.reported_wan_mbps ?? null,
-            reported_lan_mbps: state.clientRouter?.reported_lan_mbps ?? null,
+            reported_lan_mbps: routerReportedLanMbps ?? state.clientRouter?.reported_lan_mbps ?? null,
+            reported_port_mbps: routerReportedPortMbps ?? state.clientRouter?.reported_port_mbps ?? null,
             reported_wifi: routerReportedWifi ?? state.clientRouter?.reported_wifi ?? null,
             no_router: noRouterArg === false ? false : Boolean(state.clientRouter?.no_router),
             skipped: routerSkippedArg === false ? false : Boolean(state.clientRouter?.skipped),
@@ -703,6 +713,8 @@ export async function executeToolCall(
       const reportedLanMbps =
         asOptionalNum(rawArgs.reportedLanMbps) ??
         (switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_lan_mbps ?? null);
+      const reportedPortMbps = asOptionalNum(rawArgs.reportedPortMbps) ??
+        (switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_port_mbps ?? null);
       const reportedWifi =
         asOptionalStr(rawArgs.reportedWifi, 80) ??
         (switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_wifi ?? null);
@@ -723,6 +735,7 @@ export async function executeToolCall(
         purchaseYear,
         reportedWanMbps,
         reportedLanMbps,
+        reportedPortMbps,
         reportedWifi,
         noRouter,
         tariffSpeedMbps,
@@ -741,6 +754,7 @@ export async function executeToolCall(
           purchase_year: purchaseYear,
           reported_wan_mbps: reportedWanMbps,
           reported_lan_mbps: reportedLanMbps,
+          reported_port_mbps: reportedPortMbps,
           reported_wifi: reportedWifi,
           no_router: noRouter,
           skipped,

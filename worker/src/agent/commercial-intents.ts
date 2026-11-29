@@ -21,12 +21,23 @@ export function namedTariffs(text: string): string[] {
 }
 
 export function selectsTariff(statement: string): boolean {
-  if (!statement || /(?:^|[\s,])(?:если|или)(?:\s|$)|не\s+(?:хочу\s+)?(?:беру|возьму|выб[еи]|выбира|оформ|подключ|зака[зж])|сравни|разниц/u.test(statement)) return false;
+  if (!statement || /(?:^|[\s,])(?:если|или)(?:\s|$)|не\s+(?:хочу\s+)?(?:бер[уеё]|возьм|выб[еи]|выбира|оформ|подключ|зака[зж])|сравни|разниц/u.test(statement)) return false;
   const directWish = [...statement.matchAll(nameToken)].some(match =>
     /(?:^|[\s,])(?:хочу|хотим)\s+(?:тариф\s+)?[«"]?$/u.test(statement.slice(0, match.index)) &&
     !/не\s+(?:хочу|хотим)\s+(?:тариф\s+)?[«"]?$/u.test(statement.slice(0, match.index)));
   if (directWish) return true;
-  return /(?:^|[\s,])(?:беру|возьму|возьмем|выбираю|выберу|оформляю|оформ(?:и|ите|ляем|им)|заказываю|подключи(?:те)?|останов(?:люсь|имся) на|останавливаюсь на|(?:хочу|давайте) (?:взять|оформить|подключить)|давайте(?: тариф)?)\s/u.test(statement);
+  return /(?:^|[\s,])(?:беру|бер[её]м|возьму|возьм[её]м|выбира[юе]м?|выберу|выберем|оформляю|оформ(?:и|ите|ляем|им)|заказываю|заказываем|подключи(?:те)?|останов(?:люсь|имся) на|останавливаюсь на|(?:хочу|давайте) (?:взять|оформить|подключить)|давайте(?: тариф)?)\s/u.test(statement);
+}
+
+/** An amount tied to a plan, distinct from a router price, a budget and a billing period. */
+export function quotedTariffPrice(statement: string): number | null {
+  const amount = /^\s*(?:за|по цене|стоимостью)\s+(\d{1,3}(?:[ \u00a0]\d{3})+|\d{1,7})(?![\d.,])\s*(?!\s*(?:дн|ден|сут|месяц|год|мбит|гбит|мегабит|гигабит))/u;
+  const references = [...statement.matchAll(nameToken), ...statement.matchAll(/(?:вариант|тариф|план)(?:ом|а|у)?(?![а-я])/gu)];
+  for (const reference of references) {
+    const cost = amount.exec(statement.slice(reference.index + reference[0].length));
+    if (cost) return Number(cost[1].replace(/\s/gu, ""));
+  }
+  return null;
 }
 
 type Mention<T> = { value: T; start: number; end: number };
@@ -59,7 +70,15 @@ export function asksForUnlistedPeriod(text: string): boolean {
 }
 
 export function billingIntent(text: string) {
-  const mentions = periodMentions(text);
+  const all = periodMentions(text);
+  const declines = (mention: Mention<PeriodDays>) => {
+    const left = text.slice(0, mention.start).split(/[.!?;,]|\s+(?:а|но)\s+/u).at(-1) ?? "";
+    const right = text.slice(mention.end).split(/[.!?;,]|\s+(?:а|но)\s+/u)[0];
+    return /(?:не (?:могу|буду|хочу|готов[аы]?|потяну)|не получается|нет возможности|не по карману)\s*(?:(?:сразу|оплатить|платить|брать|вносить|за|на|вперед)\s*)*$/u.test(left) ||
+      /^(?:\s+(?:предоплат[а-я]*|оплат[а-я]*|плат[её]ж[а-я]*|пока|для меня|сразу|сейчас|мне|нам|впер[её]д)){0,5}\s+(?:недоступ|не (?:подход|потян|могу|смог|готов|хочу|рассматрива|по карману)|дороговат)/u.test(right);
+  };
+  const rejected = all.filter(declines).map(mention => mention.value);
+  const mentions = all.filter(mention => !declines(mention));
   const periods = [...new Set(mentions.map((m) => m.value))];
   const compare =
     periods.length === 2 &&
@@ -101,7 +120,7 @@ export function billingIntent(text: string) {
       text,
     );
   if (bare && periods.length === 1) target = periods[0];
-  return { periods, compare, target, hypothetical };
+  return { periods, compare, target, hypothetical, rejected };
 }
 
 export function comparePrepayment(

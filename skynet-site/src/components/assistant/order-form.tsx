@@ -116,6 +116,7 @@ export function OrderForm({
           idempotencyKey: await checkoutKey(creds.sessionToken, mode, addr, customerName, normalizedPhone),
           addressId: state.resolvedAddress?.address?.id ?? null,
           addressText: addr,
+          originalAddressText: coverageAddress ?? state.resolvedAddress?.formattedAddress,
           reason: coverageReason,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),

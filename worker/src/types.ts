@@ -161,6 +161,7 @@ export interface KnowledgeSearchResult {
 }
 
 export interface AddressInput {
+  infer_unique_locality?: boolean;
   region?: string | null;
   locality?: string | null;
   municipal_area?: string | null;
@@ -252,6 +253,7 @@ export interface RouterCheckInput {
   purchaseYear?: number | null;
   reportedWanMbps?: number | null;
   reportedLanMbps?: number | null;
+  reportedPortMbps?: number | null;
   reportedWifi?: string | null;
   noRouter?: boolean;
   tariffSpeedMbps: number;
@@ -282,6 +284,7 @@ export interface ClientRouterInfo {
   purchase_year: number | null;
   reported_wan_mbps?: number | null;
   reported_lan_mbps?: number | null;
+  reported_port_mbps?: number | null;
   reported_wifi?: string | null;
   no_router?: boolean;
   skipped: boolean;
@@ -310,6 +313,7 @@ export interface SessionState {
   pendingAddressField?: "street" | "street_spelling" | "street_confirmation" | "house" | "building" | "locality" | "property_type" | null;
   catalogDiscussion?: CatalogDiscussion;
   equipmentChangePending?: boolean;
+  requiresTariffConfirmation?: boolean;
   /** Explicit router purchase, retained while choosing the internet tariff. Only a catalogue ID is stored. */
   chosenRouterPurchaseId?: string;
   pendingFormForOnt?: boolean;

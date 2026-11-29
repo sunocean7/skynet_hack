@@ -19,6 +19,21 @@ function conversation() {
   };
 }
 
+test("Time to receive or send work files uses the right direction and declared unit", async () => {
+  const inbound = conversation();
+  await inbound("Санкт-Петербург, улица Липовых Аллей, дом 10");
+  const received = await inbound("Я видеомонтажёр. Как долго скачивать архив 12,5 ГБ на 100 Мбит/с?");
+  assert.match(received.reply, /17 мин/u);
+  assert.doesNotMatch(received.reply, /экран|смотреть кино/u);
+  const small = await inbound("А сколько займёт скачать 25 МБ на 100 Мбит/с?");
+  assert.match(small.reply, /2 с(?:\W|$)/u);
+
+  const outbound = conversation();
+  const sent = await outbound("Сколько времени потребуется загрузить папку на сервер? Объём 2 ТБ, тариф 400 Мбит/с.");
+  assert.match(sent.reply, /уточнить скорость отдачи/u);
+  assert.doesNotMatch(sent.reply, /расчётное время/u);
+});
+
 test("Visitor still choosing a home gets useful speed advice without receiving a quote", async () => {
   const say = conversation();
   await say("Я ещё выбираю квартиру, можно без адреса?");

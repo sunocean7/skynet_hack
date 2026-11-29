@@ -1,4 +1,5 @@
 import { currentDeviceStatement, readRouterModel } from "./router-model.ts";
+import { readReportedPorts } from "./router-ports.ts";
 import { interpretUtterance, type Utterance } from "./utterance.ts";
 import type { SessionState } from "../types.ts";
 
@@ -21,7 +22,7 @@ export function readTariffBudget(text: string): number | null | undefined {
     if (/роутер|маршрутизатор|оборудован|терминал|монтаж|за подключение|за (?:год|квартал|полгода|\d+ дн)/u.test(clause) &&
         !/(?:тариф|интернет)[^,;]{0,28}(?:бюджет|не дороже|до \d)|(?:бюджет|рубл[а-я]*|₽).{0,12}(?:на тариф|за интернет|на интернет)/u.test(clause)) continue;
     if (/(?:сними[а-я]*|убери[а-я]*|снимаю) (?:ограничение по |лимит )?бюджет|без ограничени[яй] (?:по |в )?бюджет|бюджет (?:больше )?не ограничен/u.test(clause)) return null;
-    const amount = clause.match(/(?:бюджет(?:ом)?(?:\s+(?:на интернет|на тариф|в месяц|до|максимум)){0,2}|до|максимум|не дороже|не больше|не более|готов[аы]? платить)\s*[:—-]?\s*(\d{1,3}(?: \d{3})+|\d{1,6})\s*(?:₽|руб|р\.|в месяц|\/мес)/u);
+    const amount = clause.match(/(?:(?:бюджет(?:ом)?|кошелек|лимит|потолок)(?:\s+(?:на интернет|на тариф|в месяц|до|максимум)){0,2}|до|максимум|не дороже|не больше|не более|готов[аы]? платить)\s*[:—-]?\s*(\d{1,3}(?: \d{3})+|\d{1,6})\s*(?:₽|руб|р\.|в месяц|\/мес)/u);
     if (amount) return Number(amount[1].replace(/ /g, ""));
   }
   return undefined;
@@ -92,7 +93,7 @@ export function readProfile(
   state: SessionState,
   currentYear = new Date().getUTCFullYear(),
 ): Record<string, unknown> {
-  const { statements: text } = typeof utterance === "string" ? interpretUtterance(utterance) : utterance;
+  const { statements: text } = typeof utterance === "string" ? interpretUtterance(normalizePhrase(utterance)) : utterance;
   const out: Record<string, unknown> = {};
   const count = readCount(
     text,
@@ -106,7 +107,8 @@ export function readProfile(
     /хочу акци|интересу[а-я]* акци|хочу скидк|без акци|не хочу акци/.test(text)
   )
     out.wantsPromo = !/без акци|не хочу акци/.test(text);
-  const model = readRouterModel(currentDeviceStatement(text));
+  const deviceStatement = currentDeviceStatement(text);
+  const model = readRouterModel(deviceStatement);
   if (model) out.routerModel = model;
   const deviceContext = /роутер|маршрутизатор|коробочк|аппарат|купил|куплен|покупали|покупал/u.test(text) || state.stage === "router" || state.awaitingRouterAge;
   if (deviceContext) {
@@ -120,10 +122,7 @@ export function readProfile(
     const estimate = year ? Number(year) : ageYears !== null ? currentYear - ageYears : null;
     if (estimate !== null && estimate >= 1995 && estimate <= currentYear) out.routerPurchaseYear = estimate;
   }
-  const port = text.match(
-    /(?:wan|(?:входн[а-я]+|интернет)[ -]порт[а-я]*)[\s:а-я-]{0,18}(\d{2,4})\s*(?:мбит|мегабит)/,
-  )?.[1];
-  if (port) out.routerReportedWanMbps = Number(port);
+  Object.assign(out, readReportedPorts(deviceStatement, Boolean(model || state.clientRouter?.model) || state.stage === "router"));
   if (
     /без роутера|нет (?:своего |пока )?роутер|роутер[а-я]* (?:пока )?нет|нету роутер/.test(text)
   )
@@ -147,9 +146,9 @@ export function readWorkload(text: string, state: SessionState): Partial<Session
   const topics = {
     simultaneousCalls:
       /созвон|зум|zoom|видеозвон|видеосвяз|конференц|работ[а-я]* (?:иногда |часто )?(?:из дом|(?:на )?удален)|удаленк|трансляц/,
-    highResVideo: /4[кk]|кино|фильм|сериал|стрим|видео(?!звон|связ|конфер)|телевиз|ютуб|youtube/,
+    highResVideo: /4[кk]|кино|фильм|сериал|стрим|видео(?!звон|связ|конфер|монтаж|редактор|материал|камер|наблюден|домофон)|телевиз|ютуб|youtube/,
     largeDownloads:
-      /скач(?:ива|ать|аю|аем)|кача|загру[зж]|выгру[зж]|файл[а-я]* (?:по|весом)|гигабайт|торрент/,
+      /скач(?:ива|ать|аю|аем)|кача|загру[зж]|выгру[зж]|файл[а-я]* (?:по|весом)|гигабайт|торрент|(?:архив|файл|исходник)[^.!?]{0,30}\d\s*(?:гб|gb|тб|tb)/,
     gaming: /игр(?:[аыуео]|(?![а-я]))|гейм|приставк|консол/,
   };
   // A correction in a later clause supersedes the old preference. A negative

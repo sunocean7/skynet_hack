@@ -62,6 +62,14 @@ export function sameServiceLocation(left: AddressInput | null, right: AddressInp
     (["region", "municipal_area", "property_type"] as const).every(key => !left[key] || !right[key] || normalizeText(left[key]) === normalizeText(right[key]));
 }
 
+/** The private session fingerprint binds a coverage form to a city, street, house and building. */
+export function coverageLocationKey(input: AddressInput | null): string | null {
+  if (!input?.locality || !input.street || !input.house) return null;
+  const street = normalizeStreet(input.street);
+  return JSON.stringify([normalizeText(input.locality), street.type ?? "", street.name,
+    normalizeHouse(input.house), normalizeBuilding(input.building)]);
+}
+
 // Rank only names in the same locality. This score can prompt a question, never confirm coverage.
 function streetSimilarity(left: string, right: string): number {
   if (left.length < 4 || right.length < 4) return 0;
@@ -301,15 +309,9 @@ export async function resolveAddress(
   db: D1Database,
   input: AddressInput
 ): Promise<AddressResolutionResult> {
-  const { region, locality, municipalArea } = inferRegionAndLocality(input);
   const streetQuery = normalizeStreet(input.street);
   const houseQuery = normalizeHouse(input.house);
   const buildingQuery = normalizeBuilding(input.building);
-
-  const missingBase: string[] = [];
-  if (!locality && region !== "Санкт-Петербург") missingBase.push("locality");
-  if (!streetQuery.name) missingBase.push("street");
-  if (!houseQuery) missingBase.push("house");
 
   const rowsResult = await db
     .prepare(
@@ -317,16 +319,25 @@ export async function resolveAddress(
     )
     .all<AddressRow>();
   const allAddresses = (rowsResult.results ?? []).map(mapAddressRow);
+  const sameStreet = allAddresses.filter(row => {
+    const candidate = normalizeStreet(row.street);
+    return streetQuery.name === candidate.name && (!streetQuery.type || streetQuery.type === candidate.type);
+  });
+  // Only an initial, fully identifiable directory house may supply the city.
+  // A shared street always needs the customer to distinguish its localities.
+  const inferCity = input.infer_unique_locality && !input.locality && !input.region && houseQuery &&
+    new Set(sameStreet.map(row => row.locality)).size === 1 && sameStreet.some(row => normalizeHouse(row.house) === houseQuery);
+  const { region, locality, municipalArea } = inferRegionAndLocality(inferCity ? { ...input, locality: sameStreet[0].locality } : input);
+  const missingBase: string[] = [];
+  if (!locality && region !== "Санкт-Петербург") missingBase.push("locality");
+  if (!streetQuery.name) missingBase.push("street");
+  if (!houseQuery) missingBase.push("house");
 
   // Filter candidate matches in addresses DB when street + house are given
   const matched =
     streetQuery.name && houseQuery
-      ? allAddresses.filter((addr) => {
-          const candidate = normalizeStreet(addr.street);
-          const streetMatches = candidate.name === streetQuery.name &&
-            (!streetQuery.type || streetQuery.type === candidate.type);
-          const houseMatches = normalizeHouse(addr.house) === houseQuery;
-          if (!streetMatches || !houseMatches) return false;
+      ? sameStreet.filter((addr) => {
+          if (normalizeHouse(addr.house) !== houseQuery) return false;
           if (locality && normalizeText(addr.locality) !== normalizeText(locality)) {
             return false;
           }

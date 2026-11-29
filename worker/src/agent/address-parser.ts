@@ -133,7 +133,23 @@ function informationalLocation(text: string): boolean {
 }
 
 // undefined: ordinary turn; null: previous destination withdrawn; string: the explicitly intended destination.
+// A contrasted number qualifies the same address component. Remove its rejected
+// value before searching the sentence for street names or possible destinations.
+function normalizeAddressCorrection(value: string): string {
+  const text = normalizeNumbers(value);
+  const component = "(дом(?:е)?|корпус(?:е)?|строение)";
+  const number = "(\\d{1,4}(?:[/-]\\d+)?[а-я]?)";
+  return text
+    .replace(new RegExp("(?<![а-я])не\\s+" + component + "\\s*" + number + "\\s*,?\\s+а\\s+(?:\\1\\s*)?" + number, "gu"), "$1 $3")
+    .replace(new RegExp("(?<![а-я])" + component + "\\s+не\\s+" + number + "\\s*,?\\s+а\\s+(?:\\1\\s*)?" + number, "gu"), "$1 $3")
+    .replace(new RegExp("(?<![а-я])" + component + "\\s*" + number + "\\s*,?\\s+(?:а\\s+)?не\\s+(?:\\1\\s*)?" + number, "gu"), "$1 $2");
+}
+
 export function serviceAddressUpdate(text: string): string | null | undefined {
+  return intendedLocation(normalizeAddressCorrection(text));
+}
+
+function intendedLocation(text: string): string | null | undefined {
   if (informationalLocation(text)) return undefined;
   const deniedCity = /(?<![а-я])не\s+(?:(?:из|в)\s+)?(?:(?:город[еа]?|поселк[еа])\s+|(?:санкт[- ]?)?петербург|питер|спб|выборг)|не\s+в\s+[а-я-]{2,},?\s+а\s+в\s+/u.exec(text);
   if (deniedCity) {
@@ -192,14 +208,15 @@ export function readAddress(
   text: string,
   state: SessionState,
 ): AddressInput | null {
+  text = normalizeAddressCorrection(text);
   if (informationalLocation(text)) return null;
-  const changed = serviceAddressUpdate(text);
+  const changed = intendedLocation(text);
   if (changed === null) return {};
   const previous = changed === undefined ? state.addressInput : null;
   const pending = changed !== undefined ? null : state.pendingAddressField === undefined
     ? nextAddressField(state.resolvedAddress)
     : state.pendingAddressField;
-  const focus = destination(normalizeNumbers(changed ?? text));
+  const focus = destination(changed ?? text);
   if (focus === null) return {};
   text = focus;
   // After a detour, resume an outstanding field only when the reply identifies it or
@@ -292,10 +309,14 @@ export function readAddress(
   const houseTail = labelledHouse ? text.slice(labelledHouse.index! + labelledHouse[0].length) : "";
   const houseWord = labelledHouse && !/^\s*(?:[.,]\d|м(?:2|²)|кв\.?\s*м|квадрат|этаж|комнат|прибор|устройств|человек)/u.test(houseTail) ? labelledHouse[1] : undefined;
   const buildingOnly = /^(?:(?:это|у нас|у меня|наш|мой)\s+)?(?:(?:корпус|к\.?|строение)\s*\d{1,3}[а-я]?|без корпуса|корпуса нет|нет корпуса)[.!]?$/u.test(text);
-  const buildingInAddress = locationDeclared || !!houseWord || field === "house" || buildingOnly ||
+  const correctingBuilding = previous?.street && previous.house &&
+    /исправля|уточня|поправк|вместо|по документам|в документах|в договоре|по договору|правильн[а-я]* (?:номер|корпус)|перепутал/u.test(text) &&
+    /(?:корпус|строение|к\.)\s*\d{1,3}[а-я]?(?=[,;.!?]|$)/u.test(text);
+  const buildingInAddress = locationDeclared || !!houseWord || field === "house" || buildingOnly || correctingBuilding ||
     (field === "building" && !topicSignals(text).some(topic => topic !== "coverage")) ||
     /улиц[аеыу]|проспект|переулок|бульвар|набережн|шоссе|липовых аллей/u.test(text);
-  const buildingValue = buildingInAddress ? structure ? "стр. " + structure : building ?? (noBuilding ? "без корпуса" : undefined) : undefined;
+  const parsedBuilding = structure ? "стр. " + structure : building ?? (noBuilding ? "без корпуса" : undefined);
+  const buildingValue = buildingInAddress ? parsedBuilding : undefined;
   let street: string | undefined;
   let house: string | undefined;
   const alias = text.match(
@@ -403,8 +424,8 @@ export function readAddress(
       street,
       house: house ?? houseWord ?? (previous && !previous.street && outstanding === "street" && (!locality || !previous.locality || locality === previous.locality) ? previous.house : null),
       building: buildingValue ?? null,
-      locality:
-        locality ?? previous?.locality ?? (known && !state.addressInput && state.stage === "greeting" ? "Санкт-Петербург" : null),
+      locality: locality ?? previous?.locality ?? null,
+      ...(!locality && !state.addressInput && state.stage === "greeting" ? { infer_unique_locality: true } : {}),
       property_type: property ?? (previous && !previous.street ? previous.property_type : null),
     };
   if (alias && !known) return { locality: locality ?? previous?.locality, property_type: property };
@@ -412,7 +433,7 @@ export function readAddress(
   // A city plus a new, unparsed location is insufficient to identify a house. In particular,
   // matching the previous city's name or house number cannot establish the street.
   if (previous?.street && (houseWord || locality) && /(?:\sна\s+[а-я]|улиц[аеыу]|переул|алле[еяюи]|проезд|тупик|площад|дорог[аеуы]|проспект|бульвар|набережн)/u.test(text) &&
-      !/на (?:этой|той же|моей|нашей) улице/u.test(text))
+      !/(?:на|в|по) (?:этой|той же|моей|нашей) улице/u.test(text))
     return { locality: locality ?? previous.locality, house: houseWord, building: buildingValue, property_type: property };
   if (!previous)
     return locality || property || houseWord || buildingValue ? { locality, property_type: property, house: houseWord, building: buildingValue } : changed !== undefined ? {} : null;

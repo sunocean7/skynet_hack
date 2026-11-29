@@ -142,6 +142,7 @@ export function applyAddressToSessionState(
     displayedOffers: zoneChanged || houseChanged ? undefined : state.displayedOffers,
     generalConsultation: false,
     selectedTariffId: zoneChanged || houseChanged ? null : state.selectedTariffId,
+    requiresTariffConfirmation: moved ? false : state.requiresTariffConfirmation,
     routerCheck: zoneChanged || houseChanged ? null : state.routerCheck,
     keepCurrentRouter: zoneChanged || houseChanged ? false : state.keepCurrentRouter,
     selectedEquipmentIds: zoneChanged || houseChanged ? [] : state.selectedEquipmentIds,
@@ -168,6 +169,7 @@ export function applyTariffToSessionState(
     ...state,
     stage: "router",
     selectedTariffId: tariffId,
+    requiresTariffConfirmation: false,
     pendingFormForOnt: tariffChanged || periodDays !== state.selectedPeriodDays ? false : state.pendingFormForOnt,
     selectedPeriodDays: periodDays,
     routerCheck: tariffChanged ? null : state.routerCheck,
@@ -226,6 +228,7 @@ export async function prepareApplication(
 ): Promise<PreparedApplication> {
   const missingFields: string[] = [];
   const warnings: string[] = [];
+  if (state.requiresTariffConfirmation) missingFields.push("tariff_confirmation");
   if (state.equipmentChangePending || state.chosenRouterPurchaseId && !state.selectedEquipmentIds.includes(state.chosenRouterPurchaseId))
     missingFields.push("equipment_choice");
 
@@ -385,7 +388,9 @@ export async function prepareApplication(
       hardwareRevision: state.clientRouter?.hardware_revision ?? null,
       cableStatus: installedPorts ? (wiredLimit ? "limited" : installedPorts.wan && installedPorts.lan ? "ok" : "unknown") : state.routerCheck?.cableStatus ?? "unknown",
       cableLimitMbps: installedPorts?.limit ?? state.routerCheck?.cableLimitMbps ?? null,
-      wifiStatus: installedPorts?.wan && installedPorts.wan < tariff.download_mbps ? "limited_by_wan" : state.routerCheck?.wifiStatus ?? "unknown",
+      wifiStatus: installedPorts
+        ? installedPorts.wan && installedPorts.wan < tariff.download_mbps ? "limited_by_wan" : "unknown"
+        : state.routerCheck?.wifiStatus ?? "unknown",
       requiresOnt: state.routerCheck?.requiresOnt ?? resolution.technology === "PON",
       keepCurrentRouter: state.keepCurrentRouter,
       ...(state.clientRouter?.no_router && state.clientRouter.skipped && selectedRouters.length === 0
@@ -588,6 +593,7 @@ export async function requestCoverageCheck(
     sessionId: string;
     addressId?: string | null;
     addressText: string;
+    location?: AddressInput;
     leaseOwner?: string;
     reason: "address_not_in_db" | "no_available_offers" | "unknown_coverage";
     customerName: string;
@@ -617,6 +623,7 @@ export async function requestCoverageCheck(
   const snapshot = {
     addressId: params.addressId ?? null,
     addressText,
+    location: params.location,
     reason: params.reason,
     createdAt: now,
   };

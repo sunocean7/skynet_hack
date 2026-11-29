@@ -6,7 +6,7 @@ import {
 } from "../analytics/metrics.ts";
 import { runChatTurn, type LlmCaller } from "../agent/orchestrator.ts";
 import { normalizePhrase, readAddress } from "../agent/language.ts";
-import { formatAddressText, resolveAddress, sameServiceLocation } from "../domain/address.ts";
+import { coverageLocationKey, formatAddressText, resolveAddress, sameServiceLocation } from "../domain/address.ts";
 import {
   createInitialSessionState,
   QuoteConflictError,
@@ -20,7 +20,7 @@ import type { ChatClientAction, ChatTurnResult, Env, SessionState } from "../typ
 import { takeQuota } from "./quota.ts";
 
 type Body = Record<string, unknown>;
-type Session = { id: string; state: SessionState; addressDraftHash?: string };
+type Session = { id: string; state: SessionState; addressDraftHash?: string; coverageAddressHash?: string };
 type AddressDraft = { input: NonNullable<SessionState["addressInput"]>; formattedAddress: string };
 
 class HttpError extends Error {
@@ -166,8 +166,8 @@ async function authorize(
   if (!row) throw new HttpError("Сессия не найдена.", 404);
   if ((await digest(token)) !== row.session_token_hash)
     throw new HttpError("Ключ сессии не подходит.", 403);
-  const { addressVersion, addressDraftHash, chatWriteId: _writeId, ...stored } = JSON.parse(row.state_json) as
-    SessionState & { addressVersion?: number; addressDraftHash?: string; chatWriteId?: string };
+  const { addressVersion, addressDraftHash, coverageAddressHash, chatWriteId: _writeId, ...stored } = JSON.parse(row.state_json) as
+    SessionState & { addressVersion?: number; addressDraftHash?: string; coverageAddressHash?: string; chatWriteId?: string };
   const previous = stored.resolvedAddress;
   if (addressVersion !== addressStorageVersion && stored.addressInput && previous && !previous.address) {
     // Old rows sometimes contain the first indexed city or omit a building qualifier.
@@ -181,7 +181,7 @@ async function authorize(
           street: first.street, house: first.house, building: null, property_type: first.property_type }
       : { locality: unknownCity, property_type: stored.addressInput.property_type };
   }
-  return { id, state: await resumableState(db, stored), addressDraftHash };
+  return { id, state: await resumableState(db, stored), addressDraftHash, coverageAddressHash };
 }
 
 async function saveChatTurn(
@@ -191,6 +191,7 @@ async function saveChatTurn(
   state: SessionState,
   turn: ChatTurnResult,
   addressDraftHash?: string,
+  coverageAddressHash?: string,
 ) {
   const update = db
     .prepare(
@@ -199,7 +200,7 @@ async function saveChatTurn(
     AND ${holdsSessionLease}
   `,
     )
-    .bind(JSON.stringify({ ...state, addressDraftHash, addressVersion: addressStorageVersion, chatWriteId: owner }), new Date().toISOString(), id, id, owner);
+    .bind(JSON.stringify({ ...state, addressDraftHash, coverageAddressHash, addressVersion: addressStorageVersion, chatWriteId: owner }), new Date().toISOString(), id, id, owner);
   // A late turn cannot emit business events. A failed event rolls back the turn too.
   const [result] = await db.batch([update, ...chatMetricWrites(db, id, owner, turn)]);
   if (result.meta.changes !== 1)
@@ -459,7 +460,7 @@ export async function handleApiRequest(
         req,
         env,
         body,
-        async ({ id, state, addressDraftHash }, owner) => {
+        async ({ id, state, addressDraftHash, coverageAddressHash }, owner) => {
           // The open tab may return the previous address. Only recover the exact draft
           // issued to this session and still associated with its latest turn.
           const draftFingerprint = (draft: unknown) => digest(JSON.stringify([req.headers.get("X-Session-Token"), draft]));
@@ -498,7 +499,11 @@ export async function handleApiRequest(
           );
           const addressDraft: AddressDraft | null = needsDraft && turn.state.resolvedAddress
             ? { input, formattedAddress: turn.state.resolvedAddress.formattedAddress } : null;
-          await saveChatTurn(env.DB, id, owner, next, turn, addressDraft ? await draftFingerprint(addressDraft) : undefined);
+          const locationKey = coverageLocationKey(input);
+          const checkedThisTurn = turn.analyticsEvents.some(event => event.eventType === "address_checked");
+          const coverageHash = checkedThisTurn
+            ? (locationKey ? await draftFingerprint(locationKey) : undefined) : coverageAddressHash;
+          await saveChatTurn(env.DB, id, owner, next, turn, addressDraft ? await draftFingerprint(addressDraft) : undefined, coverageHash);
           if (turn.modelDecision) {
             try {
               await countModelDecision(env.DB, turn.modelDecision);
@@ -555,7 +560,7 @@ export async function handleApiRequest(
         req,
         env,
         body,
-        async ({ id, state }, owner) => {
+        async ({ id, state, coverageAddressHash }, owner) => {
           const fields = formFields(body, id);
           const addressText = field(body, "addressText", 250);
           try {
@@ -565,6 +570,17 @@ export async function handleApiRequest(
             handleValidation(error);
           }
           const linked = state.resolvedAddress;
+          const originalText = field(body, "originalAddressText", 250, false);
+          const parseFormLocation = (value: string) => readAddress(normalizePhrase(value), createInitialSessionState());
+          const entered = parseFormLocation(addressText);
+          const baseline = originalText ? parseFormLocation(originalText) : entered;
+          const original = baseline?.street && baseline.house ? baseline : entered;
+          if (original) original.locality ??= state.addressInput?.locality;
+          const originalKey = coverageLocationKey(original);
+          const hash = originalKey && await digest(JSON.stringify([req.headers.get("X-Session-Token"), originalKey]));
+          if (coverageAddressHash ? hash !== coverageAddressHash
+            : coverageLocationKey(state.addressInput) && !sameServiceLocation(original, state.addressInput))
+            throw new HttpError("Адрес в чате изменился. Вернитесь в чат и откройте форму для актуального дома.", 409);
           if (
             !linked ||
             linked.status === "needs_clarification" ||
@@ -574,22 +590,22 @@ export async function handleApiRequest(
             throw new HttpError("Сначала уточните адрес в чате.", 400);
           if (linked.coverageStatus === "demo_confirmed")
             throw new HttpError("По этому адресу доступен подбор тарифа.", 400);
-          const entered = readAddress(
-            normalizePhrase(addressText),
-            createInitialSessionState(),
-          );
           if (!entered?.street || !entered.house) {
             throw new HttpError(
               "Укажите улицу и номер дома для проверки.",
               400,
             );
           }
-          const checked = await resolveAddress(env.DB, {
+          const submittedLocation = {
             ...entered,
+            infer_unique_locality: false,
             locality: entered.locality ?? state.addressInput?.locality,
             property_type:
               entered.property_type ?? state.addressInput?.property_type,
-          });
+          };
+          if (!submittedLocation.locality || submittedLocation.locality === unknownCity)
+            throw new HttpError("Укажите населённый пункт в полном адресе для проверки.", 400);
+          const checked = await resolveAddress(env.DB, submittedLocation);
           if (checked.coverageStatus === "demo_confirmed")
             throw new HttpError("По этому адресу доступен подбор тарифа.", 400);
           if (
@@ -604,6 +620,8 @@ export async function handleApiRequest(
               leaseOwner: owner,
               addressId: checked.address?.id ?? null,
               addressText,
+              location: { locality: submittedLocation.locality, street: checked.address?.street ?? entered.street,
+                house: entered.house, building: entered.building ?? null },
               reason:
                 checked.coverageStatus === "unavailable"
                   ? "no_available_offers"

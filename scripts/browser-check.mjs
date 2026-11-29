@@ -127,7 +127,9 @@ try {
   const catalog = await browser.newPage({ viewport: { width: 1280, height: 820 } });
   const failedSegments = [];
   catalog.on("response", res => {
-    if (res.url().includes("/__next.") && !res.ok()) failedSegments.push(res.url());
+    // Workers Assets redirects unescaped $ characters to their canonical percent-encoded paths.
+    if (res.url().includes("/__next.") && res.status() >= 400)
+      failedSegments.push(res.status() + " " + res.url());
   });
   await catalog.goto(origin.href);
   await catalog.getByRole("button", { name: "Понятно" }).click();
@@ -174,7 +176,10 @@ try {
   await page.getByText(new RegExp(ticket)).waitFor();
   console.log("Browser: unknown coverage and operator receipts", coverage, ticket);
 
-  await page.setViewportSize({width:390,height:780});
+  await page.setViewportSize({width:320,height:568});
+  const titleFits = await page.locator(".skynet-bot-header-title strong, .skynet-bot-header-title small")
+    .evaluateAll(labels => labels.length === 2 && labels.every(label => label.scrollWidth <= label.clientWidth));
+  assert.ok(titleFits, "Chat title and subtitle should fit at 320px");
   const photo = page.locator("details.skynet-bot-photo");
   const file = photo.getByLabel("Выбрать фото", {exact:true});
   const model = photo.getByRole("textbox", {name:"Модель роутера"});

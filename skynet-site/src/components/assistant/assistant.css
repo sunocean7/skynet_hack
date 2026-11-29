@@ -929,6 +929,14 @@
   }
 }
 
+@media (max-width: 375px) {
+  .skynet-bot-root .skynet-bot-header-title strong,
+  .skynet-bot-root .skynet-bot-header-title small {
+    white-space: normal;
+    line-height: 1.2;
+  }
+}
+
 .skynet-bot-photo {
   padding: 8px 14px;
   background: #fff;

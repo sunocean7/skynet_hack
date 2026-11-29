@@ -54,6 +54,7 @@ import {
   asksForUnlistedPeriod,
   comparePrepayment,
   namedTariffs,
+  quotedTariffPrice,
   normalizeTariff,
   selectsTariff,
   replacementModel,
@@ -449,6 +450,7 @@ async function handleClientAction(
       address: "адрес",
       address_confirmation: "подтверждение покрытия",
       tariff: "выбранный тариф",
+      tariff_confirmation: "подтверждение тарифа по актуальной цене",
       valid_tariff: "доступный тариф",
       equipment: "комплект оборудования",
       equipment_choice: "подтверждённая модель для замены",
@@ -656,7 +658,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   }
   // Consultations can use the customer's facts without treating a product in the enquiry as owned.
   const covered = state.resolvedAddress?.coverageStatus === "demo_confirmed";
-  const ownRouterUpdate = profile.routerModel || profile.routerPurchaseYear || profile.routerReportedWanMbps || revision;
+  const ownRouterUpdate = profile.routerModel || profile.routerPurchaseYear || profile.routerReportedWanMbps ||
+    profile.routerReportedLanMbps || profile.routerReportedPortMbps || revision;
   if (!commercialRouter && (replacement === undefined || replacement === false) && !uncertain && !commit &&
       (asking || !covered && profile.routerModel) && !addr &&
       (!covered || !ownRouterUpdate || followsDeviceStatement(speech.enquiry))) {
@@ -698,14 +701,20 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     /не знаю.{0,14}(?:модель|роутер)|(?:роутер|модель).{0,12}не знаю|коробочк|мигает|фото.{0,12}роутер|проверить роутер/.test(
       text,
     ) && !/позже|пропус/.test(text);
-  const tariffName = names.length === 1 ? names[0] : undefined;
+  let tariffName = names.length === 1 ? names[0] : undefined;
   const billing = billingIntent(text);
+  if (billing.rejected.includes(result.state.selectedPeriodDays ?? 30) && !billing.periods.length) {
+    result.state = { ...result.state, selectedPeriodDays: null, confirmed: false,
+      requiresTariffConfirmation: !!result.state.selectedTariffId || result.state.requiresTariffConfirmation };
+    if (billing.rejected.includes(30))
+      return finish("Понял, помесячная оплата вам не подходит. За какой срок проверить доступный платёж — 90, 180 или 365 дней?");
+  }
   const period =
     billing.target ??
     (/оплат|сколько|стоимост|цен[ауы]|плат[еияё]|(?:на|за) (?:год|месяц|полгода|квартал)/.test(text)
       ? billing.periods[0]
       : undefined) ??
-    text.match(/(?:^|\D)(30|90|180|365)\s*(?:дн|ден|сут)/)?.[1];
+    (billing.rejected.length ? undefined : text.match(/(?:^|\D)(30|90|180|365)\s*(?:дн|ден|сут)/)?.[1]);
   if (isStreetPlaceholder(text)) {
     if (state.addressInput?.street) {
       if (state.resolvedAddress?.missingFields.includes("house")) result.actionRequired = "clarify_address";
@@ -755,6 +764,23 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     if (applied.blocked && !(tariffName && commit)) return finish("");
   }
   const resolution = result.state.resolvedAddress;
+  const orderFormRequested = requestsOrderForm(text);
+  const statedPayment = quotedTariffPrice(speech.statements);
+  if ((commit || orderFormRequested) && statedPayment !== null && resolution?.coverageStatus === "demo_confirmed" && resolution.zoneId) {
+    const days = Number(period ?? result.state.selectedPeriodDays ?? 30) as PeriodDays;
+    const offers = await getAvailableOffers({ db: env.DB, zoneId: resolution.zoneId, resolution, needs: result.state.needs, periodDays: days, currentDateIso: today });
+    const eligible = offers.availableTariffs.filter(item => item.canOrderDirectly && item.selectedPaymentRub === statedPayment &&
+      (!tariffName || normalizeTariff(item.tariff.name) === tariffName));
+    const match = eligible.find(item => item.tariff.id === result.state.selectedTariffId) ?? (eligible.length === 1 ? eligible[0] : null);
+    if (!match) {
+      result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
+      if (eligible.length) result.cards.push(...eligible.slice(0, 3).map(item => evaluatedTariffToCard(item)));
+      return finish(eligible.length
+        ? "За " + statedPayment + " ₽ есть несколько тарифов. Выберите нужную карточку, чтобы я подготовил форму с верными условиями."
+        : "Платёж " + statedPayment + " ₽ за " + days + " дней для такого выбора по адресу не подтверждён. Уточните тариф или выберите карточку с актуальной ценой.");
+    }
+    tariffName = normalizeTariff(match.tariff.name);
+  }
   if (addr && !commit && resolution?.coverageStatus === "demo_confirmed") {
     const advice = await consultSpeed();
     if (advice) return advice;
@@ -1021,10 +1047,12 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     });
     const tariff = [...options.availableTariffs, ...options.unavailableTariffs]
       .find(item => normalizeTariff(item.tariff.name) === tariffName);
-    if (!tariff || !tariff.canOrderDirectly)
+    if (!tariff || !tariff.canOrderDirectly) {
+      if (commit || orderFormRequested) result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
       return finish(
         tariff?.availabilityReason ?? "Этот тариф нельзя оформить по вашему адресу. Могу показать доступные варианты.",
       );
+    }
     if (billing.compare) {
       const comparison = comparePrepayment(tariff.tariff, billing.periods);
       if (comparison) return finish(comparison);
@@ -1034,7 +1062,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
         "Какой один срок оплаты выбрать? Предыдущие условия пока сохранены.",
       );
     if (
-      (commit && !(billing.periods.length && billing.hypothetical)) ||
+      ((commit || (orderFormRequested && statedPayment !== null)) && !(billing.periods.length && billing.hypothetical)) ||
       billing.target
     ) {
       const chosen = await act({
@@ -1107,6 +1135,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     ("routerModel" in profile ||
       "routerPurchaseYear" in profile ||
       "routerReportedWanMbps" in profile ||
+      "routerReportedLanMbps" in profile ||
+      "routerReportedPortMbps" in profile ||
       "noRouter" in profile);
   const wantsKeep =
     /остав[а-я]* (?:свой|старый|текущий)|обойдусь своим/.test(text) && !asking;

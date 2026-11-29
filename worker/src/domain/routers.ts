@@ -19,14 +19,18 @@ export async function installedRouterPorts(db: D1Database, state: SessionState) 
   const device = own.model ? await getRouterSpecs(db, own.model, own.hardware_revision) : null;
   const wan = device?.wan_port_mbps ?? own.reported_wan_mbps;
   const lan = device?.max_lan_port_mbps ?? own.reported_lan_mbps;
-  if (!wan && !lan) return null;
-  const limit = Math.min(wan ?? Infinity, lan ?? Infinity);
-  return { label: device?.model ?? own.model ?? "вашего роутера", wan, lan, limit };
+  const unspecified = wan && lan ? null : own.reported_port_mbps;
+  if (!wan && !lan && !unspecified) return null;
+  const limit = Math.min(wan ?? Infinity, lan ?? Infinity, unspecified ?? Infinity);
+  return { label: device?.model ?? own.model ?? "вашего роутера", wan, lan, unspecified, limit };
 }
 
 export function installedRouterWarning(ports: NonNullable<Awaited<ReturnType<typeof installedRouterPorts>>>, speed: number): string {
+  if (ports.unspecified && ports.limit === ports.unspecified && !ports.lan && !ports.wan)
+    return `Вы указали порты ${ports.label} на ${ports.unspecified} Мбит/с. При тарифе до ${speed} Мбит/с соединение через такой порт ограничено его номиналом. Для оценки интернета по Wi-Fi уточните скорость входа WAN.`;
   return "При тарифе до " + speed + " Мбит/с порты " + ports.label + " (" +
-    [ports.wan ? "WAN " + ports.wan + " Мбит/с" : "", ports.lan ? "LAN " + ports.lan + " Мбит/с" : ""].filter(Boolean).join(", ") +
+    [ports.wan ? "WAN " + ports.wan + " Мбит/с" : "", ports.lan ? "LAN " + ports.lan + " Мбит/с" : "",
+      ports.unspecified ? "указанные порты " + ports.unspecified + " Мбит/с" : ""].filter(Boolean).join(", ") +
     ") ограничат соединение компьютера по кабелю до " + ports.limit + " Мбит/с по номиналу." +
     (ports.wan && ports.wan < speed ? " Вход WAN также ограничит суммарный интернет по Wi-Fi до " + ports.wan + " Мбит/с." : "");
 }
@@ -211,6 +215,7 @@ export async function checkRouterCompatibility(
     purchaseYear,
     reportedWanMbps,
     reportedLanMbps,
+    reportedPortMbps,
     reportedWifi,
     noRouter,
     tariffSpeedMbps,
@@ -266,7 +271,8 @@ export async function checkRouterCompatibility(
   if (!router) {
     const wan = typeof reportedWanMbps === "number" ? reportedWanMbps : null;
     const lan = typeof reportedLanMbps === "number" ? reportedLanMbps : null;
-    const knownLimits = [wan, lan].filter((v): v is number => typeof v === "number");
+    const unspecified = wan !== null && lan !== null ? null : reportedPortMbps;
+    const knownLimits = [wan, lan, unspecified].filter((v): v is number => typeof v === "number");
     const cableLimitMbps = knownLimits.length > 0 ? Math.min(...knownLimits) : null;
 
     let cableStatus: "ok" | "limited" | "unknown" = "unknown";
@@ -308,7 +314,7 @@ export async function checkRouterCompatibility(
 
     const baseExplanation =
       cableStatus === "limited" && cableLimitMbps !== null
-        ? `При тарифе ${tariffSpeedMbps} Мбит/с указанный порт ограничивает соединение по кабелю до ${cableLimitMbps} Мбит/с. ${wan !== null && wan < tariffSpeedMbps ? "Вход WAN также ограничит интернет по Wi-Fi до " + wan + " Мбит/с." : "По скорости LAN нельзя определить предел Wi-Fi."} Текущий роутер можно оставить.`
+        ? `При тарифе ${tariffSpeedMbps} Мбит/с соединение по кабелю через указанный порт ограничено его номиналом ${cableLimitMbps} Мбит/с. ${wan !== null && wan < tariffSpeedMbps ? "Вход WAN также ограничит интернет по Wi-Fi до " + wan + " Мбит/с." : lan !== null ? "По скорости LAN нельзя определить предел Wi-Fi." : "Для оценки интернета по Wi-Fi уточните скорость входа WAN."} Текущий роутер можно оставить.`
         : cableStatus === "ok"
           ? `По названным параметрам портов (${wan} Мбит/с) ваш текущий роутер подходит для тарифа ${tariffSpeedMbps} Мбит/с.`
           : `Совместимость текущего роутера не подтверждена. Для тарифа ${tariffSpeedMbps} Мбит/с рекомендуются порты от ${requiredSpecs.minWanMbps} Мбит/с и ${requiredSpecs.recommendedWifi}.${yearHint} Вы можете использовать текущий роутер как есть или сравнить его с моделью из каталога.`;
