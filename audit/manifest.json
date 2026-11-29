@@ -17,7 +17,7 @@
     },
     {
       "file": "prices.json",
-      "sha256": "1846c76491b6566e179acec497143b0fdeb47bc21058972a61a696bd9b6ec42a",
+      "sha256": "6c91c4e9699cd39e8c48e1759138d91d8bcd72a7e1517c614851a8564841c879",
       "cases": 25,
       "steps": 101
     },
