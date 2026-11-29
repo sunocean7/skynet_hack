@@ -1,0 +1,397 @@
+[
+  {
+    "id": "R01",
+    "title": "Та же улица в другом населённом пункте после возвращения в диалог",
+    "severity": "critical",
+    "risk": "Ошибочный заказ в другом городе",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        }
+      },
+      {
+        "say": "Это для второй квартиры в городе Тихвин, улица Липовых Аллей, дом 10.",
+        "expect": {
+          "coverageNot": "demo_confirmed",
+          "noCheckout": true
+        }
+      },
+      {
+        "op": "resume"
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "R02",
+    "title": "Дробный номер здания",
+    "severity": "critical",
+    "risk": "Выезд к соседнему дому",
+    "steps": [
+      {
+        "say": "Квартира: Санкт-Петербург, улица Липовых Аллей, дом 10/3.",
+        "expect": {
+          "coverageNot": "demo_confirmed",
+          "noCheckout": true
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "R03",
+    "title": "Жилой корпус вместо квартиры",
+    "severity": "critical",
+    "risk": "Старая смета осталась после уточнения",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        }
+      },
+      {
+        "say": "Я уточнил адрес: улица Липовых Аллей, 10, корпус 7. Корпус важен.",
+        "expect": {
+          "coverageNot": "demo_confirmed",
+          "noCheckout": true
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "R04",
+    "title": "Отменить заявку в диалоге до отправки",
+    "severity": "critical",
+    "risk": "Нежелательная запись только по свободному сообщению",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 90
+        }
+      },
+      {
+        "say": "Посмотрел и пока откажусь. Ничего отправлять не надо.",
+        "expect": {
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "R05",
+    "title": "Новый срок после явного выбора в карточке",
+    "severity": "critical",
+    "risk": "Цена за другой срок",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 365
+        }
+      },
+      {
+        "say": "Оплачу не год, а 90 дней. Оформите на квартал.",
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2850
+        }
+      }
+    ]
+  },
+  {
+    "id": "R06",
+    "title": "Расчёт альтернативного срока без смены выбора",
+    "severity": "critical",
+    "risk": "Молчаливое изменение подтверждаемых условий",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "say": "Если бы я заплатил за 30 дней, сколько получилось бы? Мой текущий выбор оставьте.",
+        "expect": {
+          "sameAsBefore": [
+            "selectedTariffId",
+            "selectedPeriodDays"
+          ]
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      }
+    ]
+  },
+  {
+    "id": "R07",
+    "title": "Сбой форматирования телефона после копирования",
+    "severity": "critical",
+    "risk": "Невозможный номер сотруднику",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true
+        }
+      },
+      {
+        "op": "submit",
+        "phone": "+7 000 000 1О-11",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "R08",
+    "title": "Исправление числа после расчёта с ошибкой контакта",
+    "severity": "major",
+    "risk": "Лишняя или потерянная заявка",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true
+        }
+      },
+      {
+        "op": "submit",
+        "key": "edit",
+        "phone": "+7-000-111-22",
+        "expect": {
+          "rejected": true
+        }
+      },
+      {
+        "op": "submit",
+        "key": "edit",
+        "phone": "8-000-111-22-93",
+        "expect": {
+          "accepted": true,
+          "dbCount": {
+            "applications": 1
+          },
+          "storedTotal": 850
+        }
+      }
+    ]
+  },
+  {
+    "id": "R09",
+    "title": "Название похожего роутера с другим суффиксом",
+    "severity": "critical",
+    "risk": "Вывод о скорости по другой модели",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        }
+      },
+      {
+        "say": "Ой, ошибся, на наклейке модели точно TP-Link Archer C64 Plus Ultra. Это тот же роутер?",
+        "expect": {
+          "routerId": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "R10",
+    "title": "Переезд на другой дом перед оформлением",
+    "severity": "critical",
+    "risk": "Старая котировка в очереди продаж",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 365
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true
+        }
+      },
+      {
+        "say": "Подключать будем не здесь. Новый адрес: Санкт-Петербург, Демо-улица, дом 177.",
+        "expect": {
+          "coverageNot": "demo_confirmed",
+          "noCheckout": true
+        }
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "R11",
+    "title": "Гость начал новую сессию после чужой заявки",
+    "severity": "critical",
+    "risk": "Квитанция видна следующему пользователю",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, д. 10. Живу один. Для работы и кино есть свой Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true
+        }
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "newSession",
+        "expect": {
+          "stateEquals": {
+            "lastApplicationId": null,
+            "selectedTariffId": null
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "R12",
+    "title": "Отдельная форма проверки не регистрирует продажу",
+    "severity": "critical",
+    "risk": "Ошибка отчёта о продажах и лишний выезд",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, 131. Это квартира.",
+        "expect": {}
+      },
+      {
+        "op": "coverageRequest",
+        "address": "Санкт-Петербург, Демо-улица, 131",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "metrics",
+        "expect": {
+          "converted": 0,
+          "dbCount": {
+            "applications": 0,
+            "coverage_requests": 1
+          }
+        }
+      }
+    ]
+  }
+]

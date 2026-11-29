@@ -27,5 +27,10 @@
       "cases": 25,
       "steps": 104
     }
-  ]
+  ],
+  "transfer": {
+    "file": "transfer.json",
+    "sha256": "1d643a109000737b1985825b0ccd1a2f6ebea5294ef1ed7a6a491227a0ccd8ce",
+    "cases": 12
+  }
 }
