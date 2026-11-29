@@ -8,14 +8,15 @@
   "assets": {
     "directory": "./skynet-site/out",
     "binding": "ASSETS",
-    "run_worker_first": ["/api/*"]
+    "run_worker_first": [
+      "/api/*"
+    ]
   },
   "vars": {
     "LLM_PROVIDER": "openai-compatible",
     "LLM_BASE_URL": "https://api.groq.com/openai/v1",
     "LLM_MODEL": "qwen/qwen3.8-27b",
-    "LLM_FALLBACK_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast",
-    "DEMO_DATE_OVERRIDE": "2026-11-28"
+    "LLM_FALLBACK_MODEL": "@cf/meta/llama-3.3-70b-instruct-fp8-fast"
   },
   "d1_databases": [
     {
@@ -33,5 +34,22 @@
       "binding": "VECTORIZE",
       "index_name": "skynet-rag"
     }
-  ]
+  ],
+  "env": {
+    "local": {
+      "name": "skynet-assistant-local",
+      "vars": {
+        "LLM_PROVIDER": "offline",
+        "DEMO_DATE_OVERRIDE": "2026-11-28"
+      },
+      "d1_databases": [
+        {
+          "binding": "DB",
+          "database_name": "skynet-assistant-local",
+          "database_id": "00000000-0000-4000-8000-000000000001",
+          "migrations_dir": "worker/migrations"
+        }
+      ]
+    }
+  }
 }

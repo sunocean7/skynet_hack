@@ -156,6 +156,7 @@ export interface ApplicationSnapshot {
     ontMode: "buy" | "rent" | "client_has_ont" | null;
   };
   equipment: ApplicationEquipmentItem[];
+  totalDueNowRub: number | null;
   totalEquipmentPurchaseRub: number;
   totalEquipmentMonthlyRub: number;
 }
@@ -259,6 +260,7 @@ export type ChatCard =
     }
   | {
       type: "application_summary";
+      quoteVersion?: string | null;
       ready: boolean;
       missingFields: string[];
       warnings: string[];
@@ -290,6 +292,7 @@ export interface ChatMessageRecord {
 }
 
 export interface ChatApiResponse {
+  degraded?: boolean;
   sessionId: string;
   reply: string;
   state: SessionState;
@@ -298,36 +301,19 @@ export interface ChatApiResponse {
   actionRequired: "none" | "open_application_form" | "open_coverage_form" | "clarify_address";
 }
 
-export interface ApplicationRecord {
+export interface Receipt {
   id: string;
-  idempotency_key: string;
-  address_text: string;
-  tariff_id: string;
-  period_days: PeriodDays | null;
-  total_payment_rub: number | null;
-  snapshot: ApplicationSnapshot;
-  customer_name: string;
-  customer_phone: string;
   status: string;
-  created_at: string;
 }
 
-export interface CoverageRequestRecord {
-  id: string;
-  idempotency_key: string;
-  address_text: string;
-  reason: "address_not_in_db" | "no_available_offers" | "unknown_coverage";
-  customer_name: string;
-  customer_phone: string;
-  status: string;
-  created_at: string;
-}
+export type ApplicationRecord = Receipt;
+export type CoverageRequestRecord = Receipt;
 
 export interface HandoffSummary {
-  sessionId: string;
-  reason: string;
-  address: string | null;
+  coverageStatus: CoverageStatus | null;
+  technology: Technology | null;
   selectedTariffId: string | null;
-  contactPhone: string;
-  channel: string;
+  selectedPeriodDays: number | null;
+  routerModel: string | null;
+  routerStatus: string | null;
 }

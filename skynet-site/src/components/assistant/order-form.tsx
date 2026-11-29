@@ -31,6 +31,8 @@ export function OrderForm({
   creds,
   state,
   snapshot,
+  quoteVersion,
+  refreshQuote,
   onBack,
   onSubmittedApplication,
   onSubmittedCoverage,
@@ -39,6 +41,8 @@ export function OrderForm({
   creds: StoredSessionCreds;
   state: SessionState;
   snapshot: ApplicationSnapshot | null;
+  quoteVersion: string | null;
+  refreshQuote: () => Promise<void>;
   onBack: () => void;
   onSubmittedApplication: (app: ApplicationRecord) => void;
   onSubmittedCoverage: (cov: CoverageRequestRecord) => void;
@@ -49,7 +53,7 @@ export function OrderForm({
   const [addressOverride, setAddressOverride] = useState(
     state.resolvedAddress?.formattedAddress ?? ""
   );
-  const [comment, setComment] = useState("");
+  const [stale, setStale] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -69,7 +73,7 @@ export function OrderForm({
       setError("Укажите ваше имя (минимум 2 символа).");
       return;
     }
-    if (customerPhone.replace(/\D/g, "").length < 10) {
+    if (!/^(?:[78]\d{10}|\d{10})$/.test(customerPhone.replace(/\D/g, ""))) {
       setError("Введите корректный номер телефона (10–11 цифр).");
       return;
     }
@@ -81,12 +85,14 @@ export function OrderForm({
     setSubmitting(true);
     try {
       if (mode === "application") {
+        if (!quoteVersion) throw new Error("Расчёт устарел");
         const res = await submitApplication({
+          quoteVersion,
           creds,
           idempotencyKey,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
-          comment: comment.trim() || undefined,
+          consent: confirmed,
         });
         setSubmittedApp(res.application);
         onSubmittedApplication(res.application);
@@ -105,12 +111,16 @@ export function OrderForm({
           reason: coverageReason,
           customerName: customerName.trim(),
           customerPhone: customerPhone.trim(),
-          comment: comment.trim() || undefined,
+          consent: confirmed,
         });
         setSubmittedCov(res.coverageRequest);
         onSubmittedCoverage(res.coverageRequest);
       }
     } catch (err) {
+      if (err instanceof ApiClientError && err.status === 409 && mode === "application") {
+        setStale(true);
+        setConfirmed(false);
+      }
       setError(
         err instanceof ApiClientError
           ? err.message
@@ -121,50 +131,13 @@ export function OrderForm({
     }
   }
 
-  if (submittedApp) {
+  const receipt = submittedApp ?? submittedCov;
+  if (receipt) {
     return (
-      <div className="skynet-bot-form-result">
+      <div className="skynet-bot-form-result" role="status">
         <CheckCircle2 size={28} className="skynet-bot-ok-icon" aria-hidden="true" />
-        <h3>Заявка сохранена</h3>
-        <p>
-          Номер обращения: <strong>{submittedApp.id}</strong> (статус:{" "}
-          <code>{submittedApp.status}</code>)
-        </p>
-        <div className="skynet-bot-snapshot">
-          <div><span>Адрес:</span> {submittedApp.address_text}</div>
-          <div>
-            <span>Тариф:</span> {submittedApp.snapshot.tariff.name} (до{" "}
-            {submittedApp.snapshot.tariff.downloadMbps} Мбит/с)
-          </div>
-          {submittedApp.total_payment_rub !== null && (
-            <div>
-              <span>Оплата:</span> {formatRub(submittedApp.total_payment_rub)} за{" "}
-              {submittedApp.period_days} дн.
-            </div>
-          )}
-          <div><span>Контакт:</span> {submittedApp.customer_name}, {submittedApp.customer_phone}</div>
-        </div>
-        <button type="button" className="skynet-bot-btn skynet-bot-btn--primary" onClick={onBack}>
-          Вернуться в диалог
-        </button>
-      </div>
-    );
-  }
-
-  if (submittedCov) {
-    return (
-      <div className="skynet-bot-form-result">
-        <CheckCircle2 size={28} className="skynet-bot-ok-icon" aria-hidden="true" />
-        <h3>Запрос проверки отправлен</h3>
-        <p>
-          Номер обращения: <strong>{submittedCov.id}</strong> (статус:{" "}
-          <code>{submittedCov.status}</code>)
-        </p>
-        <div className="skynet-bot-snapshot">
-          <div><span>Адрес:</span> {submittedCov.address_text}</div>
-          <div><span>Причина:</span> {submittedCov.reason}</div>
-          <div><span>Контакт:</span> {submittedCov.customer_name}, {submittedCov.customer_phone}</div>
-        </div>
+        <h3>{submittedApp ? "Заявка сохранена" : "Запрос проверки сохранён"}</h3>
+        <p>Номер обращения <strong>{receipt.id}</strong></p>
         <button type="button" className="skynet-bot-btn skynet-bot-btn--primary" onClick={onBack}>
           Вернуться в диалог
         </button>
@@ -219,7 +192,7 @@ export function OrderForm({
           )}
           <div>
             <span>Ваш роутер:</span>{" "}
-            {snapshot.router.clientModel || "не указан"} ({snapshot.router.cableStatus})
+            {snapshot.router.clientModel || "не указан"}
             {snapshot.router.keepCurrentRouter ? " — оставляем текущий" : ""}
           </div>
           {snapshot.equipment.length > 0 && (
@@ -229,6 +202,11 @@ export function OrderForm({
                 .map((e) => `${e.model} (${formatRub(e.priceRub)})`)
                 .join(", ")}
             </div>
+          )}
+          <div><strong>К оплате при подключении · {formatRub(snapshot.totalDueNowRub)}</strong></div>
+          {snapshot.totalEquipmentMonthlyRub > 0 && <div>Аренда оборудования · {formatRub(snapshot.totalEquipmentMonthlyRub)}/мес</div>}
+          {snapshot.tariff.promotion?.after_promo_price_rub != null && (
+            <div>После акции · {formatRub(snapshot.tariff.promotion.after_promo_price_rub)}/мес</div>
           )}
           {snapshot.tariff.unknownConditions.length > 0 && (
             <div className="skynet-bot-warning">
@@ -261,7 +239,7 @@ export function OrderForm({
           value={customerName}
           onChange={(e) => setCustomerName(e.target.value)}
           placeholder="Как к вам обращаться"
-          autoComplete="name"
+          autoComplete="off" maxLength={80}
           required
         />
       </div>
@@ -274,21 +252,12 @@ export function OrderForm({
           value={customerPhone}
           onChange={(e) => setCustomerPhone(e.target.value)}
           placeholder="+7 (921) 000-00-00"
-          autoComplete="tel"
+          autoComplete="off" maxLength={24}
           required
         />
       </div>
 
-      <div className="skynet-bot-field">
-        <label htmlFor="skynet-order-comment">Комментарий (необязательно)</label>
-        <textarea
-          id="skynet-order-comment"
-          rows={2}
-          value={comment}
-          onChange={(e) => setComment(e.target.value)}
-          placeholder="Удобное время звонка или уточнение по подъезду"
-        />
-      </div>
+      <small>Для конкурсного стенда введите вымышленные имя и телефон.</small>
 
       <label className="skynet-bot-checkbox">
         <input
@@ -309,9 +278,14 @@ export function OrderForm({
         </div>
       )}
 
+      {stale && (
+        <button type="button" className="skynet-bot-btn" onClick={async () => {
+          await refreshQuote();
+        }}>Посмотреть актуальные условия</button>
+      )}
       <button
         type="submit"
-        disabled={submitting}
+        disabled={submitting || stale || !confirmed}
         className="skynet-bot-btn skynet-bot-btn--primary skynet-bot-btn--full"
       >
         {submitting ? (

@@ -87,9 +87,9 @@ export function AssistantCards({
                       <button
                         key={p}
                         type="button"
-                        disabled={busy}
+                        disabled={busy || !card.isAvailableForAddress}
                         className={`skynet-bot-period-btn ${active ? "is-active" : ""}`}
-                        onClick={() => onAction({ type: "select_period", periodDays: p })}
+                        onClick={() => onAction({ type: "select_tariff", tariffId: card.tariffId, periodDays: p })}
                       >
                         {p} дн · {formatMoney(price)}
                       </button>
@@ -108,6 +108,7 @@ export function AssistantCards({
                 <div className="skynet-bot-meta-line">
                   Пополнение для активации: {formatMoney(card.promotion.activation_topup_rub)} ·
                   Подключить до {card.promotion.connect_by}
+                  {card.promotion.after_promo_price_rub != null && <> · После акции {formatMoney(card.promotion.after_promo_price_rub)}/мес</>}
                 </div>
               )}
 
@@ -342,6 +343,7 @@ export function AssistantCards({
                       {card.snapshot.tariff.periodDays} дн.
                     </div>
                   )}
+                  <div><strong>К оплате при подключении · {formatMoney(card.snapshot.totalDueNowRub)}</strong></div>
                   {card.snapshot.equipment.length > 0 && (
                     <div>
                       <span>Оборудование:</span>{" "}
@@ -365,6 +367,7 @@ export function AssistantCards({
                   <button
                     type="button"
                     className="skynet-bot-btn skynet-bot-btn--primary"
+                    disabled={busy}
                     onClick={onOpenOrderForm}
                   >
                     Открыть форму заявки

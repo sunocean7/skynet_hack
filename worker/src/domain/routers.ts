@@ -63,41 +63,23 @@ export async function getRouterSpecs(
   const routers = (rows.results ?? []).map(mapRouterRow);
 
   const compactQuery = norm.replace(/\s+/g, "");
-  const match = routers.find((router) => {
-    const modelNorm = normalizeModelQuery(router.model);
-    const idNorm = normalizeModelQuery(router.id);
-    const compactModel = modelNorm.replace(/\s+/g, "");
-    const compactId = idNorm.replace(/\s+/g, "");
-
-    if (
-      modelNorm === norm ||
-      idNorm === norm ||
-      compactModel === compactQuery ||
-      compactId === compactQuery
-    ) {
-      return true;
-    }
-    if (
-      compactQuery.length >= 4 &&
-      (compactModel.includes(compactQuery) || compactId.includes(compactQuery))
-    ) {
-      return true;
-    }
-    return false;
+  const matches = routers.filter((router) => {
+    // A brand or a partial model does not identify its ports. Pack size describes an offer.
+    const base = router.model.replace(/\s*\(\d+[- ]pack\)\s*$/i, "");
+    const withoutBrand = base.slice(base.indexOf(" ") + 1);
+    const modelCode = withoutBrand.replace(/^(?:Archer\s+|TL-)/i, "");
+    const aliases = [base, router.model, router.id, withoutBrand, modelCode];
+    return aliases.some((alias) => normalizeModelQuery(alias).replace(/\s+/g, "") === compactQuery);
   });
-
-  if (!match) return null;
-
-  if (hardwareRevision && match.id === "cudy-wr3000") {
-    const rev = hardwareRevision.trim();
-    if (rev === "1.0" || rev === "2.0") {
-      return {
-        ...match,
-        hardware_revision: rev,
-      };
-    }
+  if (matches.length !== 1) return null;
+  const match = matches[0];
+  const revision = hardwareRevision?.trim().replace(/^v(?:er)?\.?\s*/i, "");
+  if (match.hardware_revision && revision !== match.hardware_revision) return null;
+  if (revision && match.id === "cudy-wr3000") {
+    if (!["1", "1.0", "2", "2.0"].includes(revision)) return null;
+    return { ...match, hardware_revision: revision.includes(".") ? revision : revision + ".0" };
   }
-
+  if (revision && revision !== match.hardware_revision) return null;
   return match;
 }
 
@@ -215,7 +197,11 @@ export async function checkRouterCompatibility(
 
   const requiredSpecs = buildRequiredRouterSpecs(tariffSpeedMbps, technology);
   const recommendedRouters = await getRouterOffers(db, tariffSpeedMbps);
-  const ontDevice = await getOntDevice(db);
+  const ontDevice = technology === "PON" ? await getOntDevice(db) : null;
+  const ontDescription = ontDevice
+    ? [ontDevice.model, ontDevice.offer?.price_rub != null ? `покупка ${ontDevice.offer.price_rub} ₽` : null,
+        ontDevice.offer?.monthly_rent_rub != null ? `аренда ${ontDevice.offer.monthly_rent_rub} ₽/мес` : null].filter(Boolean).join(", ")
+    : "совместимый оптический терминал";
 
   if (noRouter) {
     const unknownConditions: string[] = [
@@ -223,7 +209,7 @@ export async function checkRouterCompatibility(
     ];
     if (technology === "PON") {
       unknownConditions.push(
-        "Для линии PON дополнительно потребуется оптический терминал ONT (Eltex NTU-1L: 1800 ₽ покупка или 100 ₽/мес)."
+        `Для линии PON дополнительно потребуется оптический терминал ONT (${ontDescription}).`
       );
     }
     return {
@@ -252,11 +238,12 @@ export async function checkRouterCompatibility(
     };
   }
 
-  const router = modelQuery ? await getRouterSpecs(db, modelQuery, hardwareRevision) : null;
+  const device = modelQuery ? await getRouterSpecs(db, modelQuery, hardwareRevision) : null;
+  const router = device?.device_role === "router" ? device : null;
 
   if (!router) {
     const wan = typeof reportedWanMbps === "number" ? reportedWanMbps : null;
-    const lan = typeof reportedLanMbps === "number" ? reportedLanMbps : wan;
+    const lan = typeof reportedLanMbps === "number" ? reportedLanMbps : null;
     const knownLimits = [wan, lan].filter((v): v is number => typeof v === "number");
     const cableLimitMbps = knownLimits.length > 0 ? Math.min(...knownLimits) : null;
 
@@ -271,7 +258,7 @@ export async function checkRouterCompatibility(
     if (cableStatus === "unknown") {
       unknownConditions.push(
         modelQuery
-          ? `Модель «${modelQuery}» отсутствует в справочнике SkyNet — номиналы портов и Wi-Fi не подтверждены.`
+          ? `Модель «${modelQuery}» или её ревизия не подтверждена. Сверьте строку Model на наклейке.`
           : "Точная модель и характеристики портов роутера не указаны — совместимость не подтверждена."
       );
     } else {
@@ -358,7 +345,7 @@ export async function checkRouterCompatibility(
   const requiresOnt = technology === "PON" && router.requires_ont_for_pon;
   if (requiresOnt) {
     unknownConditions.push(
-      "Линия PON требует отдельного абонентского терминала ONT (например, Eltex NTU-1L: 1800 ₽ покупка или 100 ₽/мес аренда) с гигабитным Ethernet-портом."
+      `Линия PON требует отдельного терминала ONT с гигабитным Ethernet-портом (${ontDescription}).`
     );
   }
 
@@ -388,7 +375,7 @@ export async function checkRouterCompatibility(
   }
   if (requiresOnt && ontDevice) {
     parts.push(
-      `Для PON-линии ${router.model} подключается к Ethernet-выходу терминала ONT (${ontDevice.model}: 1800 ₽ покупка или 100 ₽/мес).`
+      `Для PON-линии ${router.model} подключается к Ethernet-выходу терминала ONT (${ontDescription}).`
     );
   }
 

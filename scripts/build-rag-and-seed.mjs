@@ -144,8 +144,12 @@ function main() {
   }
   lines.push("");
 
+  // The initial migration is already deployed. Emit later reference additions separately.
+  const additions = [];
+  const referenceIds = new Set(["tp-link-archer-c50", "tp-link-archer-c54", "tp-link-archer-c64", "tp-link-tl-wr850n", "tp-link-tl-wr740n"]);
   for (const a of addresses) {
-    lines.push(
+    const destination = a.id === "address-film-10" ? additions : lines;
+    destination.push(
       `INSERT INTO addresses (id, region, locality, municipal_area, street, house, building, property_type, technology, coverage_status, promo_eligibility, zone_id, normalized_key) VALUES (${[
         sqlVal(a.id),
         sqlVal(a.region),
@@ -202,7 +206,8 @@ function main() {
   lines.push("");
 
   for (const r of routers) {
-    lines.push(
+    const destination = referenceIds.has(r.id) ? additions : lines;
+    destination.push(
       `INSERT INTO routers (id, model, hardware_revision, wan_port_mbps, max_lan_port_mbps, wifi_standard, measured_routing_mbps, measured_wifi_mbps, offer_type, offer_price_rub, offer_rent_rub, requires_ont_for_pon, device_role, source, snapshot_date, raw_json) VALUES (${[
         sqlVal(r.id),
         sqlVal(r.model),
@@ -245,6 +250,13 @@ function main() {
   const outPath = path.join(rootDir, "worker", "migrations", "0002_seed.sql");
   fs.mkdirSync(path.dirname(outPath), { recursive: true });
   fs.writeFileSync(outPath, lines.join("\n"), "utf8");
+
+  const additionSql = [
+    "-- Add the film address and reference devices to databases seeded before the final.",
+    ...additions.map((statement) => statement.replace(/;$/, " ON CONFLICT(id) DO NOTHING;")),
+    "",
+  ].join("\n");
+  fs.writeFileSync(path.join(path.dirname(outPath), "0003_film_house.sql"), additionSql, "utf8");
 
   console.log(
     `Generated ${path.relative(rootDir, outPath)}: zones=${zones.length}, addresses=${addresses.length}, tariffs=${tariffs.length}, routers=${routers.length}, rag_chunks=${chunks.length}`

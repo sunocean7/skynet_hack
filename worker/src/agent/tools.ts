@@ -5,8 +5,8 @@ import {
   applyTariffToSessionState,
   prepareApplication,
 } from "../domain/applications.ts";
-import { checkRouterCompatibility, getRouterSpecs } from "../domain/routers.ts";
-import { getAvailableOffers, getTariffById } from "../domain/tariffs.ts";
+import { checkRouterCompatibility, getOntDevice, getRouterSpecs } from "../domain/routers.ts";
+import { evaluateTariffForAddress, getAvailableOffers, getTariffById } from "../domain/tariffs.ts";
 import { searchKnowledge } from "../rag/search.ts";
 import type {
   ChatCard,
@@ -69,6 +69,8 @@ export const AGENT_TOOLS: ToolDefinition[] = [
       parameters: {
         type: "object",
         properties: {
+          monthlyBudgetRub: { type: "number", description: "Бюджет на 30 дней, если назван" },
+          simultaneousCallsCount: { type: "number", description: "Число одновременных звонков, если названо" },
           usersCount: { type: "number", description: "Сколько человек пользуются интернетом" },
           simultaneousCalls: { type: "boolean", description: "Бывают ли одновременные видеозвонки / удалённая работа" },
           highResVideo: { type: "boolean", description: "Просмотр фильмов/сериалов в HD/4K" },
@@ -267,11 +269,8 @@ export function getProfileMissingFields(state: SessionState): {
     missing.push("address");
   }
 
-  if (state.needs.usersCount === null) {
-    missing.push("usersCount");
-  }
-
   const hasWorkloadSignal =
+    state.needs.simultaneousCallsCount != null ||
     state.needs.simultaneousCalls !== null ||
     state.needs.highResVideo !== null ||
     state.needs.largeDownloads !== null ||
@@ -281,9 +280,6 @@ export function getProfileMissingFields(state: SessionState): {
     missing.push("workload");
   }
 
-  if (state.clientRouter === null) {
-    missing.push("router");
-  }
 
   let nextQuestionHint = "";
   if (missing.includes("address")) {
@@ -370,7 +366,7 @@ export async function executeToolCall(
         resolution.status === "needs_clarification" ||
         resolution.status === "zone_uncertain"
           ? "clarify_address"
-          : resolution.status === "zone_only_unknown_house"
+          : resolution.coverageStatus !== "demo_confirmed"
             ? "open_coverage_form"
             : "none";
 
@@ -493,6 +489,8 @@ export async function executeToolCall(
       }
 
       const nextNeeds = {
+        monthlyBudgetRub: asOptionalNum(rawArgs.monthlyBudgetRub) ?? state.needs.monthlyBudgetRub ?? null,
+        simultaneousCallsCount: asOptionalNum(rawArgs.simultaneousCallsCount) ?? state.needs.simultaneousCallsCount ?? null,
         usersCount: asOptionalNum(rawArgs.usersCount) ?? state.needs.usersCount,
         simultaneousCalls:
           asOptionalBool(rawArgs.simultaneousCalls) ?? state.needs.simultaneousCalls,
@@ -503,9 +501,7 @@ export async function executeToolCall(
         notes: asOptionalStr(rawArgs.notes, 300) ?? state.needs.notes ?? null,
       };
 
-      const keepOntOnlyIds = routerReplacedOrCleared
-        ? await filterKeepOntEquipmentIds(env.DB, state.selectedEquipmentIds)
-        : state.selectedEquipmentIds;
+      const keepOntOnlyIds = await filterKeepOntEquipmentIds(env.DB, state.selectedEquipmentIds);
 
       const nextState = applyNeedsUpdateToSessionState(state, {
         nextNeeds,
@@ -547,6 +543,12 @@ export async function executeToolCall(
         };
       }
 
+      if (state.resolvedAddress.status === "zone_only_unknown_house" ||
+          (state.resolvedAddress.status === "resolved" && state.resolvedAddress.coverageStatus !== "demo_confirmed")) {
+        return { state, outputForLlm: JSON.stringify({ readyForRecommendation: false, message: state.resolvedAddress.message }),
+          cards: [], sources: [], actionRequired: "open_coverage_form" };
+      }
+
       const completeness = getProfileMissingFields(state);
       if (completeness.missingFields.length > 0) {
         return {
@@ -572,19 +574,7 @@ export async function executeToolCall(
       });
 
       const cards: ChatCard[] = offers.recommendedShortlist
-        .slice(0, 3)
         .map((item, idx) => evaluatedTariffToCard(item, idx === 0));
-
-      if (state.needs.wantsPromo && cards.length < 3) {
-        const blockedPromo = offers.unavailableTariffs.find(
-          (t) =>
-            t.tariff.type === "promo" &&
-            !cards.some((c) => c.type === "tariff" && c.tariffId === t.tariff.id)
-        );
-        if (blockedPromo) {
-          cards.push(evaluatedTariffToCard(blockedPromo, false));
-        }
-      }
 
       const nextState: SessionState = {
         ...state,
@@ -605,6 +595,7 @@ export async function executeToolCall(
             download_mbps: t.tariff.download_mbps,
             technology: t.tariff.technology,
             selectedPaymentRub: t.selectedPaymentRub,
+            rationale: t.explanationBullets,
             payments_rub: t.tariff.payments_rub,
             advertised_from_monthly_rub: t.tariff.advertised_from_monthly_rub,
             promotion: t.tariff.promotion,
@@ -653,28 +644,14 @@ export async function executeToolCall(
           sources: [],
         };
       }
-      if (state.resolvedAddress?.zoneId && tariff.zone_id !== state.resolvedAddress.zoneId) {
-        return {
-          state,
-          outputForLlm: JSON.stringify({
-            error: `Тариф ${tariff.name} относится к зоне ${tariff.zone_id}, а адрес к зоне ${state.resolvedAddress.zoneId}.`,
-          }),
-          cards: [],
-          sources: [],
-        };
-      }
-      if (tariff.status === "announced") {
-        return {
-          state,
-          outputForLlm: JSON.stringify({
-            error: `Тариф ${tariff.name} имеет статус announced без полной сетки платежей и не может быть оформлен напрямую.`,
-          }),
-          cards: [],
-          sources: [],
-        };
-      }
-
       const periodDays = validPeriodDays(rawArgs.periodDays ?? state.selectedPeriodDays);
+      const offer = evaluateTariffForAddress({
+        tariff, zone: state.resolvedAddress?.zone ?? null, resolution: state.resolvedAddress,
+        periodDays, currentDateIso,
+      });
+      if (!offer.canOrderDirectly) {
+        return { state, outputForLlm: JSON.stringify({ error: offer.availabilityReason }), cards: [], sources: [] };
+      }
       const nextState = applyTariffToSessionState(state, tariff.id, periodDays);
       return {
         state: nextState,
@@ -728,7 +705,7 @@ export async function executeToolCall(
         (switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_wifi ?? null);
 
       let tariffSpeedMbps = asOptionalNum(rawArgs.tariffSpeedMbps);
-      if (!tariffSpeedMbps && state.selectedTariffId) {
+      if (state.selectedTariffId) {
         const selectedTariff = await getTariffById(env.DB, state.selectedTariffId);
         tariffSpeedMbps = selectedTariff?.download_mbps ?? null;
       }
@@ -848,10 +825,10 @@ export async function executeToolCall(
           ? ontRaw
           : state.ontMode;
 
-      const finalIds =
-        ontMode === "client_has_ont"
-          ? validatedIds.filter((id) => id !== "eltex-ntu-1l")
-          : [...new Set(validatedIds)];
+      const ont = await getOntDevice(env.DB);
+      const usesPon = state.resolvedAddress?.technology === "PON";
+      const finalIds = [...new Set(validatedIds)].filter((id) => id !== ont?.id);
+      if (usesPon && (ontMode === "rent" || ontMode === "buy") && ont) finalIds.push(ont.id);
 
       let hasCatalogRouter = false;
       for (const id of finalIds) {
@@ -866,7 +843,7 @@ export async function executeToolCall(
         ...state,
         keepCurrentRouter: keepCurrent ? true : hasCatalogRouter ? false : state.keepCurrentRouter,
         selectedEquipmentIds: finalIds,
-        ontMode,
+        ontMode: usesPon ? ontMode : null,
         confirmed: false,
       };
 
@@ -941,6 +918,7 @@ export async function executeToolCall(
           {
             type: "application_summary",
             ready: prepared.ready,
+            quoteVersion: prepared.quoteVersion,
             missingFields: prepared.missingFields,
             warnings: prepared.warnings,
             snapshot: prepared.snapshot,

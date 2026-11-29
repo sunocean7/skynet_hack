@@ -10,7 +10,6 @@ export interface Env {
   LLM_FALLBACK_MODEL?: string;
   DEMO_DATE_OVERRIDE?: string;
   ADMIN_TOKEN?: string;
-  ENABLE_RAW_ANALYTICS?: string;
 }
 
 export interface DailyMetricItem {
@@ -197,6 +196,8 @@ export interface NeedsProfile {
   gaming: boolean | null;
   wantsPromo?: boolean | null;
   notes?: string | null;
+  monthlyBudgetRub?: number | null;
+  simultaneousCallsCount?: number | null;
 }
 
 export interface EvaluatedTariff {
@@ -338,9 +339,11 @@ export interface ApplicationSnapshot {
   equipment: ApplicationEquipmentItem[];
   totalEquipmentPurchaseRub: number;
   totalEquipmentMonthlyRub: number;
+  totalDueNowRub: number | null;
 }
 
 export interface PreparedApplication {
+  quoteVersion: string | null;
   ready: boolean;
   missingFields: string[];
   warnings: string[];
@@ -444,6 +447,7 @@ export type ChatCard =
     }
   | {
       type: "application_summary";
+      quoteVersion: string | null;
       ready: boolean;
       missingFields: string[];
       warnings: string[];
@@ -475,6 +479,7 @@ export interface ChatMessageRecord {
 }
 
 export interface ChatTurnResult {
+  degraded?: boolean;
   reply: string;
   state: SessionState;
   cards: ChatCard[];

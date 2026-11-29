@@ -22,6 +22,7 @@ import { AssistantCards } from "./cards";
 import { MascotBadgeIcon } from "./mascot-icon";
 import { MascotLauncher } from "./mascot-launcher";
 import { OrderForm } from "./order-form";
+import { RouterPhoto } from "./router-photo";
 import type {
   ApplicationRecord,
   ApplicationSnapshot,
@@ -47,6 +48,8 @@ export function AssistantWidget() {
   const [sessionState, setSessionState] = useState<SessionState | null>(null);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([INITIAL_GREETING]);
   const [latestSnapshot, setLatestSnapshot] = useState<ApplicationSnapshot | null>(null);
+  const [degraded, setDegraded] = useState(false);
+  const [quoteVersion, setQuoteVersion] = useState<string | null>(null);
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState("Обрабатываем запрос…");
@@ -89,7 +92,11 @@ export function AssistantWidget() {
           }
         }
       } else {
-        setMessages([INITIAL_GREETING]);
+        const address = res.state.resolvedAddress?.formattedAddress;
+        const receipt = res.state.lastApplicationId ?? res.state.lastCoverageRequestId;
+        const resume = receipt ? "Номер вашего обращения " + receipt + "." :
+          address ? "Продолжим подбор для адреса " + address + "." : null;
+        setMessages(resume ? [{ ...INITIAL_GREETING, content: resume }] : [INITIAL_GREETING]);
         setLatestSnapshot(null);
       }
       return res.creds;
@@ -118,7 +125,11 @@ export function AssistantWidget() {
   }
 
   async function handleResetSession() {
+    if (loading) return;
     clearStoredCreds();
+    setInput("");
+    setQuoteVersion(null);
+    setDegraded(false);
     setView("chat");
     setLatestSnapshot(null);
     await initSession(true);
@@ -126,12 +137,12 @@ export function AssistantWidget() {
 
   async function dispatchChat(text?: string, action?: ChatClientAction, appendUserBubble = true) {
     const cleanText = (text ?? "").trim();
-    if (!cleanText && !action) return;
+    if (loading || (!cleanText && !action)) return false;
 
     let activeCreds = creds;
     if (!activeCreds) {
       activeCreds = await initSession(false);
-      if (!activeCreds) return;
+      if (!activeCreds) return false;
     }
 
     setError(null);
@@ -163,9 +174,12 @@ export function AssistantWidget() {
       });
 
       setSessionState(res.state);
+      setDegraded(!!res.degraded);
+      setQuoteVersion(null);
       const summaryCard = res.cards.find((c) => c.type === "application_summary");
       if (summaryCard && summaryCard.type === "application_summary" && summaryCard.snapshot) {
         setLatestSnapshot(summaryCard.snapshot);
+        setQuoteVersion(summaryCard.quoteVersion ?? null);
       }
 
       setMessages((prev) => [
@@ -180,6 +194,7 @@ export function AssistantWidget() {
           created_at: new Date().toISOString(),
         },
       ]);
+      return true;
     } catch (err) {
       setError({
         message:
@@ -189,6 +204,7 @@ export function AssistantWidget() {
         retryMessage: cleanText || undefined,
         retryAction: action,
       });
+      return false;
     } finally {
       setLoading(false);
     }
@@ -201,7 +217,9 @@ export function AssistantWidget() {
   }
 
   async function handleOpenOrderForm() {
-    if (!creds) return;
+    if (!creds || loading) return;
+    setLoading(true);
+    setLoadingLabel("Готовим условия заявки…");
     const res = await sendChatMessage({
       creds,
       clientAction: { type: "prepare_application" },
@@ -212,13 +230,16 @@ export function AssistantWidget() {
       return null;
     });
 
+    setLoading(false);
     if (!res) return;
     setSessionState(res.state);
     const sum = res.cards.find((c) => c.type === "application_summary");
-    if (sum && sum.type === "application_summary" && sum.snapshot && sum.ready) {
+    if (sum && sum.type === "application_summary" && sum.snapshot && sum.ready && sum.quoteVersion) {
+      setQuoteVersion(sum.quoteVersion);
       setLatestSnapshot(sum.snapshot);
       setView("application");
     } else {
+      setView("chat");
       setMessages((prev) => [
         ...prev,
         {
@@ -245,7 +266,7 @@ export function AssistantWidget() {
         {
           id: `local-handoff-${Date.now()}`,
           role: "assistant",
-          content: `Подготовил сводку диалога (${res.summary.address ?? "адрес ещё не указан"}, тариф: ${res.summary.selectedTariffId ?? "не выбран"}). Позвоните в круглосуточный контакт-центр SkyNet: ${res.summary.contactPhone}.`,
+          content: `Обращение ${res.ticket.id} сохранено в очереди оператора. Сводка подбора приложена.`,
           created_at: new Date().toISOString(),
         },
       ]);
@@ -259,35 +280,37 @@ export function AssistantWidget() {
   }
 
   function handleApplicationSubmitted(app: ApplicationRecord) {
+    setSessionState(current => current && ({ ...current, stage: "submitted", lastApplicationId: app.id }));
     setMessages((prev) => [
       ...prev,
       {
         id: `local-app-${Date.now()}`,
         role: "assistant",
-        content: `Заявка ${app.id} сохранена (${app.address_text}, тариф ${app.snapshot.tariff.name}).`,
-        created_at: app.created_at,
+        content: `Заявка ${app.id} сохранена.`,
+        created_at: new Date().toISOString(),
       },
     ]);
   }
 
   function handleCoverageSubmitted(cov: CoverageRequestRecord) {
+    setSessionState(current => current && ({ ...current, lastCoverageRequestId: cov.id }));
     setMessages((prev) => [
       ...prev,
       {
         id: `local-cov-${Date.now()}`,
         role: "assistant",
-        content: `Запрос на проверку технической возможности ${cov.id} оформлен для адреса: ${cov.address_text}.`,
-        created_at: cov.created_at,
+        content: `Запрос на проверку покрытия ${cov.id} сохранён.`,
+        created_at: new Date().toISOString(),
       },
     ]);
   }
 
   const canOpenOrder = Boolean(
-    sessionState?.resolvedAddress?.zoneId && sessionState?.selectedTariffId
+    sessionState?.resolvedAddress?.coverageStatus === "demo_confirmed" && sessionState?.selectedTariffId && !sessionState.lastApplicationId
   );
   const needsCoverageCheck = Boolean(
-    sessionState?.resolvedAddress &&
-      sessionState.resolvedAddress.coverageStatus === "unknown"
+    sessionState?.resolvedAddress && !sessionState.lastCoverageRequestId &&
+      ["unknown", "unavailable"].includes(sessionState.resolvedAddress.coverageStatus) && !["needs_clarification", "ambiguous_building", "multiple_matches"].includes(sessionState.resolvedAddress.status)
   );
 
   return (
@@ -373,6 +396,9 @@ export function AssistantWidget() {
           {view !== "chat" && creds && sessionState ? (
             <div className="skynet-bot-body">
               <OrderForm
+                key={view + (quoteVersion ?? "")}
+                quoteVersion={quoteVersion}
+                refreshQuote={handleOpenOrderForm}
                 mode={view === "application" ? "application" : "coverage"}
                 creds={creds}
                 state={sessionState}
@@ -385,7 +411,7 @@ export function AssistantWidget() {
           ) : (
             <>
               <div className="skynet-bot-messages">
-                {messages.map((msg) => (
+                {messages.map((msg, index) => (
                   <div
                     key={msg.id}
                     className={`skynet-bot-msg skynet-bot-msg--${msg.role}`}
@@ -405,12 +431,12 @@ export function AssistantWidget() {
                         cards={msg.cards ?? []}
                         sources={msg.sources}
                         state={sessionState}
-                        busy={loading}
+                        busy={loading || index !== messages.length - 1}
                         onAction={(action) => void dispatchChat(undefined, action, false)}
                         onOpenOrderForm={() => void handleOpenOrderForm()}
                       />
                     )}
-                    {msg.role === "assistant" && msg.actionRequired === "open_coverage_form" && (
+                    {msg.role === "assistant" && msg.actionRequired === "open_coverage_form" && index === messages.length - 1 && (
                       <div className="skynet-bot-inline-cta">
                         <button
                           type="button"
@@ -448,9 +474,15 @@ export function AssistantWidget() {
                     )}
                   </div>
                 )}
+                {degraded && !loading && <div className="skynet-bot-card-actions">
+                  <button className="skynet-bot-mini-btn" onClick={() => void dispatchChat("Подобрать тариф")}>Подобрать тариф</button>
+                  <button className="skynet-bot-mini-btn" onClick={() => void handleHandoff()}>Оператор</button>
+                </div>}
                 <div ref={listEndRef} />
               </div>
 
+              {creds && <RouterPhoto key={creds.sessionId} onConfirm={(model) =>
+                dispatchChat(model ? "Мой роутер — " + model : "Не знаю модель роутера")} />}
               <form className="skynet-bot-composer" onSubmit={handleSubmitText}>
                 <input
                   ref={inputRef}

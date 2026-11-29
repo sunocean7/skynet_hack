@@ -5,6 +5,8 @@ import type {
   KnowledgeSearchResult,
 } from "../types.ts";
 
+import { publicSearchQuery } from "../agent/topics.ts";
+
 interface RagChunkRow {
   id: string;
   kind: "paragraph" | "table_row";
@@ -199,7 +201,8 @@ export async function searchKnowledge(
   const chunkById = new Map(chunks.map((c) => [c.id, c]));
 
   const lexicalTop = scoreLexicalChunks(query, chunks).slice(0, safeLimit * 2);
-  const vectorMatches = await queryVectorize(env, query, safeLimit * 2);
+  const publicQuery = publicSearchQuery(query);
+  const vectorMatches = publicQuery ? await queryVectorize(env, publicQuery, safeLimit * 2) : null;
 
   if (!vectorMatches || vectorMatches.length === 0) {
     return {

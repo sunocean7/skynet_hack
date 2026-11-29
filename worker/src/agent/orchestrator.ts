@@ -3,8 +3,12 @@ import {
   prepareApplication,
 } from "../domain/applications.ts";
 import { getCurrentDateIso } from "../domain/date.ts";
-import { getRouterSpecs } from "../domain/routers.ts";
-import { getAvailableOffers, getTariffById } from "../domain/tariffs.ts";
+import { getOntDevice, getRouterSpecs } from "../domain/routers.ts";
+import {
+  evaluateTariffForAddress,
+  getAvailableOffers,
+  getTariffById,
+} from "../domain/tariffs.ts";
 import type {
   ChatCard,
   ChatClientAction,
@@ -20,11 +24,24 @@ import {
   type LlmConversationMessage,
   type LlmTurnOutput,
 } from "./llm-client.ts";
-import { buildSystemPrompt, detectPromptInjection } from "./system-prompt.ts";
-import { AGENT_TOOLS, evaluatedTariffToCard, executeToolCall, type ToolDefinition } from "./tools.ts";
+import { detectPromptInjection } from "./system-prompt.ts";
+import {
+  getProfileMissingFields,
+  evaluatedTariffToCard,
+  executeToolCall,
+  type ToolDefinition,
+} from "./tools.ts";
 
-const MAX_TOOL_ROUNDS = 6;
-const MAX_HISTORY_MESSAGES = 12;
+import {
+  normalizePhrase,
+  readAddress,
+  readProfile,
+  profileQuestion,
+  ROUTER_QUESTION,
+} from "./language.ts";
+import { faqAnswer, offerReply, promotionAnswer } from "./replies.ts";
+import { CLASSIFIER_PROMPT, intentHints, topicSignals } from "./topics.ts";
+import { reserveModelCall } from "../routes/quota.ts";
 
 const SAFE_OUT_OF_SCOPE_REPLY =
   "Я консультант SkyNet и помогаю только с проверкой адреса, подбором домашнего тарифа, проверкой роутера и оформлением заявки. Подскажите ваш адрес или вопрос по подключению.";
@@ -42,7 +59,10 @@ const INTERNAL_LEAK_PATTERNS: RegExp[] = [
   /\b(?:X-Session-Token|ADMIN_TOKEN|LLM_API_KEY|\.dev\.vars)\b/i,
 ];
 
-function buildGroundedFallbackReply(state: SessionState, cards: ChatCard[]): string {
+function buildGroundedFallbackReply(
+  state: SessionState,
+  cards: ChatCard[],
+): string {
   const parts: string[] = [];
   if (state.resolvedAddress) {
     parts.push(`Проверил адрес: ${state.resolvedAddress.formattedAddress}.`);
@@ -52,7 +72,7 @@ function buildGroundedFallbackReply(state: SessionState, cards: ChatCard[]): str
     cards.find((c) => c.type === "tariff" && c.isAvailableForAddress);
   if (primaryTariff && primaryTariff.type === "tariff") {
     parts.push(
-      `Подобрал тариф ${primaryTariff.name} (до ${primaryTariff.downloadMbps} Мбит/с${primaryTariff.paymentRub ? `, ${primaryTariff.paymentRub} ₽ за ${primaryTariff.periodDays} дн.` : ""}).`
+      `Подобрал тариф ${primaryTariff.name} (до ${primaryTariff.downloadMbps} Мбит/с${primaryTariff.paymentRub ? `, ${primaryTariff.paymentRub} ₽ за ${primaryTariff.periodDays} дн.` : ""}).`,
     );
   }
   const routerCard = cards.find((c) => c.type === "router_check");
@@ -64,7 +84,7 @@ function buildGroundedFallbackReply(state: SessionState, cards: ChatCard[]): str
 
 export function sanitizeAssistantReply(
   reply: string,
-  context?: { state?: SessionState; cards?: ChatCard[] }
+  context?: { state?: SessionState; cards?: ChatCard[] },
 ): string {
   const trimmed = reply.trim();
   if (!trimmed) {
@@ -87,7 +107,7 @@ export function sanitizeAssistantReply(
 export type LlmCaller = (
   env: Env,
   messages: LlmConversationMessage[],
-  tools: ToolDefinition[]
+  tools: ToolDefinition[],
 ) => Promise<LlmTurnOutput>;
 
 function mergeCards(existing: ChatCard[], incoming: ChatCard[]): ChatCard[] {
@@ -119,7 +139,10 @@ function mergeCards(existing: ChatCard[], incoming: ChatCard[]): ChatCard[] {
   });
 }
 
-function mergeSources(existing: ChatSourceRef[], incoming: ChatSourceRef[]): ChatSourceRef[] {
+function mergeSources(
+  existing: ChatSourceRef[],
+  incoming: ChatSourceRef[],
+): ChatSourceRef[] {
   const seen = new Set(existing.map((s) => s.id));
   const merged = [...existing];
   for (const src of incoming) {
@@ -135,7 +158,7 @@ async function handleClientAction(
   env: Env,
   state: SessionState,
   action: ChatClientAction,
-  currentDateIso: string
+  currentDateIso: string,
 ): Promise<{
   state: SessionState;
   reply: string;
@@ -149,6 +172,18 @@ async function handleClientAction(
   let reply = "Обновил параметры подбора.";
   let actionRequired: ChatTurnResult["actionRequired"] = "none";
 
+  const invalid = (message: string) => ({
+    state,
+    reply: message,
+    cards: [],
+    actionRequired: "none" as const,
+    analyticsEvents: [],
+  });
+  if (
+    action.periodDays !== undefined &&
+    ![30, 90, 180, 365].includes(action.periodDays)
+  )
+    return invalid("Выберите доступный период оплаты в карточке тарифа.");
   if (action.type === "select_tariff" && action.tariffId) {
     const tariff = await getTariffById(env.DB, action.tariffId);
     if (!tariff) {
@@ -169,7 +204,31 @@ async function handleClientAction(
         analyticsEvents: [],
       };
     }
-    const period: PeriodDays = action.periodDays ?? state.selectedPeriodDays ?? 30;
+    const period: PeriodDays =
+      action.periodDays ?? state.selectedPeriodDays ?? 30;
+    const evaluated = evaluateTariffForAddress({
+      tariff,
+      zone: state.resolvedAddress?.zone ?? null,
+      resolution: state.resolvedAddress,
+      periodDays: period,
+      currentDateIso,
+    });
+    if (
+      !state.resolvedAddress ||
+      state.resolvedAddress.status !== "resolved" ||
+      state.resolvedAddress.coverageStatus !== "demo_confirmed" ||
+      tariff.zone_id !== state.resolvedAddress.zoneId ||
+      !evaluated.canOrderDirectly
+    ) {
+      return {
+        state,
+        reply:
+          "Этот тариф нельзя оформить по этому адресу на выбранных условиях.",
+        cards: [],
+        actionRequired: "none",
+        analyticsEvents: [],
+      };
+    }
     nextState = applyTariffToSessionState(state, tariff.id, period);
     analyticsEvents.push({
       eventType: "tariff_selected",
@@ -183,16 +242,17 @@ async function handleClientAction(
         nextState,
         "check_router_compatibility",
         { tariffSpeedMbps: tariff.download_mbps },
-        currentDateIso
+        currentDateIso,
       );
       nextState = routerOutcome.state;
       cards.push(...routerOutcome.cards);
       if (routerOutcome.analyticsEvent) {
         analyticsEvents.push(routerOutcome.analyticsEvent);
       }
-      reply = `Выбран тариф «${tariff.name}» (до ${tariff.download_mbps} Мбит/с, период ${period} дн.). ${nextState.routerCheck?.explanation ?? ""}`.trim();
+      reply =
+        `Выбран тариф «${tariff.name}» (до ${tariff.download_mbps} Мбит/с, период ${period} дн.). ${nextState.routerCheck?.explanation ?? ""}`.trim();
     } else {
-      reply = `Выбран тариф «${tariff.name}» (до ${tariff.download_mbps} Мбит/с, период ${period} дн.). Подскажите модель вашего роутера, чтобы я проверил его совместимость с этой скоростью.`;
+      reply = `Выбран тариф «${tariff.name}» (до ${tariff.download_mbps} Мбит/с, период ${period} дн.). Можете сфотографировать наклейку роутера, назвать модель или пропустить проверку.`;
     }
   } else if (action.type === "select_period" && action.periodDays) {
     const period = action.periodDays;
@@ -206,12 +266,18 @@ async function handleClientAction(
         periodDays: period,
         currentDateIso,
       });
-      if (offers.recommendedPrimary) cards.push(evaluatedTariffToCard(offers.recommendedPrimary, true));
-      if (offers.recommendedAlternative) cards.push(evaluatedTariffToCard(offers.recommendedAlternative, false));
+      if (offers.recommendedPrimary)
+        cards.push(evaluatedTariffToCard(offers.recommendedPrimary, true));
+      if (offers.recommendedAlternative)
+        cards.push(evaluatedTariffToCard(offers.recommendedAlternative, false));
     }
     reply = `Пересчитал стоимость для предоплаты на ${period} дней.`;
   } else if (action.type === "keep_current_router") {
-    const keepOntOnly = state.selectedEquipmentIds.filter((id) => id === "eltex-ntu-1l");
+    if (!state.clientRouter || state.clientRouter.no_router)
+      return invalid(ROUTER_QUESTION);
+    const keepOntOnly = state.selectedEquipmentIds.filter(
+      (id) => id === "eltex-ntu-1l",
+    );
     nextState = {
       ...state,
       keepCurrentRouter: true,
@@ -219,7 +285,8 @@ async function handleClientAction(
       confirmed: false,
     };
     const limitNote =
-      state.routerCheck?.cableStatus === "limited" && state.routerCheck.cableLimitMbps
+      state.routerCheck?.cableStatus === "limited" &&
+      state.routerCheck.cableLimitMbps
         ? ` Напоминаю, что скорость по кабелю и Wi-Fi будет ограничена вашим роутером до ~${state.routerCheck.cableLimitMbps} Мбит/с.`
         : "";
     reply = `Зафиксировал: оставляем ваш текущий роутер.${limitNote} Теперь можно открыть форму заявки и подтвердить условия.`;
@@ -230,14 +297,34 @@ async function handleClientAction(
     });
   } else if (action.type === "toggle_equipment" && action.equipmentId) {
     const spec = await getRouterSpecs(env.DB, action.equipmentId);
+    if (!state.selectedTariffId)
+      return invalid(
+        "Сначала выберите тариф. Затем можно будет добавить оборудование.",
+      );
+    if (spec?.device_role === "ont")
+      return invalid(
+        "Для оптического терминала выберите покупку или аренду в его карточке.",
+      );
     if (spec && spec.offer) {
       const exists = state.selectedEquipmentIds.includes(spec.id);
       const selectedEquipmentIds = exists
         ? state.selectedEquipmentIds.filter((id) => id !== spec.id)
-        : [...state.selectedEquipmentIds, spec.id];
+        : [
+            ...(spec.device_role === "router"
+              ? state.selectedEquipmentIds.filter((id) => id === "eltex-ntu-1l")
+              : state.selectedEquipmentIds),
+            spec.id,
+          ];
       const keepCurrentRouter =
-        !exists && spec.device_role === "router" ? false : state.keepCurrentRouter;
-      nextState = { ...state, selectedEquipmentIds, keepCurrentRouter, confirmed: false };
+        !exists && spec.device_role === "router"
+          ? false
+          : state.keepCurrentRouter;
+      nextState = {
+        ...state,
+        selectedEquipmentIds,
+        keepCurrentRouter,
+        confirmed: false,
+      };
       reply = exists
         ? `Убрал «${spec.model}» из комплекта.`
         : `Добавил «${spec.model}» к вашему комплекту.`;
@@ -248,19 +335,42 @@ async function handleClientAction(
       });
     }
   } else if (action.type === "set_ont_mode" && action.ontMode) {
-    const withoutOnt = state.selectedEquipmentIds.filter((id) => id !== "eltex-ntu-1l");
-    const selectedEquipmentIds =
-      action.ontMode === "client_has_ont" ? withoutOnt : [...withoutOnt, "eltex-ntu-1l"];
+    if (
+      !["buy", "rent", "client_has_ont"].includes(action.ontMode) ||
+      state.resolvedAddress?.technology !== "PON" ||
+      !state.selectedTariffId
+    )
+      return invalid(
+        "Выбор терминала доступен для оптического подключения после выбора тарифа.",
+      );
+    const ont = await getOntDevice(env.DB);
+    if (!ont?.offer)
+      return invalid("Сейчас условия на терминал нужно уточнить у оператора.");
+    const price =
+      action.ontMode === "rent"
+        ? ont.offer.monthly_rent_rub
+        : ont.offer.price_rub;
+    if (action.ontMode !== "client_has_ont" && price == null)
+      return invalid("Стоимость терминала для этого варианта не опубликована.");
+    const withoutOnt = state.selectedEquipmentIds.filter((id) => id !== ont.id);
     nextState = {
       ...state,
       ontMode: action.ontMode,
-      selectedEquipmentIds,
       confirmed: false,
+      selectedEquipmentIds:
+        action.ontMode === "client_has_ont"
+          ? withoutOnt
+          : [...withoutOnt, ont.id],
     };
     reply =
       action.ontMode === "client_has_ont"
-        ? "Зафиксировал, что гигабитный терминал ONT у вас уже есть."
-        : `Добавил терминал Eltex NTU-1L (${action.ontMode === "rent" ? "аренда 100 ₽/мес." : "покупка 1800 ₽"}).`;
+        ? "Отметил, что у вас есть свой терминал ONT."
+        : "Добавил " +
+          ont.model +
+          ": " +
+          (action.ontMode === "rent"
+            ? "аренда " + price + " ₽/мес."
+            : "покупка " + price + " ₽.");
   } else if (action.type === "prepare_application") {
     const prepared = await prepareApplication(env.DB, state, currentDateIso);
     nextState = { ...state, stage: prepared.ready ? "summary" : state.stage };
@@ -270,11 +380,20 @@ async function handleClientAction(
       missingFields: prepared.missingFields,
       warnings: prepared.warnings,
       snapshot: prepared.snapshot,
+      quoteVersion: prepared.quoteVersion,
     });
     actionRequired = prepared.ready ? "open_application_form" : "none";
+    const fields: Record<string, string> = {
+      address: "адрес",
+      address_confirmation: "подтверждение покрытия",
+      tariff: "выбранный тариф",
+      valid_tariff: "доступный тариф",
+      equipment: "комплект оборудования",
+      ont_mode: "покупка, аренда или собственный терминал ONT",
+    };
     reply = prepared.ready
       ? "Подготовил сводку условий. Проверьте данные и подтвердите заявку в форме."
-      : `Для оформления заявки пока не хватает данных: ${prepared.missingFields.join(", ")}.`;
+      : `Для оформления заявки пока не хватает данных: ${prepared.missingFields.map((field) => fields[field] ?? "подтверждение условий").join(", ")}.`;
     analyticsEvents.push({
       eventType: "application_prepared",
       stage: "summary",
@@ -293,145 +412,483 @@ export async function runChatTurn(params: {
   clientAction?: ChatClientAction;
   llmCaller?: LlmCaller;
 }): Promise<ChatTurnResult> {
-  const { env, history, userMessage = "", clientAction, llmCaller = generateLlmTurn } = params;
-  const currentDateIso = getCurrentDateIso(env);
-  let state = params.state;
-  let cards: ChatCard[] = [];
-  let sources: ChatSourceRef[] = [];
-  let actionRequired: ChatTurnResult["actionRequired"] = "none";
-  const analyticsEvents: ChatTurnResult["analyticsEvents"] = [];
-
-  if (clientAction) {
-    const actionRes = await handleClientAction(env, state, clientAction, currentDateIso);
-    state = actionRes.state;
-    cards = mergeCards(cards, actionRes.cards);
-    actionRequired = actionRes.actionRequired;
-    analyticsEvents.push(...actionRes.analyticsEvents);
-    if (!userMessage.trim()) {
-      return {
-        reply: actionRes.reply,
-        state,
-        cards,
-        sources,
-        actionRequired,
-        analyticsEvents,
-      };
-    }
-  }
-
-  const cleanMessage = userMessage.trim();
-  const injection = detectPromptInjection(cleanMessage);
-  if (injection.suspicious) {
-    analyticsEvents.push({
-      eventType: "prompt_injection_blocked",
-      stage: state.stage,
-      payload: { reason: injection.reason ?? "unknown" },
-    });
-    return {
-      reply:
-        "Я консультант SkyNet и помогаю только с проверкой адреса, подбором домашнего тарифа, проверкой роутера и оформлением заявки. Подскажите ваш адрес или интересующий вопрос по подключению.",
-      state,
-      cards,
-      sources,
-      actionRequired: "none",
-      analyticsEvents,
-    };
-  }
-
-  const recentHistory = history.slice(-MAX_HISTORY_MESSAGES).map(
-    (msg): LlmConversationMessage => ({
-      role: msg.role,
-      content: msg.content,
-    })
-  );
-
-  const llmMessages: LlmConversationMessage[] = [
-    { role: "system", content: buildSystemPrompt(state, currentDateIso) },
-    ...recentHistory,
-    { role: "user", content: cleanMessage },
-  ];
-
-  let finalReply = "";
-  for (let round = 0; round < MAX_TOOL_ROUNDS; round++) {
-    const turn = await llmCaller(env, llmMessages, AGENT_TOOLS);
-    if (turn.toolCalls.length === 0) {
-      finalReply = turn.content;
-      break;
-    }
-
-    llmMessages.push({
-      role: "assistant",
-      content: turn.content,
-      tool_calls: turn.toolCalls,
-    });
-
-    for (const tc of turn.toolCalls) {
-      const prevZone = state.resolvedAddress?.zoneId ?? null;
-      const prevSelectedTariff = state.selectedTariffId;
-      const prevRouterModel = state.clientRouter?.model ?? null;
-      const outcome = await executeToolCall(
-        env,
-        state,
-        tc.name,
-        tc.arguments,
-        currentDateIso
-      );
-      state = outcome.state;
-      // Clear stale cards collected earlier in the same turn when address/needs/router invalidated state
-      if (
-        (tc.name === "resolve_address" && prevZone !== (state.resolvedAddress?.zoneId ?? null)) ||
-        (tc.name === "update_needs" && prevSelectedTariff && !state.selectedTariffId)
-      ) {
-        cards = cards.filter((c) => c.type !== "tariff" && c.type !== "application_summary");
-      }
-      if (
-        (tc.name === "resolve_address" || tc.name === "update_needs") &&
-        prevRouterModel !== (state.clientRouter?.model ?? null)
-      ) {
-        cards = cards.filter((c) => c.type !== "router_check" && c.type !== "router_offer");
-      }
-      cards = mergeCards(cards, outcome.cards);
-      sources = mergeSources(sources, outcome.sources);
-      if (outcome.actionRequired && outcome.actionRequired !== "none") {
-        actionRequired = outcome.actionRequired;
-      }
-      if (outcome.analyticsEvent) {
-        analyticsEvents.push(outcome.analyticsEvent);
-      }
-
-      llmMessages.push({
-        role: "tool",
-        tool_call_id: tc.id,
-        name: tc.name,
-        content: outcome.outputForLlm,
-      });
-    }
-
-    // Refresh system prompt context after tool updates
-    llmMessages[0] = { role: "system", content: buildSystemPrompt(state, currentDateIso) };
-  }
-
-  if (!finalReply) {
-    const summaryMessages: LlmConversationMessage[] = [
-      ...llmMessages,
-      {
-        role: "user",
-        content:
-          "Сформулируй краткий и понятный ответ клиенту на русском языке на основе результатов инструментов. Не выводи JSON и не пиши названия функций.",
-      },
-    ];
-    const finalTurn = await llmCaller(env, summaryMessages, []);
-    finalReply = finalTurn.content;
-  }
-
-  finalReply = sanitizeAssistantReply(finalReply, { state, cards });
-
-  return {
-    reply: finalReply,
-    state,
-    cards,
-    sources,
-    actionRequired,
-    analyticsEvents,
+  const { env, clientAction } = params;
+  const today = getCurrentDateIso(env);
+  const result: ChatTurnResult = {
+    state: params.state,
+    cards: [],
+    sources: [],
+    actionRequired: "none",
+    analyticsEvents: [],
+    reply: "",
   };
+  const finish = (reply: string) => ({ ...result, reply });
+  const text = normalizePhrase(params.userMessage ?? "");
+  const injection = detectPromptInjection(text);
+  if (injection.suspicious) {
+    result.analyticsEvents.push({
+      eventType: "prompt_injection_blocked",
+      stage: result.state.stage,
+      payload: { reason: injection.reason },
+    });
+    return finish(SAFE_OUT_OF_SCOPE_REPLY);
+  }
+
+  const act = async (action: ChatClientAction) => {
+    const output = await handleClientAction(env, result.state, action, today);
+    result.state = output.state;
+    result.cards = mergeCards(result.cards, output.cards);
+    result.analyticsEvents.push(...output.analyticsEvents);
+    result.actionRequired = output.actionRequired;
+    return output.reply;
+  };
+  const run = async (name: string, args: Record<string, unknown>) => {
+    const output = await executeToolCall(env, result.state, name, args, today);
+    result.state = output.state;
+    result.cards = mergeCards(result.cards, output.cards);
+    result.sources = mergeSources(result.sources, output.sources);
+    if (output.analyticsEvent)
+      result.analyticsEvents.push(output.analyticsEvent);
+    if (output.actionRequired) result.actionRequired = output.actionRequired;
+    return output;
+  };
+  if (clientAction) return finish(await act(clientAction));
+  if (
+    !text ||
+    /пузырьком|javascript|python|питон|напиши код|сочини|стихотворени/.test(
+      text,
+    )
+  )
+    return finish(SAFE_OUT_OF_SCOPE_REPLY);
+  if (
+    /отлож|подумаю|все обдумать|пока (?:просто )?смотрю|не (?:надо |хочу )?отправл|вернусь (?:вечером|позже)/.test(
+      text,
+    )
+  ) {
+    return finish("Хорошо. Можно вернуться к подбору здесь, когда вам удобно.");
+  }
+  if (/оператор|живой человек|сотрудник/.test(text))
+    return finish(
+      "Нажмите «Оператор» в чате. Там можно передать сотруднику вопрос и краткий итог подбора.",
+    );
+  if (
+    /(?:где|куда|как|лучше).{0,30}(?:постав|размест|располож|установ).{0,24}(?:роутер|маршрутизатор)|(?:роутер|маршрутизатор).{0,24}(?:лучше поставить|лучше разместить)/.test(
+      text,
+    )
+  ) {
+    return finish(
+      "Поставьте роутер на открытую полку ближе к центру квартиры, подальше от металлического шкафа и микроволновки. Проверьте связь в комнате, где чаще работаете: через несколько стен сигнал обычно слабее.",
+    );
+  }
+  const askForPhoto =
+    /не знаю.{0,14}(?:модель|роутер)|(?:роутер|модель).{0,12}не знаю|коробочк|мигает|фото.{0,12}роутер|проверить роутер/.test(
+      text,
+    ) && !/позже|пропус/.test(text);
+  const asking =
+    /(?:^|[.!?]\s*)(?:а (?:если |что )?|что |как |сколько |почему |зачем |како[йе] |можно ли |подойдет ли |есть ли |чем )/.test(
+      text,
+    );
+  const commit =
+    !/не (?:беру|выбираю|оформля|подключ)|если (?:взять|выбра|купить)/.test(
+      text,
+    ) &&
+    /(?:беру|выбираю|подключите|останавлив[а-я]* на|хочу подключить|оформи[тм]?е?)\s+(?:тариф\s+)?/.test(
+      text,
+    );
+  const tariffName = text.match(
+    /(?:^|[^а-яa-z0-9])([тtmм])\s*[- ]\s*(\d{2,4})(?:\s*(про|pro))?(?![a-z0-9])/,
+  );
+  const period = text.match(/(?:^|\D)(30|90|180|365)\s*(?:дн|ден|сут)/)?.[1];
+  const addr = readAddress(text, result.state);
+  const profile = readProfile(text, result.state);
+  const revision = text.match(
+    /(?:rev(?:ision)?|ver(?:sion)?|ревизия|версия|v)\.?\s*([0-9]{1,2}(?:\.[0-9]{1,2})?)/i,
+  )?.[1];
+  // Questions about hypothetical devices/tariffs never replace a visitor's own setup.
+  const informative =
+    asking &&
+    !/у меня|у нас|жив[уе]|переех|по адресу|мой роутер/.test(text) &&
+    !addr &&
+    !commit;
+  const profileChanged = Object.keys(profile).length > 0 && !informative;
+  if (addr && !/у сосед|по сосед/.test(text))
+    await run("resolve_address", { ...addr });
+  if (profileChanged) await run("update_needs", profile);
+  const resolution = result.state.resolvedAddress;
+  if (
+    resolution &&
+    (addr ||
+      profileChanged ||
+      commit ||
+      /провер.{0,12}(дом|адрес)|подобрать тариф|подключить/.test(text))
+  ) {
+    if (
+      resolution.status === "ambiguous_building" ||
+      resolution.status === "multiple_matches"
+    ) {
+      return finish(
+        resolution.status === "ambiguous_building"
+          ? "Нашёл несколько корпусов. Какой у вас номер корпуса?"
+          : "Нашёл несколько совпадений. Уточните населённый пункт и корпус.",
+      );
+    }
+    if (resolution.coverageStatus === "unavailable") {
+      result.actionRequired = "open_coverage_form";
+      return finish(
+        "Этот адрес вне зоны покрытия. Могу передать запрос на подключение.",
+      );
+    }
+    if (
+      resolution.status === "zone_only_unknown_house" ||
+      (resolution.status === "resolved" &&
+        resolution.coverageStatus !== "demo_confirmed")
+    ) {
+      result.actionRequired = "open_coverage_form";
+      return finish(
+        "Пока не могу подтвердить подключение по этому адресу. Передать адрес на проверку?",
+      );
+    }
+    if (resolution.status !== "resolved") {
+      result.actionRequired = "clarify_address";
+      const fields = resolution.missingFields;
+      const question = fields.includes("street")
+        ? "Как называется улица?"
+        : fields.includes("house")
+          ? "Какой номер дома?"
+          : fields.includes("locality")
+            ? "В каком городе или посёлке находится дом?"
+            : fields.includes("property_type")
+              ? "Это квартира или частный дом?"
+              : "Уточните район или населённый пункт для проверки адреса.";
+      return finish(question);
+    }
+  }
+  if (/акци|промо|хочу скай[н]?[еэ]т/.test(text)) {
+    const answer = await promotionAnswer(env, result.state, text);
+    if (answer) {
+      result.sources = answer.sources;
+      return finish(answer.reply);
+    }
+  }
+  if (
+    /мегабайт|мбайт|мб\/с|гигабайт.*скача|мегабит.*(?:много|мало)|100 или 1000/.test(
+      text,
+    ) &&
+    /\?|сколько|разниц|чем|объясн|что такое/.test(text)
+  ) {
+    return finish(
+      "Скорость тарифа указывают в мегабитах. В одном мегабайте восемь мегабит: 100 Мбит/с — это до 12,5 МБ/с, 1000 Мбит/с — до 125 МБ/с. На практике скорость ниже, особенно по Wi-Fi. Разница заметнее при больших скачиваниях; для одного фильма гигабит обычно избыточен.",
+    );
+  }
+  if (askForPhoto && !profile.routerModel) return finish(ROUTER_QUESTION);
+  if (
+    /заявк|оформим подключение|готов.{0,8}подключиться/.test(text) &&
+    !asking &&
+    !tariffName
+  ) {
+    if (
+      resolution &&
+      resolution.coverageStatus !== "demo_confirmed" &&
+      resolution.status !== "ambiguous_building"
+    ) {
+      result.actionRequired = "open_coverage_form";
+      return finish("Можно передать запрос на проверку адреса через форму.");
+    }
+    return finish(await act({ type: "prepare_application" }));
+  }
+  const asksPlans =
+    /под[бо][а-я]* тариф|подобрать тариф|какие тариф|что подключить|сравни.{0,16}тариф|(?:вариант|тариф) подешевле|чем отлича|что (?:получу|дает).{0,18}доплат/.test(
+      text,
+    );
+  const hasCoverage =
+    !!resolution &&
+    resolution.status === "resolved" &&
+    resolution.coverageStatus === "demo_confirmed";
+  const pickedPeriod = period
+    ? (Number(period) as PeriodDays)
+    : (result.state.selectedPeriodDays ?? 30);
+  const lowestPrice =
+    /(?:отсортир|сортиров|по возрастанию|сам[а-я]* дешев|дешевле|дорого|дороговат|переплач|уйду)/.test(
+      text,
+    );
+  const leaving =
+    /дорог[оа]|дороговат|переплач|уйду|ухожу|друг(?:ой|ого) провайдер|к конкурент/.test(
+      text,
+    );
+  if (leaving && !hasCoverage) {
+    return finish(
+      "Проверю, есть ли более недорогой тариф или действующая акция именно для вашего дома. Подскажите город, улицу и дом.",
+    );
+  }
+  if (leaving && hasCoverage) {
+    const options = await getAvailableOffers({
+      db: env.DB,
+      zoneId: resolution.zoneId!,
+      resolution,
+      needs: result.state.needs,
+      periodDays: 30,
+      currentDateIso: today,
+    });
+    const lowest = options.availableTariffs
+      .filter(
+        (item) =>
+          item.canOrderDirectly &&
+          item.selectedPaymentRub !== null &&
+          (item.tariff.type === "standard" ||
+            item.promoStatus === "applicable"),
+      )
+      .sort(
+        (a, b) =>
+          (a.tariff.promotion?.monthly_price_rub ?? a.selectedPaymentRub!) -
+          (b.tariff.promotion?.monthly_price_rub ?? b.selectedPaymentRub!),
+      )[0];
+    if (lowest) {
+      result.cards.push(evaluatedTariffToCard(lowest, true));
+      if (lowest.tariff.promotion) {
+        const promo = lowest.tariff.promotion;
+        return finish(
+          "По вашему адресу действует «" +
+            lowest.tariff.name +
+            "»: " +
+            promo.monthly_price_rub +
+            " ₽/мес. во время акции, пополнение для активации — " +
+            promo.activation_topup_rub +
+            " ₽. " +
+            (promo.after_promo_price_rub == null
+              ? "Цена после акции пока не опубликована."
+              : "После акции — " + promo.after_promo_price_rub + " ₽/мес."),
+        );
+      }
+      return finish(
+        "Самый недорогой доступный базовый тариф для вашего дома — «" +
+          lowest.tariff.name +
+          "», " +
+          lowest.selectedPaymentRub +
+          " ₽ за 30 дней. Могу проверить цену при более долгой предоплате.",
+      );
+    }
+  }
+  if (lowestPrice && hasCoverage) {
+    const options = await getAvailableOffers({
+      db: env.DB,
+      zoneId: resolution.zoneId!,
+      resolution,
+      needs: result.state.needs,
+      periodDays: pickedPeriod,
+      currentDateIso: today,
+    });
+    const closest = options.availableTariffs
+      .filter(
+        (item) =>
+          item.canOrderDirectly &&
+          item.selectedPaymentRub !== null &&
+          item.tariff.type === "standard",
+      )
+      .sort(
+        (a, b) =>
+          a.selectedPaymentRub! - b.selectedPaymentRub! ||
+          a.tariff.download_mbps - b.tariff.download_mbps,
+      )[0];
+    if (closest) {
+      result.cards.push(evaluatedTariffToCard(closest, true));
+      return finish(
+        "Самый недорогой базовый тариф для вашего дома при оплате за " +
+          pickedPeriod +
+          " дней — «" +
+          closest.tariff.name +
+          "», " +
+          closest.selectedPaymentRub +
+          " ₽. Скорость до " +
+          closest.tariff.download_mbps +
+          " Мбит/с.",
+      );
+    }
+  }
+  if (tariffName && hasCoverage) {
+    const options = await getAvailableOffers({
+      db: env.DB,
+      zoneId: resolution.zoneId!,
+      resolution,
+      needs: result.state.needs,
+      periodDays: pickedPeriod,
+      currentDateIso: today,
+    });
+    const target =
+      (/[тt]/.test(tariffName[1]) ? "t-" : "m-") +
+      tariffName[2] +
+      (tariffName[3] ? " pro" : "");
+    const tariff = [
+      ...options.availableTariffs,
+      ...options.unavailableTariffs,
+    ].find(
+      (item) =>
+        normalizePhrase(item.tariff.name)
+          .replace(/^т/, "t")
+          .replace(/^м/, "m") === target,
+    );
+    if (!tariff || !tariff.canOrderDirectly)
+      return finish(
+        "Этот тариф нельзя оформить по вашему адресу. Могу показать доступные варианты.",
+      );
+    if (commit) {
+      const chosen = await act({
+        type: "select_tariff",
+        tariffId: tariff.tariff.id,
+        periodDays: pickedPeriod,
+      });
+      if (/новый (?:cudy )?wr3000|добав[а-я]* (?:cudy )?wr3000/.test(text))
+        await act({ type: "toggle_equipment", equipmentId: "cudy-wr3000" });
+      if (/новый .{0,22}\+ ont|покуп[а-я]* (?:терминал|ont)/.test(text))
+        await act({ type: "set_ont_mode", ontMode: "buy" });
+      return finish(chosen);
+    }
+    result.cards.push(evaluatedTariffToCard(tariff, true));
+    return finish(offerReply(result.cards, result.state));
+  }
+  if (period && hasCoverage && asking && result.state.selectedTariffId) {
+    const current = await getTariffById(env.DB, result.state.selectedTariffId);
+    if (current) {
+      const quote = evaluateTariffForAddress({
+        tariff: current,
+        zone: resolution.zone,
+        resolution,
+        periodDays: pickedPeriod,
+        currentDateIso: today,
+      });
+      if (quote.canOrderDirectly && quote.selectedPaymentRub != null) {
+        result.cards.push(evaluatedTariffToCard(quote));
+        return finish(
+          "За " +
+            pickedPeriod +
+            " дней тариф «" +
+            current.name +
+            "» стоит " +
+            quote.selectedPaymentRub +
+            " ₽. Этот период можно выбрать в карточке.",
+        );
+      }
+      return finish(
+        "Для этого тарифа платёж за " + pickedPeriod + " дней не подтверждён.",
+      );
+    }
+  }
+  if (period && hasCoverage && !asking && !profileChanged) {
+    return finish(
+      await act({ type: "select_period", periodDays: pickedPeriod }),
+    );
+  }
+  const routerUpdate =
+    profileChanged &&
+    ("routerModel" in profile ||
+      "routerPurchaseYear" in profile ||
+      "routerReportedWanMbps" in profile ||
+      "noRouter" in profile);
+  const wantsKeep =
+    /остав[а-я]* (?:свой|старый|текущий)|обойдусь своим/.test(text) && !asking;
+  const needs = getProfileMissingFields(result.state).missingFields;
+  if ((addr || profileChanged || asksPlans) && !hasCoverage)
+    return finish(profileQuestion(["address"]));
+  const wantOffers =
+    hasCoverage && (profileChanged || !!addr || asksPlans) && !needs.length;
+  if (wantOffers)
+    await run("get_available_offers", { periodDays: pickedPeriod });
+  const primary = result.cards.find(
+    (card) =>
+      card.type === "tariff" && card.recommended && card.isAvailableForAddress,
+  );
+  if (
+    (routerUpdate ||
+      revision ||
+      (primary &&
+        result.state.clientRouter &&
+        !result.state.clientRouter.skipped)) &&
+    hasCoverage &&
+    (primary?.type === "tariff" || result.state.selectedTariffId)
+  ) {
+    const speed = result.state.selectedTariffId
+      ? null
+      : primary?.type === "tariff"
+        ? primary.downloadMbps
+        : null;
+    await run("check_router_compatibility", {
+      hardwareRevision: revision,
+      tariffSpeedMbps: speed,
+    });
+  }
+  if (wantsKeep) {
+    const kept = await act({ type: "keep_current_router" });
+    return finish(
+      wantOffers ? offerReply(result.cards, result.state) + " " + kept : kept,
+    );
+  }
+  if (wantOffers) {
+    let reply = offerReply(result.cards, result.state);
+    if (
+      result.state.needs.wantsPromo &&
+      resolution?.promoEligibility === "demo_ineligible"
+    )
+      reply += " По этому адресу акция не действует.";
+    if (
+      result.state.needs.wantsPromo &&
+      result.cards.some(
+        (card) =>
+          card.type === "tariff" &&
+          card.promotion &&
+          card.promotion.after_promo_price_rub === null,
+      )
+    )
+      reply += " Размер платежа после акции пока не опубликован.";
+    return finish(reply);
+  }
+  if (addr || profileChanged) {
+    const lead =
+      addr && hasCoverage ? "По этому адресу есть подключение. " : "";
+    return finish(lead + profileQuestion(needs));
+  }
+  if (result.cards.length)
+    return finish(buildGroundedFallbackReply(result.state, result.cards));
+  if (/привет|здравств|добрый (день|вечер)|^начнем|^поехали/.test(text))
+    return finish(
+      "Здравствуйте! Подскажу, какой интернет доступен у вас дома. В каком городе, на какой улице и в каком доме нужно подключение?",
+    );
+  const signals = topicSignals(text);
+  if (signals.length) {
+    let topic = signals[0];
+    if (signals.length > 1 && (params.llmCaller || env.AI || env.LLM_API_KEY)) {
+      try {
+        if (!params.llmCaller && !(await reserveModelCall(env.DB)))
+          throw new Error("quota");
+        const choice = await (params.llmCaller ?? generateLlmTurn)(
+          env,
+          [
+            { role: "system", content: CLASSIFIER_PROMPT },
+            {
+              role: "user",
+              content: JSON.stringify({
+                stage: result.state.stage,
+                topics: signals,
+                hints: intentHints(text),
+              }),
+            },
+          ],
+          [],
+        );
+        const valid = signals.find((label) => label === choice.content.trim());
+        if (!valid || choice.toolCalls.length) throw new Error("invalid topic");
+        topic = valid;
+      } catch {
+        result.degraded = true;
+        result.analyticsEvents.push({
+          eventType: "assistant_local_fallback",
+          stage: result.state.stage,
+        });
+      }
+    }
+    const answer = await faqAnswer(env, topic, text);
+    result.sources = answer.sources;
+    return finish(answer.reply);
+  }
+  return finish(
+    "Могу помочь с домашним интернетом SkyNet. " + profileQuestion(needs),
+  );
 }

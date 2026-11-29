@@ -186,6 +186,8 @@ export async function sendChatMessage(params: {
 export async function submitApplication(params: {
   creds: StoredSessionCreds;
   idempotencyKey: string;
+  consent: boolean;
+  quoteVersion: string;
   customerName: string;
   customerPhone: string;
   comment?: string;
@@ -200,6 +202,8 @@ export async function submitApplication(params: {
       },
       body: JSON.stringify({
         idempotencyKey: params.idempotencyKey,
+        consent: params.consent,
+        quoteVersion: params.quoteVersion,
         sessionId: params.creds.sessionId,
         customerName: params.customerName,
         customerPhone: params.customerPhone,
@@ -220,6 +224,7 @@ export async function submitApplication(params: {
 export async function submitCoverageRequest(params: {
   creds: StoredSessionCreds;
   idempotencyKey: string;
+  consent: boolean;
   addressId?: string | null;
   addressText: string;
   reason: "address_not_in_db" | "no_available_offers" | "unknown_coverage";
@@ -237,6 +242,7 @@ export async function submitCoverageRequest(params: {
       },
       body: JSON.stringify({
         idempotencyKey: params.idempotencyKey,
+        consent: params.consent,
         sessionId: params.creds.sessionId,
         addressId: params.addressId ?? null,
         addressText: params.addressText,
@@ -260,7 +266,7 @@ export async function submitCoverageRequest(params: {
 export async function requestOperatorHandoff(
   creds: StoredSessionCreds,
   reason?: string
-): Promise<{ ok: boolean; summary: HandoffSummary }> {
+): Promise<{ ok: boolean; ticket: { id: string; status: string }; summary: HandoffSummary }> {
   let res: Response;
   try {
     res = await fetch("/api/handoff", {
@@ -279,5 +285,5 @@ export async function requestOperatorHandoff(
     throw await parseError(res);
   }
 
-  return (await res.json()) as { ok: boolean; summary: HandoffSummary };
+  return (await res.json()) as { ok: boolean; ticket: { id: string; status: string }; summary: HandoffSummary };
 }

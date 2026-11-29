@@ -10,6 +10,7 @@ import type {
   RouterRecord,
   SessionState,
 } from "../types.ts";
+import { resolveAddress } from "./address.ts";
 import { evaluateTariffForAddress, getTariffById } from "./tariffs.ts";
 
 interface RouterRow {
@@ -47,6 +48,21 @@ interface CoverageRequestRow {
   comment: string | null;
   status: string;
   created_at: string;
+}
+
+export class QuoteConflictError extends Error {}
+
+async function hashPayload(data: unknown): Promise<string> {
+  const bytes = new TextEncoder().encode(JSON.stringify(data));
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", bytes));
+  return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+// The existing schema has a unique key across all sessions. Namespace new keys
+// without rewriting legacy rows; their original receipts remain readable by ID.
+async function scopedKey(sessionId: string, key: string): Promise<string> {
+  if (!sessionId || !key.trim() || key.trim().length > 160) throw new Error("Не указан идентификатор запроса.");
+  return hashPayload([sessionId, key.trim()]);
 }
 
 export function createInitialSessionState(): SessionState {
@@ -97,7 +113,7 @@ export function applyAddressToSessionState(
   return {
     ...state,
     stage:
-      resolution.status === "resolved" || resolution.status === "zone_only_unknown_house"
+      resolution.status === "resolved" && resolution.coverageStatus === "demo_confirmed"
         ? "needs"
         : "address",
     addressInput,
@@ -105,7 +121,8 @@ export function applyAddressToSessionState(
     selectedTariffId: zoneChanged || houseChanged ? null : state.selectedTariffId,
     routerCheck: zoneChanged || houseChanged ? null : state.routerCheck,
     keepCurrentRouter: zoneChanged || houseChanged ? false : state.keepCurrentRouter,
-    selectedEquipmentIds: zoneChanged ? [] : state.selectedEquipmentIds,
+    selectedEquipmentIds: zoneChanged || houseChanged ? [] : state.selectedEquipmentIds,
+    selectedPeriodDays: zoneChanged || houseChanged ? null : state.selectedPeriodDays,
     ontMode: zoneChanged || houseChanged ? null : state.ontMode,
     confirmed: false,
   };
@@ -128,6 +145,9 @@ export function applyTariffToSessionState(
     selectedPeriodDays: periodDays,
     routerCheck: tariffChanged ? null : state.routerCheck,
     keepCurrentRouter: tariffChanged ? false : state.keepCurrentRouter,
+    selectedEquipmentIds: tariffChanged
+      ? state.selectedEquipmentIds.filter((id) => id === (state.routerCheck?.recommendedOnt?.id ?? "eltex-ntu-1l"))
+      : state.selectedEquipmentIds,
     confirmed: false,
   };
 }
@@ -153,6 +173,8 @@ export function applyNeedsUpdateToSessionState(
     state.needs.highResVideo !== nextNeeds.highResVideo ||
     state.needs.largeDownloads !== nextNeeds.largeDownloads ||
     state.needs.gaming !== nextNeeds.gaming ||
+    (state.needs.monthlyBudgetRub ?? null) !== (nextNeeds.monthlyBudgetRub ?? null) ||
+    (state.needs.simultaneousCallsCount ?? null) !== (nextNeeds.simultaneousCallsCount ?? null) ||
     (state.needs.wantsPromo ?? null) !== (nextNeeds.wantsPromo ?? null);
 
   return {
@@ -162,7 +184,7 @@ export function applyNeedsUpdateToSessionState(
     selectedTariffId: needsChanged ? null : state.selectedTariffId,
     routerCheck: needsChanged || routerReplacedOrCleared ? null : state.routerCheck,
     keepCurrentRouter: needsChanged || routerReplacedOrCleared ? false : state.keepCurrentRouter,
-    selectedEquipmentIds: routerReplacedOrCleared ? keepOntOnlyIds : state.selectedEquipmentIds,
+    selectedEquipmentIds: needsChanged || routerReplacedOrCleared ? keepOntOnlyIds : state.selectedEquipmentIds,
     confirmed: false,
     stage: state.stage === "greeting" ? "needs" : needsChanged ? "needs" : state.stage,
   };
@@ -188,14 +210,10 @@ export async function prepareApplication(
   const missingFields: string[] = [];
   const warnings: string[] = [];
 
-  if (!state.resolvedAddress || !state.resolvedAddress.zoneId) {
-    missingFields.push("address");
-  } else if (
-    state.resolvedAddress.status === "ambiguous_building" ||
-    state.resolvedAddress.status === "multiple_matches" ||
-    state.resolvedAddress.status === "needs_clarification" ||
-    state.resolvedAddress.status === "zone_uncertain"
-  ) {
+  // Re-read house facts, as coverage or technology may have changed since selection.
+  const resolution = state.addressInput ? await resolveAddress(db, state.addressInput) : null;
+  if (!resolution || resolution.status !== "resolved" || !resolution.address ||
+      resolution.coverageStatus !== "demo_confirmed" || resolution.address.id !== state.resolvedAddress?.address?.id) {
     missingFields.push("address_confirmation");
   }
 
@@ -203,8 +221,8 @@ export async function prepareApplication(
     missingFields.push("tariff");
   }
 
-  if (missingFields.length > 0 || !state.resolvedAddress || !state.selectedTariffId) {
-    return { ready: false, missingFields, warnings, snapshot: null };
+  if (missingFields.length > 0 || !resolution || !state.selectedTariffId) {
+    return { ready: false, missingFields, warnings, quoteVersion: null, snapshot: null };
   }
 
   const tariff = await getTariffById(db, state.selectedTariffId);
@@ -213,15 +231,17 @@ export async function prepareApplication(
       ready: false,
       missingFields: ["tariff"],
       warnings: ["Выбранный тариф не найден в справочнике."],
+      quoteVersion: null,
       snapshot: null,
     };
   }
 
-  if (tariff.zone_id !== state.resolvedAddress.zoneId) {
+  if (tariff.zone_id !== resolution.zoneId) {
     return {
       ready: false,
       missingFields: ["tariff"],
       warnings: ["Тариф не относится к территориальной зоне выбранного адреса."],
+      quoteVersion: null,
       snapshot: null,
     };
   }
@@ -229,8 +249,8 @@ export async function prepareApplication(
   const periodDays: PeriodDays = state.selectedPeriodDays ?? 30;
   const evaluated = evaluateTariffForAddress({
     tariff,
-    zone: state.resolvedAddress.zone,
-    resolution: state.resolvedAddress,
+    zone: resolution.zone,
+    resolution,
     periodDays,
     currentDateIso,
   });
@@ -255,16 +275,22 @@ export async function prepareApplication(
   let totalEquipmentPurchaseRub = 0;
   let totalEquipmentMonthlyRub = 0;
 
-  for (const eqId of state.selectedEquipmentIds) {
+  for (const eqId of new Set(state.selectedEquipmentIds)) {
     const row = await db
       .prepare("SELECT raw_json FROM routers WHERE id = ?")
       .bind(eqId)
       .first<RouterRow>();
-    if (!row) continue;
-    const device = JSON.parse(row.raw_json) as RouterRecord;
-    if (!device.offer) continue;
+    const device = row ? JSON.parse(row.raw_json) as RouterRecord : null;
+    if (!device?.offer) {
+      missingFields.push("equipment");
+      continue;
+    }
 
     if (device.device_role === "ont") {
+      if (resolution.technology !== "PON" || (state.ontMode !== "buy" && state.ontMode !== "rent")) {
+        missingFields.push("ont_mode");
+        continue;
+      }
       const mode = state.ontMode === "rent" ? "rent" : "purchase";
       const price =
         mode === "rent" ? (device.offer.monthly_rent_rub ?? null) : (device.offer.price_rub ?? null);
@@ -290,15 +316,25 @@ export async function prepareApplication(
     }
   }
 
+  if (resolution.technology === "PON" && state.ontMode !== "client_has_ont" && !equipmentItems.some((item) => item.role === "ont")) {
+    missingFields.push("ont_mode");
+    warnings.push("Для оптики укажите свой терминал или выберите аренду либо покупку.");
+  }
+  if (equipmentItems.some((item) => item.priceRub === null) ||
+      equipmentItems.filter((item) => item.role === "router").length > 1 ||
+      (state.keepCurrentRouter && equipmentItems.some((item) => item.role === "router"))) {
+    missingFields.push("equipment");
+  }
+
   const snapshot: ApplicationSnapshot = {
     snapshotDate: currentDateIso,
     address: {
-      id: state.resolvedAddress.address?.id ?? null,
-      text: state.resolvedAddress.formattedAddress,
-      zoneId: state.resolvedAddress.zoneId,
-      technology: state.resolvedAddress.technology,
-      coverageStatus: state.resolvedAddress.coverageStatus,
-      promoEligibility: state.resolvedAddress.promoEligibility,
+      id: resolution.address?.id ?? null,
+      text: resolution.formattedAddress,
+      zoneId: resolution.zoneId,
+      technology: resolution.technology,
+      coverageStatus: resolution.coverageStatus,
+      promoEligibility: resolution.promoEligibility,
     },
     tariff: {
       id: tariff.id,
@@ -318,17 +354,19 @@ export async function prepareApplication(
       cableStatus: state.routerCheck?.cableStatus ?? "unknown",
       cableLimitMbps: state.routerCheck?.cableLimitMbps ?? null,
       wifiStatus: state.routerCheck?.wifiStatus ?? "unknown",
-      requiresOnt: state.routerCheck?.requiresOnt ?? state.resolvedAddress.technology === "PON",
+      requiresOnt: state.routerCheck?.requiresOnt ?? resolution.technology === "PON",
       keepCurrentRouter: state.keepCurrentRouter,
       ontMode: state.ontMode,
     },
     equipment: equipmentItems,
     totalEquipmentPurchaseRub,
     totalEquipmentMonthlyRub,
+    totalDueNowRub: (evaluated.selectedPaymentRub ?? 0) + (evaluated.connectionFeeRub ?? 0) + totalEquipmentPurchaseRub + totalEquipmentMonthlyRub,
   };
 
   return {
     ready: missingFields.length === 0,
+    quoteVersion: missingFields.length === 0 ? await hashPayload(snapshot) : null,
     missingFields,
     warnings,
     snapshot,
@@ -362,27 +400,16 @@ export async function submitApplication(
   db: D1Database,
   params: {
     idempotencyKey: string;
-    sessionId?: string | null;
+    sessionId: string;
     state: SessionState;
+    expectedQuoteVersion: string;
     customerName: string;
     customerPhone: string;
     comment?: string | null;
   },
   currentDateIso: string
 ): Promise<{ created: boolean; application: ApplicationRecord }> {
-  const idempotencyKey = params.idempotencyKey.trim();
-  if (!idempotencyKey) {
-    throw new Error("idempotencyKey is required");
-  }
-
-  const existing = await db
-    .prepare("SELECT * FROM applications WHERE idempotency_key = ?")
-    .bind(idempotencyKey)
-    .first<ApplicationRow>();
-  if (existing) {
-    return { created: false, application: mapApplicationRow(existing) };
-  }
-
+  const idempotencyKey = await scopedKey(params.sessionId, params.idempotencyKey);
   const customerName = params.customerName.trim();
   if (customerName.length < 2) {
     throw new Error("Укажите имя (минимум 2 символа).");
@@ -393,14 +420,31 @@ export async function submitApplication(
     throw new Error("Укажите корректный номер телефона.");
   }
 
+  const comment = params.comment?.trim() || null;
+  const loadReceipt = () => db.prepare("SELECT * FROM applications WHERE idempotency_key = ? AND session_id = ?")
+    .bind(idempotencyKey, params.sessionId).first<ApplicationRow>();
+  const sameRequest = async (row: ApplicationRow) => {
+    if (row.customer_name !== customerName || row.customer_phone !== normalizedPhone || row.comment !== comment ||
+        await hashPayload(JSON.parse(row.snapshot_json)) !== params.expectedQuoteVersion) {
+      throw new QuoteConflictError("Этот номер запроса уже использован для другой заявки.");
+    }
+    return mapApplicationRow(row);
+  };
+  const previous = await loadReceipt();
+  if (previous) return { created: false, application: await sameRequest(previous) };
+
   const prepared = await prepareApplication(db, params.state, currentDateIso);
   if (!prepared.ready || !prepared.snapshot) {
-    throw new Error(
+    throw new QuoteConflictError(
       `Заявка не готова к отправке: отсутствуют или не подтверждены (${prepared.missingFields.join(", ")}). ${prepared.warnings.join(" ")}`
     );
   }
 
-  const id = `app-${crypto.randomUUID().slice(0, 8)}`;
+  if (params.expectedQuoteVersion !== prepared.quoteVersion) {
+    throw new QuoteConflictError("Расчёт изменился. Проверьте обновлённую сумму и подтвердите заявку ещё раз.");
+  }
+
+  const id = `app-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const snap = prepared.snapshot;
 
@@ -410,17 +454,17 @@ export async function submitApplication(
         id, idempotency_key, session_id, address_id, address_text, tariff_id,
         period_days, total_payment_rub, router_model, selected_equipment_json,
         snapshot_json, customer_name, customer_phone, comment, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`
     )
     .bind(
       id,
       idempotencyKey,
-      params.sessionId ?? null,
+      params.sessionId,
       snap.address.id,
       snap.address.text,
       snap.tariff.id,
       snap.tariff.periodDays,
-      snap.tariff.paymentRub,
+      snap.totalDueNowRub,
       snap.router.clientModel,
       JSON.stringify(snap.equipment),
       JSON.stringify(snap),
@@ -432,15 +476,10 @@ export async function submitApplication(
     )
     .run();
 
-  const createdRow = await db
-    .prepare("SELECT * FROM applications WHERE id = ?")
-    .bind(id)
-    .first<ApplicationRow>();
-  if (!createdRow) {
-    throw new Error("Failed to read back created application");
-  }
+  const row = await loadReceipt();
+  if (!row) throw new Error("Не удалось подтвердить сохранение заявки.");
+  return { created: row.id === id, application: await sameRequest(row) };
 
-  return { created: true, application: mapApplicationRow(createdRow) };
 }
 
 function mapCoverageRow(row: CoverageRequestRow): CoverageRequestRecord {
@@ -463,7 +502,7 @@ export async function requestCoverageCheck(
   db: D1Database,
   params: {
     idempotencyKey: string;
-    sessionId?: string | null;
+    sessionId: string;
     addressId?: string | null;
     addressText: string;
     reason: "address_not_in_db" | "no_available_offers" | "unknown_coverage";
@@ -472,18 +511,7 @@ export async function requestCoverageCheck(
     comment?: string | null;
   }
 ): Promise<{ created: boolean; coverageRequest: CoverageRequestRecord }> {
-  const idempotencyKey = params.idempotencyKey.trim();
-  if (!idempotencyKey) {
-    throw new Error("idempotencyKey is required");
-  }
-
-  const existing = await db
-    .prepare("SELECT * FROM coverage_requests WHERE idempotency_key = ?")
-    .bind(idempotencyKey)
-    .first<CoverageRequestRow>();
-  if (existing) {
-    return { created: false, coverageRequest: mapCoverageRow(existing) };
-  }
+  const idempotencyKey = await scopedKey(params.sessionId, params.idempotencyKey);
 
   const addressText = params.addressText.trim();
   if (addressText.length < 4) {
@@ -500,7 +528,7 @@ export async function requestCoverageCheck(
     throw new Error("Укажите корректный номер телефона.");
   }
 
-  const id = `cov-${crypto.randomUUID().slice(0, 8)}`;
+  const id = `cov-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   const snapshot = {
     addressId: params.addressId ?? null,
@@ -514,12 +542,12 @@ export async function requestCoverageCheck(
       `INSERT INTO coverage_requests (
         id, idempotency_key, session_id, address_id, address_text, reason,
         customer_name, customer_phone, comment, snapshot_json, status, created_at
-      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`
+      ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?) ON CONFLICT(idempotency_key) DO NOTHING`
     )
     .bind(
       id,
       idempotencyKey,
-      params.sessionId ?? null,
+      params.sessionId,
       params.addressId ?? null,
       addressText,
       params.reason,
@@ -533,12 +561,13 @@ export async function requestCoverageCheck(
     .run();
 
   const row = await db
-    .prepare("SELECT * FROM coverage_requests WHERE id = ?")
-    .bind(id)
+    .prepare("SELECT * FROM coverage_requests WHERE idempotency_key = ? AND session_id = ?")
+    .bind(idempotencyKey, params.sessionId)
     .first<CoverageRequestRow>();
-  if (!row) {
-    throw new Error("Failed to read back created coverage request");
+  if (!row) throw new Error("Не удалось подтвердить сохранение запроса.");
+  if (row.address_text !== addressText || row.reason !== params.reason || row.address_id !== (params.addressId ?? null) ||
+      row.customer_name !== customerName || row.customer_phone !== normalizedPhone || row.comment !== (params.comment?.trim() || null)) {
+    throw new QuoteConflictError("Этот номер запроса уже использован для другого адреса или контакта.");
   }
-
-  return { created: true, coverageRequest: mapCoverageRow(row) };
+  return { created: row.id === id, coverageRequest: mapCoverageRow(row) };
 }

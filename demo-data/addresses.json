@@ -1,9 +1,22 @@
-﻿{
+{
     "source":  "synthetic_demo",
     "addresses":  [
                       {
                           "id":  "address-01",
                           "street":  "Демо-улица",
+                          "house":  "10",
+                          "building":  null,
+                          "locality":  "Санкт-Петербург",
+                          "technology":  "Ethernet",
+                          "property_type":  "apartment",
+                          "region":  "Санкт-Петербург",
+                          "municipal_area":  null,
+                          "coverage_status":  "demo_confirmed",
+                          "promo_eligibility":  "demo_ineligible"
+                      },
+                      {
+                          "id":  "address-film-10",
+                          "street":  "улица Липовых Аллей",
                           "house":  "10",
                           "building":  null,
                           "locality":  "Санкт-Петербург",

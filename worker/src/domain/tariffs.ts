@@ -84,7 +84,7 @@ export function evaluateTariffForAddress(params: {
   const unknownConditions = collectUnknownConditions(tariff, periodDays, resolution);
   const connectionFeeRub = getConnectionFeeRub(zone, periodDays);
   const selectedPaymentRub =
-    tariff.type === "standard" ? getPaymentForPeriod(tariff, periodDays) : null;
+    tariff.type === "standard" ? getPaymentForPeriod(tariff, periodDays) : tariff.promotion?.activation_topup_rub ?? null;
 
   let isAvailableForAddress = true;
   let canOrderDirectly = tariff.status === "published";
@@ -130,6 +130,21 @@ export function evaluateTariffForAddress(params: {
     }
   }
 
+  if (resolution?.status !== "resolved" || !resolution.address || resolution.coverageStatus !== "demo_confirmed") {
+    isAvailableForAddress = false;
+    canOrderDirectly = false;
+    availabilityReason = resolution?.coverageStatus === "unavailable"
+      ? "Этот дом вне зоны покрытия."
+      : "Покрытие дома ещё не подтверждено.";
+  } else if (tariff.zone_id !== resolution.zoneId || (tariff.technology && !resolution.technology)) {
+    isAvailableForAddress = false;
+    canOrderDirectly = false;
+    availabilityReason = "Тариф не подтверждён для зоны и технологии этого дома.";
+  } else if (selectedPaymentRub === null || (tariff.type === "promo" && unknownConditions.length > 0)) {
+    canOrderDirectly = false;
+    if (isAvailableForAddress) availabilityReason = unknownConditions.join(" ") || "Условия оплаты требуют уточнения.";
+  }
+
   const bullets: string[] = [
     `Скорость до ${tariff.download_mbps} Мбит/с${tariff.technology ? ` (${tariff.technology})` : ""}.`,
   ];
@@ -145,9 +160,7 @@ export function evaluateTariffForAddress(params: {
     bullets.push(
       `Промоцена: ${tariff.promotion.monthly_price_rub} ₽/мес., пополнение для активации: ${tariff.promotion.activation_topup_rub} ₽ (подключить до ${tariff.promotion.connect_by}).`
     );
-    bullets.push(
-      "Длительность промопериода и цена после него не опубликованы (требуют уточнения)."
-    );
+    bullets.push(...unknownConditions);
   }
 
   if (connectionFeeRub !== null) {
@@ -168,13 +181,13 @@ export function evaluateTariffForAddress(params: {
   };
 }
 
-function isHighLoadNeeds(needs?: NeedsProfile | null): boolean {
-  if (!needs) return false;
-  if ((needs.usersCount ?? 1) >= 2) return true;
-  if (needs.simultaneousCalls) return true;
-  if (needs.largeDownloads) return true;
-  if (needs.gaming) return true;
-  return false;
+// Service tiers are a recommendation policy, not measured bandwidth of a household.
+function targetSpeed(needs?: NeedsProfile | null): number {
+  const concurrentMedia = Boolean(needs?.simultaneousCalls && needs.highResVideo);
+  if (needs?.largeDownloads && concurrentMedia && (needs.usersCount ?? 1) >= 4) return 800;
+  if (needs?.largeDownloads || (needs?.simultaneousCallsCount ?? 0) >= 6) return 400;
+  if (concurrentMedia && (needs?.usersCount ?? 1) >= 3) return 250;
+  return 100;
 }
 
 export async function getTariffById(
@@ -217,70 +230,55 @@ export async function getAvailableOffers(params: {
   const availableTariffs = evaluated.filter((item) => item.isAvailableForAddress);
   const unavailableTariffs = evaluated.filter((item) => !item.isAvailableForAddress);
 
-  const standardAvailable = availableTariffs.filter((item) => item.tariff.type === "standard");
-  const highLoad = isHighLoadNeeds(needs);
+  const target = targetSpeed(needs);
+  const budget = needs?.monthlyBudgetRub;
+  const bookable = availableTariffs.filter((item) => {
+    if (!item.canOrderDirectly || item.selectedPaymentRub === null) return false;
+    const monthly = item.tariff.type === "promo"
+      ? item.tariff.promotion?.monthly_price_rub
+      : item.selectedPaymentRub * 30 / periodDays;
+    return budget == null || (monthly != null && monthly <= budget);
+  });
 
-  let recommendedPrimary: EvaluatedTariff | null = null;
+  const standard = bookable.filter((item) => item.tariff.type === "standard");
+  const sufficient = standard.filter((item) => item.tariff.download_mbps >= target);
+  const byPrice = (a: EvaluatedTariff, b: EvaluatedTariff) =>
+    a.selectedPaymentRub! - b.selectedPaymentRub! || a.tariff.download_mbps - b.tariff.download_mbps;
+  const primary = sufficient.sort(byPrice)[0] ?? standard.at(-1) ?? null;
+  let recommendedPrimary = primary;
   let recommendedAlternative: EvaluatedTariff | null = null;
-
-  if (standardAvailable.length > 0) {
-    if (highLoad) {
-      // Pick the fastest available standard tariff (e.g. T-1000 / T-800 / M-400 / Кантри Pro)
-      const sortedDesc = [...standardAvailable].sort(
-        (a, b) => b.tariff.download_mbps - a.tariff.download_mbps
-      );
-      recommendedPrimary = sortedDesc[0] ?? null;
-      recommendedAlternative =
-        sortedDesc.find((t) => t.tariff.id !== recommendedPrimary?.tariff.id) ?? null;
-    } else {
-      // Single user / standard needs: start with ~100 Mbps if available
-      const sortedAsc = [...standardAvailable].sort(
-        (a, b) => a.tariff.download_mbps - b.tariff.download_mbps
-      );
-      recommendedPrimary =
-        sortedAsc.find((t) => t.tariff.download_mbps >= 100) ?? sortedAsc[0] ?? null;
-      recommendedAlternative =
-        sortedAsc.find(
-          (t) =>
-            t.tariff.id !== recommendedPrimary?.tariff.id &&
-            t.tariff.download_mbps > (recommendedPrimary?.tariff.download_mbps ?? 0)
-        ) ?? null;
+  if (primary) {
+    // Show the price/performance tradeoff only if the visitor described a reason for it.
+    if (needs?.largeDownloads || target > 100) {
+      recommendedAlternative = [...standard].reverse().find((item) =>
+        item.tariff.download_mbps < primary.tariff.download_mbps &&
+        item.selectedPaymentRub! < primary.selectedPaymentRub!) ?? null;
+    } else if (needs?.highResVideo && needs.simultaneousCalls) {
+      recommendedAlternative = standard.find((item) => item.tariff.download_mbps > primary.tariff.download_mbps) ?? null;
+    }
+    primary.explanationBullets.unshift(needs?.largeDownloads
+      ? "Большие игры и файлы скачаются быстрее, даже когда домашние смотрят видео."
+      : target > 100
+        ? "Запас скорости нужен для нескольких видеозвонков и просмотров одновременно."
+        : primary.tariff.download_mbps >= 100
+          ? "Для обычных звонков и просмотра кино достаточно начальной скорости. Быстрее заметнее при скачивании больших файлов."
+          : "Это наиболее быстрый доступный вариант в заданном бюджете.");
+  }
+  if (needs?.wantsPromo) {
+    const promo = bookable.find((item) => item.tariff.type === "promo" && item.tariff.download_mbps >= target);
+    if (promo) {
+      recommendedPrimary = promo;
+      recommendedAlternative = primary;
     }
   }
-
-  // If user explicitly asked for promo and an available promo exists, surface it as alternative or primary
-  const promoAvailable = availableTariffs.filter((item) => item.tariff.type === "promo");
-  if (needs?.wantsPromo && promoAvailable.length > 0) {
-    const bestPromo = highLoad
-      ? [...promoAvailable].sort((a, b) => b.tariff.download_mbps - a.tariff.download_mbps)[0]
-      : promoAvailable[0];
-    if (bestPromo && recommendedPrimary) {
-      recommendedAlternative = recommendedPrimary;
-      recommendedPrimary = bestPromo;
-    } else if (bestPromo) {
-      recommendedPrimary = bestPromo;
-    }
+  if (recommendedAlternative && primary && recommendedAlternative !== primary) {
+    recommendedAlternative.explanationBullets.unshift(
+      recommendedAlternative.tariff.download_mbps > primary.tariff.download_mbps
+        ? "Доплата даст запас для одновременных загрузок, звонков и видео."
+        : "Меньше платёж за тот же период, но большие загрузки займут больше времени."
+    );
   }
-
-  const shortlist: EvaluatedTariff[] = [];
-  const pushUnique = (item: EvaluatedTariff | null) => {
-    if (!item || shortlist.some((x) => x.tariff.id === item.tariff.id)) return;
-    if (shortlist.length < 3) shortlist.push(item);
-  };
-
-  pushUnique(recommendedPrimary);
-  pushUnique(recommendedAlternative);
-
-  // Add at most 1 extra relevant option (e.g. a standard alternative if primary was promo, or an applicable promo)
-  if (shortlist.length < 3) {
-    const extra =
-      availableTariffs.find(
-        (t) =>
-          !shortlist.some((s) => s.tariff.id === t.tariff.id) &&
-          (t.tariff.type === "standard" || t.promoStatus === "applicable")
-      ) ?? null;
-    pushUnique(extra);
-  }
+  const shortlist = [recommendedPrimary, recommendedAlternative].filter((item): item is EvaluatedTariff => item !== null);
 
   return {
     zoneId,

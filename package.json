@@ -9,18 +9,21 @@
     "rag:seed": "node scripts/build-rag-and-seed.mjs",
     "rag:vectorize:dry": "node scripts/index-vectorize.mjs --dry-run",
     "rag:vectorize": "node scripts/index-vectorize.mjs",
-    "db:migrate:local": "npx wrangler d1 migrations apply skynet-assistant-db --local",
-    "db:migrate:remote": "npx wrangler d1 migrations apply skynet-assistant-db --remote",
-    "dev": "npx wrangler dev --local",
-    "deploy": "npx wrangler deploy",
-    "typecheck": "npx tsc --noEmit -p worker/tsconfig.json",
+    "db:migrate:local": "wrangler d1 migrations apply DB --env local --local",
+    "db:migrate:remote": "wrangler d1 migrations apply DB --remote",
+    "dev": "wrangler dev --env local --local",
+    "deploy": "wrangler deploy",
+    "typecheck": "tsc --noEmit -p worker/tsconfig.json",
     "test": "node --test worker/tests/*.test.ts",
     "test:e2e": "node scripts/e2e-smoke.mjs",
-    "build:all": "npm --prefix skynet-site run check && npm run rag:seed && npm run typecheck"
+    "build:all": "npm --prefix skynet-site run check && npm run typecheck",
+    "test:browser": "node scripts/browser-check.mjs"
   },
   "devDependencies": {
-    "@cloudflare/workers-types": "^4.20250101.0",
+    "@cloudflare/workers-types": "5.20261129.1",
     "@types/node": "^24.0.0",
-    "typescript": "^5.8.2"
+    "playwright-core": "1.62.1",
+    "typescript": "^5.8.2",
+    "wrangler": "4.169.0"
   }
 }

@@ -36,15 +36,24 @@ export function normalizeText(value: string | null | undefined): string {
     .trim();
 }
 
-function normalizeStreet(street: string | null | undefined): string {
-  return normalizeText(street)
-    .replace(/\b(улица|ул|проспект|пр-кт|пр|переулок|пер|шоссе|ш|бульвар|б-р|набережная|наб)\b/g, "")
-    .replace(/\s+/g, " ")
-    .trim();
+const STREET_TYPES: Record<string, string> = {
+  улица: "улица", ул: "улица", проспект: "проспект", "пр-кт": "проспект", "пр-т": "проспект", пр: "проспект",
+  переулок: "переулок", пер: "переулок", шоссе: "шоссе", ш: "шоссе",
+  бульвар: "бульвар", "б-р": "бульвар", набережная: "набережная", наб: "набережная",
+};
+
+function normalizeStreet(street: string | null | undefined): {name: string; type?: string} {
+  const words = normalizeText(street).split(" ");
+  const first = Object.hasOwn(STREET_TYPES, words[0]) ? STREET_TYPES[words[0]] : undefined;
+  if (first) return {name: words.slice(1).join(" "), type: first};
+  const suffix = words[words.length - 1];
+  const last = Object.hasOwn(STREET_TYPES, suffix) ? STREET_TYPES[suffix] : undefined;
+  if (last) return {name: words.slice(0, -1).join(" "), type: last};
+  return {name: words.join(" "), type: suffix.endsWith("-улица") ? "улица" : undefined};
 }
 
 function normalizeHouse(house: string | null | undefined): string {
-  return normalizeText(house).replace(/^(д|дом)\s+/i, "").trim();
+  return normalizeText(house).replace(/^(?:дом|д)\s*(?=\d)/i, "").trim();
 }
 
 function normalizeBuilding(building: string | null | undefined): string {
@@ -67,14 +76,14 @@ function inferRegionAndLocality(input: AddressInput): {
   const areaNorm = normalizeText(rawArea);
 
   let locality = rawLocality;
-  if (locNorm === "спб" || locNorm === "питер" || locNorm === "петербург" || locNorm === "санкт петербург") {
+  if (locNorm === "санкт-петербург" || locNorm === "спб" || locNorm === "питер" || locNorm === "петербург" || locNorm === "санкт петербург") {
     locality = "Санкт-Петербург";
   } else if (locNorm === "выборг") {
     locality = "Выборг";
   }
 
   let region = rawRegion;
-  if (regNorm === "спб" || regNorm === "санкт петербург") {
+  if (regNorm === "санкт-петербург" || regNorm === "спб" || regNorm === "санкт петербург") {
     region = "Санкт-Петербург";
   } else if (
     regNorm === "ло" ||
@@ -255,7 +264,7 @@ export async function resolveAddress(
 
   const missingBase: string[] = [];
   if (!locality && !region) missingBase.push("locality");
-  if (!streetQuery) missingBase.push("street");
+  if (!streetQuery.name) missingBase.push("street");
   if (!houseQuery) missingBase.push("house");
 
   const rowsResult = await db
@@ -267,14 +276,17 @@ export async function resolveAddress(
 
   // Filter candidate matches in addresses DB when street + house are given
   const matched =
-    streetQuery && houseQuery
+    streetQuery.name && houseQuery
       ? allAddresses.filter((addr) => {
-          const streetMatches = normalizeStreet(addr.street) === streetQuery;
+          const candidate = normalizeStreet(addr.street);
+          const streetMatches = candidate.name === streetQuery.name &&
+            (!streetQuery.type || streetQuery.type === candidate.type);
           const houseMatches = normalizeHouse(addr.house) === houseQuery;
           if (!streetMatches || !houseMatches) return false;
           if (locality && normalizeText(addr.locality) !== normalizeText(locality)) {
             return false;
           }
+          if (region && normalizeText(addr.region) !== normalizeText(region)) return false;
           if (input.property_type && addr.property_type !== input.property_type) {
             return false;
           }
@@ -363,7 +375,9 @@ export async function resolveAddress(
       message:
         found.coverage_status === "demo_confirmed"
           ? "Адрес подтверждён в учебной базе."
-          : "Адрес найден в зоне, но точное покрытие по дому требует отдельной проверки.",
+          : found.coverage_status === "unavailable"
+            ? "Этот дом вне зоны покрытия."
+            : "Пока не удалось подтвердить покрытие дома. Могу передать адрес на проверку.",
     };
   }
 
@@ -435,6 +449,6 @@ export async function resolveAddress(
     technology: null,
     missingFields: [],
     message:
-      "Точный дом отсутствует в учебной базе, поэтому покрытие и доступность акций не подтверждены. Показываю каталог тарифов вашей зоны и могу оформить запрос на проверку технической возможности.",
+      "Пока не удалось подтвердить покрытие дома. Могу передать адрес на проверку.",
   };
 }

@@ -1,15 +1,18 @@
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
+import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import test from "node:test";
 import { fileURLToPath } from "node:url";
 
+import { executeToolCall } from "../src/agent/tools.ts";
 import { resolveAddress } from "../src/domain/address.ts";
 import {
   applyAddressToSessionState,
   applyTariffToSessionState,
   createInitialSessionState,
   prepareApplication,
+  QuoteConflictError,
   requestCoverageCheck,
   submitApplication,
 } from "../src/domain/applications.ts";
@@ -21,196 +24,24 @@ import { searchKnowledge } from "../src/rag/search.ts";
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const rootDir = path.resolve(__dirname, "..", "..");
 
-function loadJson<T>(relPath: string): T {
-  const full = path.join(rootDir, relPath);
-  return JSON.parse(fs.readFileSync(full, "utf8").replace(/^\uFEFF/, "")) as T;
-}
-
-function resolveDemoZoneId(a: {
-  region: string;
-  locality: string;
-  municipal_area: string | null;
-  property_type: string;
-}): string | null {
-  if (a.region === "Санкт-Петербург" && a.property_type === "apartment") {
-    return "spb-apartment";
-  }
-  const isVyborg =
-    a.locality === "Выборг" || a.municipal_area === "Выборгский район Ленинградской области";
-  if (a.region === "Ленинградская область" && isVyborg && a.property_type === "apartment") {
-    return "vyborg-apartment";
-  }
-  if (a.region === "Ленинградская область" && isVyborg && a.property_type === "private_house") {
-    return "vyborg-private";
-  }
-  if (a.region === "Ленинградская область" && a.property_type === "private_house") {
-    return "lo-private";
-  }
-  return null;
-}
-
-/**
- * Lightweight in-memory D1 test double backed by demo-data/*.json and rag-data/catalog.json.
- */
+// Exercise the actual SQLite migrations, uniqueness rules and bound parameters used by D1.
 function createTestDb(): D1Database {
-  const zonesDoc = loadJson<{ zones: Array<Record<string, unknown>> }>("demo-data/zones.json");
-  const addressesDoc = loadJson<{ addresses: Array<Record<string, unknown>> }>(
-    "demo-data/addresses.json"
-  );
-  const tariffsDoc = loadJson<{ tariffs: Array<Record<string, unknown>> }>("demo-data/tariffs.json");
-  const routersDoc = loadJson<{ routers: Array<Record<string, unknown>> }>("demo-data/routers.json");
-  const catalogDoc = loadJson<{ chunks: Array<Record<string, unknown>> }>("rag-data/catalog.json");
-
-  const applications = new Map<string, Record<string, unknown>>();
-  const coverageRequests = new Map<string, Record<string, unknown>>();
-
-  const addresses = addressesDoc.addresses.map((a) => ({
-    ...a,
-    zone_id: resolveDemoZoneId(a as never),
-  }));
-
-  function runStatement(sql: string, args: unknown[]) {
-    const normalized = sql.replace(/\s+/g, " ").trim();
-
-    if (normalized.startsWith("SELECT raw_json FROM zones WHERE id = ?")) {
-      const z = zonesDoc.zones.find((item) => item.id === args[0]);
-      return { first: z ? { raw_json: JSON.stringify(z) } : null, all: [] };
-    }
-    if (normalized.includes("FROM addresses")) {
-      return { first: null, all: addresses };
-    }
-    if (normalized.startsWith("SELECT raw_json FROM tariffs WHERE zone_id = ?")) {
-      const matching = tariffsDoc.tariffs
-        .filter((t) => t.zone_id === args[0])
-        .sort((a, b) => Number(a.download_mbps) - Number(b.download_mbps))
-        .map((t) => ({ raw_json: JSON.stringify(t) }));
-      return { first: matching[0] ?? null, all: matching };
-    }
-    if (normalized.startsWith("SELECT raw_json FROM tariffs WHERE id = ?")) {
-      const t = tariffsDoc.tariffs.find((item) => item.id === args[0]);
-      return { first: t ? { raw_json: JSON.stringify(t) } : null, all: [] };
-    }
-    if (normalized.startsWith("SELECT raw_json FROM routers WHERE id = ?")) {
-      const r = routersDoc.routers.find((item) => item.id === args[0]);
-      return { first: r ? { raw_json: JSON.stringify(r) } : null, all: [] };
-    }
-    if (normalized.startsWith("SELECT raw_json FROM routers WHERE device_role = 'router'")) {
-      const list = routersDoc.routers
-        .filter((r) => (r.device_role ?? "router") === "router" && r.offer != null)
-        .map((r) => ({ raw_json: JSON.stringify(r) }));
-      return { first: list[0] ?? null, all: list };
-    }
-    if (normalized.startsWith("SELECT raw_json FROM routers WHERE device_role = 'ont'")) {
-      const ont = routersDoc.routers.find((r) => r.device_role === "ont");
-      return { first: ont ? { raw_json: JSON.stringify(ont) } : null, all: [] };
-    }
-    if (normalized.startsWith("SELECT raw_json FROM routers")) {
-      return {
-        first: null,
-        all: routersDoc.routers.map((r) => ({ raw_json: JSON.stringify(r) })),
-      };
-    }
-    if (normalized.includes("FROM rag_chunks")) {
-      const rows = catalogDoc.chunks.map((c: Record<string, unknown>) => {
-        const src = c.source as { path: string; headings: string[]; line_start: number; line_end: number };
-        return {
-          id: c.id,
-          kind: c.kind,
-          snapshot_date: c.snapshot_date,
-          text: c.text,
-          data_json: c.data ? JSON.stringify(c.data) : null,
-          source_path: src.path,
-          headings_json: JSON.stringify(src.headings),
-          line_start: src.line_start,
-          line_end: src.line_end,
-        };
-      });
-      return { first: null, all: rows };
-    }
-    if (normalized.startsWith("SELECT * FROM applications WHERE idempotency_key = ?")) {
-      const found = [...applications.values()].find((r) => r.idempotency_key === args[0]) ?? null;
-      return { first: found, all: found ? [found] : [] };
-    }
-    if (normalized.startsWith("SELECT * FROM applications WHERE id = ?")) {
-      const found = applications.get(String(args[0])) ?? null;
-      return { first: found, all: found ? [found] : [] };
-    }
-    if (normalized.startsWith("INSERT INTO applications")) {
-      const row = {
-        id: args[0],
-        idempotency_key: args[1],
-        session_id: args[2],
-        address_id: args[3],
-        address_text: args[4],
-        tariff_id: args[5],
-        period_days: args[6],
-        total_payment_rub: args[7],
-        router_model: args[8],
-        selected_equipment_json: args[9],
-        snapshot_json: args[10],
-        customer_name: args[11],
-        customer_phone: args[12],
-        comment: args[13],
-        status: args[14],
-        created_at: args[15],
-      };
-      applications.set(String(row.id), row);
-      return { first: row, all: [] };
-    }
-    if (normalized.startsWith("SELECT * FROM coverage_requests WHERE idempotency_key = ?")) {
-      const found = [...coverageRequests.values()].find((r) => r.idempotency_key === args[0]) ?? null;
-      return { first: found, all: found ? [found] : [] };
-    }
-    if (normalized.startsWith("SELECT * FROM coverage_requests WHERE id = ?")) {
-      const found = coverageRequests.get(String(args[0])) ?? null;
-      return { first: found, all: found ? [found] : [] };
-    }
-    if (normalized.startsWith("INSERT INTO coverage_requests")) {
-      const row = {
-        id: args[0],
-        idempotency_key: args[1],
-        session_id: args[2],
-        address_id: args[3],
-        address_text: args[4],
-        reason: args[5],
-        customer_name: args[6],
-        customer_phone: args[7],
-        comment: args[8],
-        snapshot_json: args[9],
-        status: args[10],
-        created_at: args[11],
-      };
-      coverageRequests.set(String(row.id), row);
-      return { first: row, all: [] };
-    }
-
-    throw new Error(`Unsupported test SQL: ${normalized}`);
+  const storage = new DatabaseSync(":memory:");
+  const migrations = path.join(rootDir, "worker", "migrations");
+  for (const file of fs.readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort()) {
+    storage.exec(fs.readFileSync(path.join(migrations, file), "utf8"));
   }
-
   return {
     prepare(sql: string) {
-      let boundArgs: unknown[] = [];
-      const stmt = {
-        bind(...args: unknown[]) {
-          boundArgs = args;
-          return stmt;
-        },
-        async first<T = unknown>() {
-          return runStatement(sql, boundArgs).first as T | null;
-        },
-        async all<T = unknown>() {
-          return {
-            success: true,
-            meta: {},
-            results: runStatement(sql, boundArgs).all as T[],
-          };
-        },
-        async run() {
-          runStatement(sql, boundArgs);
-          return { success: true, meta: {} };
-        },
+      const statement = storage.prepare(sql);
+      let values: SQLInputValue[] = [];
+      const query = {
+        bind(...args: SQLInputValue[]) { values = args; return query; },
+        async first() { return statement.get(...values) ?? null; },
+        async all() { return { results: statement.all(...values), success: true }; },
+        async run() { return { success: true, meta: statement.run(...values) }; },
       };
-      return stmt as unknown as D1PreparedStatement;
+      return query;
     },
   } as unknown as D1Database;
 }
@@ -249,7 +80,7 @@ test("DEMO-01: Демо-улица 10 СПб, студент с сериалам
   assert.equal(offers.recommendedPrimary?.selectedPaymentRub, 850);
   assert.equal(offers.recommendedPrimary?.tariff.payments_rub.days_365, 8400);
   assert.equal(offers.recommendedPrimary?.tariff.advertised_from_monthly_rub, 700);
-  assert.ok(offers.recommendedShortlist.length >= 2 && offers.recommendedShortlist.length <= 3);
+  assert.equal(offers.recommendedShortlist.length, 1);
   assert.ok(
     offers.unavailableTariffs.some(
       (u) => u.tariff.type === "promo" && u.promoStatus === "ineligible_address"
@@ -289,7 +120,7 @@ test("DEMO-02: Демо-улица 20 к.1 (PON), семья, T-1000, сравн
 
   assert.equal(offers.recommendedPrimary?.tariff.id, "spb-t1000");
   assert.equal(offers.recommendedPrimary?.selectedPaymentRub, 2000);
-  assert.ok(offers.recommendedShortlist.length >= 2 && offers.recommendedShortlist.length <= 3);
+  assert.equal(offers.recommendedShortlist.length, 2);
 
   const oldRouterCheck = await checkRouterCompatibility(db, {
     modelQuery: "Старый домашний роутер",
@@ -424,6 +255,7 @@ test("Неуказанный корпус (дом 20) и адрес вне ба�
 
   const cov1 = await requestCoverageCheck(db, {
     idempotencyKey: "cov-key-1",
+    sessionId: "coverage-session",
     addressText: unknownHouse.formattedAddress,
     reason: "address_not_in_db",
     customerName: "Иван",
@@ -431,6 +263,7 @@ test("Неуказанный корпус (дом 20) и адрес вне ба�
   });
   const cov2 = await requestCoverageCheck(db, {
     idempotencyKey: "cov-key-1",
+    sessionId: "coverage-session",
     addressText: unknownHouse.formattedAddress,
     reason: "address_not_in_db",
     customerName: "Иван",
@@ -470,7 +303,8 @@ test("Все 4 территориальные зоны и правило Лен�
     resolution: vyborgApt,
     currentDateIso: "2026-11-28",
   });
-  assert.equal(vyOffers.availableTariffs.length, 5);
+  assert.equal(vyOffers.availableTariffs.length, 0);
+  assert.equal(vyOffers.unavailableTariffs.length, 5);
 
   // 3. ЛО частный дом (не Выборгский р-н) -> lo-private (3 тарифа, подключение 3000/1000)
   const loPrivate = await resolveAddress(db, {
@@ -489,8 +323,9 @@ test("Все 4 территориальные зоны и правило Лен�
     periodDays: 30,
     currentDateIso: "2026-11-28",
   });
-  assert.equal(loOffers30.availableTariffs.length, 3);
-  assert.equal(loOffers30.availableTariffs[0].connectionFeeRub, 3000);
+  assert.equal(loOffers30.availableTariffs.length, 0);
+  assert.equal(loOffers30.unavailableTariffs.length, 3);
+  assert.equal(loOffers30.unavailableTariffs[0].connectionFeeRub, 3000);
   const loOffers90 = await getAvailableOffers({
     db,
     zoneId: "lo-private",
@@ -498,7 +333,7 @@ test("Все 4 территориальные зоны и правило Лен�
     periodDays: 90,
     currentDateIso: "2026-11-28",
   });
-  assert.equal(loOffers90.availableTariffs[0].connectionFeeRub, 1000);
+  assert.equal(loOffers90.unavailableTariffs[0].connectionFeeRub, 1000);
 
   // 4. Выборгский район ЛО частный дом -> vyborg-private (2 тарифа, подключение 5000)
   const vyPrivate = await resolveAddress(db, {
@@ -516,8 +351,9 @@ test("Все 4 территориальные зоны и правило Лен�
     resolution: vyPrivate,
     currentDateIso: "2026-11-28",
   });
-  assert.equal(vyPrivateOffers.availableTariffs.length, 2);
-  assert.equal(vyPrivateOffers.availableTariffs[0].connectionFeeRub, 5000);
+  assert.equal(vyPrivateOffers.availableTariffs.length, 0);
+  assert.equal(vyPrivateOffers.unavailableTariffs.length, 2);
+  assert.equal(vyPrivateOffers.unavailableTariffs[0].connectionFeeRub, 5000);
 
   // 5. Квартира в остальной ЛО -> требуется подтверждение городской витрины
   const loAptUncertain = await resolveAddress(db, {
@@ -604,10 +440,13 @@ test("Смена адреса сбрасывает зависимый выбор
     technology: "Ethernet",
   });
 
+  const quote = await prepareApplication(db, validState, "2026-11-28");
+  assert.ok(quote.quoteVersion);
   const sub1 = await submitApplication(
     db,
     {
       idempotencyKey: "app-idem-1",
+      expectedQuoteVersion: quote.quoteVersion,
       sessionId: "sess-1",
       state: validState,
       customerName: "Алексей",
@@ -619,6 +458,7 @@ test("Смена адреса сбрасывает зависимый выбор
     db,
     {
       idempotencyKey: "app-idem-1",
+      expectedQuoteVersion: quote.quoteVersion,
       sessionId: "sess-1",
       state: validState,
       customerName: "Алексей",
@@ -688,4 +528,110 @@ test("RAG searchKnowledge: лексический fallback по D1 и гибри
 
   // Silence unused import warning check
   assert.ok(typeof getRouterSpecs === "function");
+});
+
+const filmAddress = { locality: "спб", street: "ул. Липовых Аллей", house: "д. 10" };
+const date = "2026-11-29";
+
+test("Пара с лёгкой нагрузкой, восемь звонков и предел бюджета", async () => {
+  const db = createTestDb();
+  const resolution = await resolveAddress(db, filmAddress);
+  assert.equal(resolution.address?.id, "address-film-10");
+  const needs = { usersCount: 2, simultaneousCalls: false, highResVideo: false, largeDownloads: false, gaming: false };
+  const base = { db, zoneId: "spb-apartment", resolution, currentDateIso: date };
+  const light = await getAvailableOffers({ ...base, needs });
+  assert.deepEqual(light.recommendedShortlist.map((item) => item.tariff.id), ["spb-t100"]);
+  const calls = await getAvailableOffers({ ...base, needs: { ...needs, simultaneousCallsCount: 8 } });
+  assert.equal(calls.recommendedPrimary?.tariff.id, "spb-t400");
+  assert.equal(calls.recommendedShortlist.length, 2);
+  const tight = await getAvailableOffers({ ...base, needs: { ...needs, monthlyBudgetRub: 100 } });
+  assert.deepEqual(tight.recommendedShortlist, []);
+});
+
+test("Неизвестный дом и акция с непроверенными условиями блокируются и в кнопке, и на оформлении", async () => {
+  const db = createTestDb();
+  for (const [address, tariff] of [
+    [{ ...filmAddress, house: "99", property_type: "apartment" as const }, "spb-t100"],
+    [{ locality: "СПб", street: "Демо-улица", house: "20", building: "1" }, "spb-promo-1000"],
+  ] as const) {
+    const resolution = await resolveAddress(db, address);
+    const state = applyAddressToSessionState(createInitialSessionState(), address, resolution);
+    const selection = await executeToolCall({ DB: db }, state, "select_tariff", { tariffId: tariff }, date);
+    assert.equal(selection.state.selectedTariffId, null);
+    const prepared = await prepareApplication(db, applyTariffToSessionState(state, tariff), date);
+    assert.equal(prepared.ready, false);
+    assert.equal(prepared.quoteVersion, null);
+  }
+});
+
+test("Уточнение Cudy, ревизия с наклейки и разные номиналы Archer C54/C64", async () => {
+  const db = createTestDb();
+  assert.equal(await getRouterSpecs(db, "Cudy"), null);
+  assert.equal(await getRouterSpecs(db, "WR30"), null);
+  assert.equal((await getRouterSpecs(db, "wr-3000"))?.id, "cudy-wr3000");
+  assert.equal(await getRouterSpecs(db, "wr3000", "3.0"), null);
+  assert.equal(await getRouterSpecs(db, "tl-wr740n"), null);
+  assert.equal((await getRouterSpecs(db, "TL-WR740N", "V5"))?.hardware_revision, "5");
+  assert.equal((await getRouterSpecs(db, "Archer C54"))?.wan_port_mbps, 100);
+  assert.equal((await getRouterSpecs(db, "C64"))?.wan_port_mbps, 1000);
+  const partial = await checkRouterCompatibility(db, { reportedWanMbps: 1000, tariffSpeedMbps: 400 });
+  assert.equal(partial.cableStatus, "unknown");
+});
+
+test("Покупка, аренда и собственный ONT пересчитывают один снимок. Запись атомарна в пределах сессии", async () => {
+  const db = createTestDb();
+  const address = { locality: "СПб", street: "Демо-улица", house: "20", building: "1" };
+  const state = applyTariffToSessionState(applyAddressToSessionState(createInitialSessionState(), address,
+    await resolveAddress(db, address)), "spb-t1000");
+  assert.ok((await prepareApplication(db, state, date)).missingFields.includes("ont_mode"));
+  const rent = (await executeToolCall({ DB: db }, state, "select_equipment",
+    { equipmentIds: ["cudy-wr3000"], ontMode: "rent" }, date)).state;
+  const rentQuote = await prepareApplication(db, rent, date);
+  assert.ok(rentQuote.ready && rentQuote.quoteVersion);
+  assert.equal(rentQuote.snapshot?.totalDueNowRub, 2000 + 3500 + 100);
+  const buy = (await executeToolCall({ DB: db }, rent, "select_equipment", { ontMode: "buy" }, date)).state;
+  const purchase = await prepareApplication(db, buy, date);
+  assert.ok(purchase.quoteVersion);
+  assert.equal(purchase.snapshot?.totalDueNowRub, 2000 + 3500 + 1800);
+  const own = (await executeToolCall({ DB: db }, rent, "select_equipment", { ontMode: "client_has_ont" }, date)).state;
+  assert.equal((await prepareApplication(db, own, date)).snapshot?.totalDueNowRub, 2000 + 3500);
+  const params = { idempotencyKey: "same", sessionId: "first", state: buy, customerName: "Тест", customerPhone: "80000000000" };
+  await assert.rejects(submitApplication(db, { ...params, expectedQuoteVersion: rentQuote.quoteVersion }, date), QuoteConflictError);
+  const confirmed = { ...params, expectedQuoteVersion: purchase.quoteVersion };
+  const pair = await Promise.all([submitApplication(db, confirmed, date), submitApplication(db, confirmed, date)]);
+  assert.deepEqual(pair.map((r) => r.created).sort(), [false, true]);
+  assert.equal(pair[0].application.id, pair[1].application.id);
+  assert.equal(pair[0].application.total_payment_rub, 7300);
+  await assert.rejects(submitApplication(db, { ...confirmed, customerName: "Другой" }, date), QuoteConflictError);
+  const other = await submitApplication(db, { ...confirmed, sessionId: "second" }, date);
+  assert.equal(other.created, true);
+  assert.notEqual(other.application.id, pair[0].application.id);
+  // A retry of the original request still returns its receipt even after the catalogue changes.
+  await db.prepare("UPDATE addresses SET coverage_status = 'unavailable' WHERE id = ?").bind("address-02").run();
+  assert.equal((await submitApplication(db, confirmed, date)).created, false);
+  await assert.rejects(submitApplication(db, { ...confirmed, idempotencyKey: "new" }, date), QuoteConflictError);
+});
+
+test("Техпроверка не дублируется и не возвращает контакты другой сессии", async () => {
+  const db = createTestDb();
+  const input = { sessionId: "one", idempotencyKey: "example", reason: "unknown_coverage" as const,
+    addressText: "улица Липовых Аллей, 11", customerName: "Тест", customerPhone: "80000000000" };
+  const results = await Promise.all([requestCoverageCheck(db, input), requestCoverageCheck(db, input)]);
+  assert.equal(results[0].coverageRequest.id, results[1].coverageRequest.id);
+  assert.deepEqual(results.map((out) => out.created).sort(), [false, true]);
+  await assert.rejects(requestCoverageCheck(db, { ...input, addressText: "Другой дом, 23" }), QuoteConflictError);
+  const other = await requestCoverageCheck(db, { ...input, sessionId: "two", customerName: "Иное имя" });
+  assert.notEqual(other.coverageRequest.id, results[0].coverageRequest.id);
+});
+
+test("Одинаковое название улицы и проспекта не подтверждает покрытие другого дома", async () => {
+  const db = createTestDb();
+  for (const street of ["ул. Липовых Аллей", "Липовых Аллей", "Липовых Аллей улица"]) {
+    assert.equal((await resolveAddress(db, { ...filmAddress, street })).address?.id, "address-film-10");
+  }
+  for (const street of ["проспект Липовых Аллей", "Липовых Аллей пер."]) {
+    const address = await resolveAddress(db, { ...filmAddress, street, property_type: "apartment" });
+    assert.equal(address.coverageStatus, "unknown");
+    assert.equal(address.address, null);
+  }
 });

@@ -11,6 +11,7 @@
 
 # Secrets & local env
 .dev.vars
+.dev.vars.*
 .env
 .env.*
 !.dev.vars.example

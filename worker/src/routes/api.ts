@@ -4,84 +4,21 @@ import {
   recordBlockedInjection,
   recordSessionStageMetric,
 } from "../analytics/metrics.ts";
-import { LlmUnavailableError } from "../agent/llm-client.ts";
 import { runChatTurn, type LlmCaller } from "../agent/orchestrator.ts";
-import { resolveAddress } from "../domain/address.ts";
+import { normalizePhrase, readAddress } from "../agent/language.ts";
+import { formatAddressText, resolveAddress } from "../domain/address.ts";
 import {
-  applyAddressToSessionState,
-  applyTariffToSessionState,
   createInitialSessionState,
+  QuoteConflictError,
   requestCoverageCheck,
   submitApplication,
 } from "../domain/applications.ts";
 import { getCurrentDateIso } from "../domain/date.ts";
-import type {
-  AddressInput,
-  ChatClientAction,
-  ChatMessageRecord,
-  Env,
-  PeriodDays,
-  SessionState,
-} from "../types.ts";
+import type { ChatClientAction, Env, SessionState } from "../types.ts";
+import { takeQuota } from "./quota.ts";
 
-interface SessionRow {
-  id: string;
-  session_token_hash: string;
-  state_json: string;
-  created_at: string;
-  updated_at: string;
-}
-
-interface MessageRow {
-  id: string;
-  role: "user" | "assistant";
-  content: string;
-  meta_json: string | null;
-  created_at: string;
-}
-
-export function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: {
-      "Content-Type": "application/json; charset=utf-8",
-      "Cache-Control": "no-store",
-      "X-Content-Type-Options": "nosniff",
-    },
-  });
-}
-
-async function sha256Hex(value: string): Promise<string> {
-  const bytes = new TextEncoder().encode(value);
-  const digest = await crypto.subtle.digest("SHA-256", bytes);
-  return [...new Uint8Array(digest)]
-    .map((b) => b.toString(16).padStart(2, "0"))
-    .join("");
-}
-
-function generateRandomToken(): string {
-  const bytes = new Uint8Array(32);
-  crypto.getRandomValues(bytes);
-  return [...bytes].map((b) => b.toString(16).padStart(2, "0")).join("");
-}
-
-async function parseJsonBody(request: Request): Promise<Record<string, unknown>> {
-  const text = await request.text();
-  if (!text.trim()) return {};
-  if (text.length > 32768) {
-    throw new HttpError("Payload too large", 413);
-  }
-  try {
-    const parsed = JSON.parse(text);
-    if (!parsed || typeof parsed !== "object" || Array.isArray(parsed)) {
-      throw new HttpError("JSON object expected", 400);
-    }
-    return parsed as Record<string, unknown>;
-  } catch (err) {
-    if (err instanceof HttpError) throw err;
-    throw new HttpError("Invalid JSON payload", 400);
-  }
-}
+type Body = Record<string, unknown>;
+type Session = { id: string; state: SessionState };
 
 class HttpError extends Error {
   status: number;
@@ -91,545 +28,642 @@ class HttpError extends Error {
   }
 }
 
-async function logAnalyticsEvent(
-  env: Env,
-  sessionId: string | null,
-  eventType: string,
-  stage?: string,
-  payload?: Record<string, unknown>
-): Promise<void> {
-  if (env.ENABLE_RAW_ANALYTICS !== "true") {
-    return;
-  }
+export function jsonResponse(body: unknown, status = 200): Response {
+  const headers: Record<string, string> = {
+    "Content-Type": "application/json; charset=utf-8",
+    "Cache-Control": "no-store",
+    "X-Content-Type-Options": "nosniff",
+  };
+  if (status === 429) headers["Retry-After"] = "60";
+  return new Response(JSON.stringify(body), { status, headers });
+}
+
+async function digest(value: string): Promise<string> {
+  const hash = await crypto.subtle.digest(
+    "SHA-256",
+    new TextEncoder().encode(value),
+  );
+  return Array.from(new Uint8Array(hash), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+function newToken() {
+  return Array.from(crypto.getRandomValues(new Uint8Array(32)), (b) =>
+    b.toString(16).padStart(2, "0"),
+  ).join("");
+}
+
+async function readBody(req: Request): Promise<Body> {
+  const body = req.body;
+  if (!body) return {};
+  const reader = body.getReader();
+  const decoder = new TextDecoder();
+  let size = 0,
+    text = "";
   try {
-    await env.DB
-      .prepare(
-        "INSERT INTO analytics_events (id, session_id, event_type, stage, payload_json, created_at) VALUES (?, ?, ?, ?, ?, ?)"
-      )
-      .bind(
-        `evt-${crypto.randomUUID().slice(0, 10)}`,
-        sessionId,
-        eventType,
-        stage ?? null,
-        payload ? JSON.stringify(payload) : null,
-        new Date().toISOString()
-      )
-      .run();
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      size += value.byteLength;
+      if (size > 32768) {
+        await reader.cancel();
+        throw new HttpError("Слишком большой запрос.", 413);
+      }
+      text += decoder.decode(value, { stream: true });
+    }
+    text += decoder.decode();
+  } finally {
+    reader.releaseLock();
+  }
+  if (!text.trim()) return {};
+  try {
+    const data = JSON.parse(text);
+    if (data && typeof data === "object" && !Array.isArray(data)) return data;
   } catch {
-    // Non-fatal diagnostics failure must not break user flow
+    /* The same error applies to malformed JSON and non-object bodies. */
+  }
+  throw new HttpError("Ожидался объект JSON.", 400);
+}
+
+function field(body: Body, name: string, max: number, required = true): string {
+  const value = typeof body[name] === "string" ? body[name].trim() : "";
+  if (value.length > max || (required && !value))
+    throw new HttpError("Проверьте поле " + name + ".", 400);
+  return value;
+}
+
+// Keep only catalogue-backed address text in resumable sessions. The explicit coverage form accepts
+// an unknown address separately. The transcript and free-text notes never become a database record.
+async function resumableState(
+  db: D1Database,
+  original: SessionState,
+): Promise<SessionState> {
+  const state = structuredClone(original);
+  state.needs.notes = null;
+  const input = state.addressInput;
+  const resolution = state.resolvedAddress;
+  if (input) {
+    const seed =
+      resolution?.address ??
+      resolution?.candidates[0] ??
+      (input.street
+        ? await db
+            .prepare(
+              "SELECT region,locality,municipal_area,street FROM addresses WHERE street=? LIMIT 1",
+            )
+            .bind(input.street)
+            .first<{
+              region: string;
+              locality: string;
+              municipal_area: string | null;
+              street: string;
+            }>()
+        : null);
+    const shortNumber = (text?: string | null) =>
+      text && /^\d{1,4}[а-яa-z]?(?:[\/-]\d{1,3})?$/iu.test(text) ? text : null;
+    state.addressInput = {
+      region:
+        seed?.region ??
+        (["Санкт-Петербург", "Ленинградская область"].includes(
+          input.region ?? "",
+        )
+          ? input.region
+          : null),
+      locality:
+        seed?.locality ??
+        (["Санкт-Петербург", "Выборг"].includes(input.locality ?? "")
+          ? input.locality
+          : null),
+      municipal_area: seed?.municipal_area ?? null,
+      street: seed?.street ?? null,
+      house: seed ? shortNumber(input.house) : null,
+      building: seed ? shortNumber(input.building) : null,
+      property_type: input.property_type,
+      urban_showcase_confirmed: input.urban_showcase_confirmed,
+    };
+    if (resolution && !resolution.address)
+      resolution.formattedAddress = formatAddressText(state.addressInput);
+  }
+  return state;
+}
+
+async function authorize(
+  db: D1Database,
+  id: string,
+  token: string | null,
+): Promise<Session> {
+  if (!token || token.length > 128)
+    throw new HttpError("Требуется ключ сессии.", 401);
+  const row = await db
+    .prepare("SELECT session_token_hash,state_json FROM sessions WHERE id=?")
+    .bind(id)
+    .first<{ session_token_hash: string; state_json: string }>();
+  if (!row) throw new HttpError("Сессия не найдена.", 404);
+  if ((await digest(token)) !== row.session_token_hash)
+    throw new HttpError("Ключ сессии не подходит.", 403);
+  return { id, state: await resumableState(db, JSON.parse(row.state_json)) };
+}
+
+async function save(
+  db: D1Database,
+  id: string,
+  owner: string,
+  state: SessionState,
+) {
+  const result = await db
+    .prepare(
+      `
+    UPDATE sessions SET state_json=?, updated_at=? WHERE id=?
+    AND EXISTS (SELECT 1 FROM session_write_leases WHERE session_id=? AND owner=? AND expires_at>unixepoch())
+  `,
+    )
+    .bind(JSON.stringify(state), new Date().toISOString(), id, id, owner)
+    .run();
+  if (result.meta.changes !== 1)
+    throw new HttpError("Диалог обновился. Повторите действие.", 409);
+}
+
+async function withSessionWrite(
+  req: Request,
+  env: Env,
+  body: Body,
+  run: (session: Session, owner: string) => Promise<Response>,
+) {
+  const id = field(body, "sessionId", 100);
+  const token = req.headers.get("X-Session-Token");
+  await authorize(env.DB, id, token);
+  if (!(await takeQuota(env.DB, "session:" + id, 60, 24)))
+    throw new HttpError(
+      "Слишком много действий. Попробуйте через минуту.",
+      429,
+    );
+  const owner = crypto.randomUUID();
+  const lease = await env.DB.prepare(
+    `
+    INSERT INTO session_write_leases (session_id,owner,expires_at) VALUES (?,?,unixepoch()+180)
+    ON CONFLICT(session_id) DO UPDATE SET owner=excluded.owner,expires_at=excluded.expires_at
+    WHERE session_write_leases.expires_at<=unixepoch() RETURNING owner
+  `,
+  )
+    .bind(id, owner)
+    .first();
+  if (!lease) throw new HttpError("Предыдущее действие ещё выполняется.", 409);
+  try {
+    const session = await authorize(env.DB, id, token);
+    return await run(session, owner);
+  } finally {
+    await env.DB.prepare(
+      "DELETE FROM session_write_leases WHERE session_id=? AND owner=?",
+    )
+      .bind(id, owner)
+      .run();
   }
 }
 
-async function loadAuthorizedSession(
-  db: D1Database,
-  sessionId: string,
-  token: string | null
-): Promise<{ row: SessionRow; state: SessionState }> {
-  if (!token || !token.trim()) {
-    throw new HttpError("Missing X-Session-Token header", 401);
+async function requireAdmin(req: Request, env: Env) {
+  const supplied = req.headers.get("Authorization") ?? "";
+  if (
+    !supplied.startsWith("Bearer ") ||
+    !env.ADMIN_TOKEN ||
+    supplied.length > 2048 ||
+    (await digest(supplied.slice(7))) !== (await digest(env.ADMIN_TOKEN))
+  ) {
+    throw new HttpError("Требуется доступ сотрудника.", 401);
   }
-  const row = await db
-    .prepare("SELECT * FROM sessions WHERE id = ?")
-    .bind(sessionId)
-    .first<SessionRow>();
-  if (!row) {
-    throw new HttpError("Session not found", 404);
-  }
-  const providedHash = await sha256Hex(token.trim());
-  if (providedHash !== row.session_token_hash) {
-    throw new HttpError("Invalid session token", 403);
-  }
+}
+
+function parseAction(value: unknown): ChatClientAction | undefined {
+  if (value == null) return;
+  if (typeof value !== "object" || Array.isArray(value))
+    throw new HttpError("Неизвестное действие.", 400);
+  const b = value as Body;
+  const type = b.type;
+  const period = b.periodDays;
+  if (
+    period !== undefined &&
+    period !== 30 &&
+    period !== 90 &&
+    period !== 180 &&
+    period !== 365
+  )
+    throw new HttpError("Недоступный период оплаты.", 400);
+  if (type === "select_tariff")
+    return { type, tariffId: field(b, "tariffId", 80), periodDays: period };
+  if (type === "select_period" && period) return { type, periodDays: period };
+  if (type === "toggle_equipment")
+    return { type, equipmentId: field(b, "equipmentId", 80) };
+  if (
+    type === "set_ont_mode" &&
+    (b.ontMode === "buy" ||
+      b.ontMode === "rent" ||
+      b.ontMode === "client_has_ont")
+  )
+    return { type, ontMode: b.ontMode };
+  if (type === "keep_current_router" || type === "prepare_application")
+    return { type };
+  throw new HttpError("Неизвестное действие.", 400);
+}
+
+function formFields(body: Body, sessionId: string) {
+  if (body.consent !== true)
+    throw new HttpError("Подтвердите отправку заявки.", 400);
   return {
-    row,
-    state: JSON.parse(row.state_json) as SessionState,
+    sessionId,
+    idempotencyKey: field(body, "idempotencyKey", 120),
+    customerName: field(body, "customerName", 100),
+    customerPhone: field(body, "customerPhone", 32),
+    comment: field(body, "comment", 500, false) || null,
   };
 }
 
-async function loadSessionMessages(
-  db: D1Database,
-  sessionId: string
-): Promise<ChatMessageRecord[]> {
-  const rows = await db
-    .prepare(
-      "SELECT id, role, content, meta_json, created_at FROM messages WHERE session_id = ? ORDER BY created_at ASC"
-    )
-    .bind(sessionId)
-    .all<MessageRow>();
-
-  return (rows.results ?? []).map((r) => {
-    const meta = r.meta_json
-      ? (JSON.parse(r.meta_json) as {
-          cards?: ChatMessageRecord["cards"];
-          sources?: ChatMessageRecord["sources"];
-          actionRequired?: ChatMessageRecord["actionRequired"];
-        })
-      : {};
-    return {
-      id: r.id,
-      role: r.role,
-      content: r.content,
-      cards: meta.cards,
-      sources: meta.sources,
-      actionRequired: meta.actionRequired,
-      created_at: r.created_at,
-    };
-  });
+function handleValidation(error: unknown): never {
+  if (error instanceof QuoteConflictError)
+    throw new HttpError(error.message, 409);
+  if (error instanceof Error && /^[А-ЯЁ]/u.test(error.message))
+    throw new HttpError(error.message, 400);
+  throw error;
 }
 
-export async function handleHealth(env: Env): Promise<Response> {
-  try {
-    const [zones, addresses, tariffs, routers, ragChunks] = await Promise.all([
-      env.DB.prepare("SELECT COUNT(*) AS count FROM zones").first<{ count: number }>(),
-      env.DB.prepare("SELECT COUNT(*) AS count FROM addresses").first<{ count: number }>(),
-      env.DB.prepare("SELECT COUNT(*) AS count FROM tariffs").first<{ count: number }>(),
-      env.DB.prepare("SELECT COUNT(*) AS count FROM routers").first<{ count: number }>(),
-      env.DB.prepare("SELECT COUNT(*) AS count FROM rag_chunks").first<{ count: number }>(),
-    ]);
+function operatorSummary(state: SessionState) {
+  return {
+    address: state.resolvedAddress?.address
+      ? formatAddressText(state.resolvedAddress.address)
+      : null,
+    zoneId: state.resolvedAddress?.zoneId ?? null,
+    technology: state.resolvedAddress?.technology ?? null,
+    coverageStatus: state.resolvedAddress?.coverageStatus ?? "unknown",
+    selectedTariffId: state.selectedTariffId,
+    selectedPeriodDays: state.selectedPeriodDays,
+    routerModel: state.routerCheck?.router?.model ?? null,
+    routerStatus: state.routerCheck?.status ?? null,
+    selectedEquipmentIds: state.selectedEquipmentIds,
+    stage: state.stage,
+    needs: {
+      usersCount: state.needs.usersCount,
+      highResVideo: state.needs.highResVideo,
+      simultaneousCalls: state.needs.simultaneousCalls,
+      gaming: state.needs.gaming,
+      largeDownloads: state.needs.largeDownloads,
+      monthlyBudgetRub: state.needs.monthlyBudgetRub ?? null,
+      simultaneousCallsCount: state.needs.simultaneousCallsCount ?? null,
+    },
+    applicationId: state.lastApplicationId,
+    coverageRequestId: state.lastCoverageRequestId,
+  };
+}
 
-    return jsonResponse({
-      ok: true,
-      service: "skynet-assistant-worker",
-      bindings: {
-        db: true,
-        ai: Boolean(env.AI),
-        vectorize: Boolean(env.VECTORIZE),
-        assets: Boolean(env.ASSETS),
-      },
-      llmProvider: env.LLM_PROVIDER || "workers-ai",
-      currentDateIso: getCurrentDateIso(env),
-      counts: {
-        zones: zones?.count ?? 0,
-        addresses: addresses?.count ?? 0,
-        tariffs: tariffs?.count ?? 0,
-        routers: routers?.count ?? 0,
-        rag_chunks: ragChunks?.count ?? 0,
-      },
-    });
-  } catch (err) {
-    return jsonResponse(
-      {
-        ok: false,
-        error: err instanceof Error ? err.message : "Database health check failed",
-      },
-      500
-    );
+type TicketRow = {
+  id: string;
+  status: string;
+  created_at: string;
+  summary_json: string;
+};
+function ticketView(row: TicketRow) {
+  return {
+    id: row.id,
+    status: row.status,
+    createdAt: row.created_at,
+    summary: JSON.parse(row.summary_json),
+  };
+}
+
+export async function handleHealth(env: Env) {
+  try {
+    const ready = await env.DB.prepare(
+      "SELECT EXISTS(SELECT 1 FROM tariffs) AND EXISTS(SELECT 1 FROM rag_chunks) AND (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('operator_tickets','session_write_leases','request_buckets','funnel_stages','blocked_counts'))=5 AS ready",
+    ).first<{ ready: number }>();
+    return jsonResponse({ ok: !!ready?.ready }, ready?.ready ? 200 : 503);
+  } catch {
+    return jsonResponse({ ok: false }, 503);
   }
 }
 
 export async function handleApiRequest(
-  request: Request,
+  req: Request,
   env: Env,
-  deps?: { llmCaller?: LlmCaller }
+  deps?: { llmCaller?: LlmCaller },
 ): Promise<Response> {
-  const url = new URL(request.url);
+  const url = new URL(req.url);
   const path = url.pathname;
-  const method = request.method.toUpperCase();
-
   try {
-    if (path === "/api/health" && method === "GET") {
-      return handleHealth(env);
-    }
-
-    // POST /api/session
-    if (path === "/api/session" && method === "POST") {
-      const body = await parseJsonBody(request);
-      const requestedId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
-      const tokenHeader = request.headers.get("X-Session-Token");
-
-      if (requestedId && tokenHeader) {
+    if (path === "/api/health" && req.method === "GET")
+      return await handleHealth(env);
+    if (path === "/api/session" && req.method === "POST") {
+      const body = await readBody(req);
+      const id = field(body, "sessionId", 100, false);
+      if (id) {
         try {
-          const { state } = await loadAuthorizedSession(env.DB, requestedId, tokenHeader);
-          const messages = await loadSessionMessages(env.DB, requestedId);
+          const { state } = await authorize(
+            env.DB,
+            id,
+            req.headers.get("X-Session-Token"),
+          );
           return jsonResponse({
-            sessionId: requestedId,
+            sessionId: id,
             resumed: true,
             state,
-            messages,
+            messages: [],
           });
-        } catch (err) {
-          if (err instanceof HttpError && err.status !== 404) {
-            throw err;
-          }
-          // If session ID was expired/missing, fall through to create fresh session
+        } catch (e) {
+          if (!(e instanceof HttpError && e.status === 404)) throw e;
         }
       }
-
-      const sessionId = `sess-${crypto.randomUUID()}`;
-      const sessionToken = generateRandomToken();
-      const tokenHash = await sha256Hex(sessionToken);
-      const initialState = createInitialSessionState();
-      const now = new Date().toISOString();
-
-      await env.DB.prepare(
-        "INSERT INTO sessions (id, session_token_hash, state_json, created_at, updated_at) VALUES (?, ?, ?, ?, ?)"
+      const ip = req.headers.get("CF-Connecting-IP");
+      // When deployed with an admin secret, use a rotating, blinded per-client bucket key.
+      const group =
+        ip && env.ADMIN_TOKEN
+          ? await digest(
+              env.ADMIN_TOKEN + new Date().toISOString().slice(0, 10) + ip,
+            )
+          : "shared";
+      if (
+        !(await takeQuota(
+          env.DB,
+          "new-session:" + group,
+          60,
+          group === "shared" ? 60 : 12,
+        ))
       )
-        .bind(sessionId, tokenHash, JSON.stringify(initialState), now, now)
-        .run();
-
-      await recordSessionStageMetric(env.DB, { sessionId, stage: "opened" });
-      await logAnalyticsEvent(env, sessionId, "chat_opened", "greeting");
-
+        throw new HttpError("Попробуйте открыть чат через минуту.", 429);
+      const sessionId = "sess-" + crypto.randomUUID(),
+        sessionToken = newToken(),
+        state = createInitialSessionState(),
+        now = new Date().toISOString();
+      await env.DB.batch([
+        env.DB.prepare(
+          "INSERT INTO sessions (id,session_token_hash,state_json,created_at,updated_at) VALUES (?,?,?,?,?)",
+        ).bind(
+          sessionId,
+          await digest(sessionToken),
+          JSON.stringify(state),
+          now,
+          now,
+        ),
+        env.DB.prepare(
+          "INSERT INTO funnel_stages (session_id,stage) VALUES (?,'opened')",
+        ).bind(sessionId),
+      ]);
       return jsonResponse(
-        {
-          sessionId,
-          sessionToken,
-          resumed: false,
-          state: initialState,
-          messages: [],
-        },
-        201
+        { sessionId, sessionToken, resumed: false, state, messages: [] },
+        201,
       );
     }
-
-    // GET /api/session/:id
-    if (path.startsWith("/api/session/") && method === "GET") {
-      const sessionId = decodeURIComponent(path.slice("/api/session/".length)).trim();
-      if (!sessionId) throw new HttpError("Missing sessionId", 400);
-
-      const { state } = await loadAuthorizedSession(
+    if (path.startsWith("/api/session/") && req.method === "GET") {
+      const { id, state } = await authorize(
         env.DB,
-        sessionId,
-        request.headers.get("X-Session-Token")
+        path.slice("/api/session/".length),
+        req.headers.get("X-Session-Token"),
       );
-      const messages = await loadSessionMessages(env.DB, sessionId);
-      return jsonResponse({ sessionId, state, messages });
+      return jsonResponse({ sessionId: id, state, messages: [] });
     }
-
-    // POST /api/chat
-    if (path === "/api/chat" && method === "POST") {
-      const body = await parseJsonBody(request);
-      const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
-      if (!sessionId) throw new HttpError("sessionId is required", 400);
-
-      const { state } = await loadAuthorizedSession(
-        env.DB,
-        sessionId,
-        request.headers.get("X-Session-Token")
-      );
-
-      const rawMessage = typeof body.message === "string" ? body.message : "";
-      const clientAction =
-        body.clientAction && typeof body.clientAction === "object"
-          ? (body.clientAction as ChatClientAction)
-          : undefined;
-
-      if (!rawMessage.trim() && !clientAction) {
-        throw new HttpError("message or clientAction is required", 400);
-      }
-      if (rawMessage.length > 2000) {
-        throw new HttpError("Message exceeds 2000 characters limit", 400);
-      }
-
-      const history = await loadSessionMessages(env.DB, sessionId);
-
-      try {
-        const result = await runChatTurn({
-          env,
-          state,
-          history,
-          userMessage: rawMessage,
-          clientAction,
-          llmCaller: deps?.llmCaller,
-        });
-
-        const now = new Date().toISOString();
-        if (rawMessage.trim()) {
-          await env.DB.prepare(
-            "INSERT INTO messages (id, session_id, role, content, meta_json, created_at) VALUES (?, ?, 'user', ?, NULL, ?)"
+    if (path === "/api/chat" && req.method === "POST") {
+      const body = await readBody(req);
+      const raw = field(body, "message", 2000, false),
+        action = parseAction(body.clientAction);
+      if (!raw && !action) throw new HttpError("Введите сообщение.", 400);
+      return await withSessionWrite(
+        req,
+        env,
+        body,
+        async ({ id, state }, owner) => {
+          const turn = await runChatTurn({
+            env,
+            state,
+            history: [],
+            userMessage: raw,
+            clientAction: action,
+            llmCaller: deps?.llmCaller,
+          });
+          const next = await resumableState(env.DB, turn.state);
+          await save(env.DB, id, owner, next);
+          if (
+            turn.analyticsEvents.some(
+              (e) => e.eventType === "prompt_injection_blocked",
+            )
           )
-            .bind(`msg-${crypto.randomUUID().slice(0, 10)}`, sessionId, rawMessage.trim(), now)
-            .run();
-        }
-
-        const assistantTime = new Date(Date.now() + 1).toISOString();
-        await env.DB.prepare(
-          "INSERT INTO messages (id, session_id, role, content, meta_json, created_at) VALUES (?, ?, 'assistant', ?, ?, ?)"
-        )
-          .bind(
-            `msg-${crypto.randomUUID().slice(0, 10)}`,
-            sessionId,
-            result.reply,
-            JSON.stringify({
-              cards: result.cards,
-              sources: result.sources,
-              actionRequired: result.actionRequired,
-            }),
-            assistantTime
-          )
-          .run();
-
-        await env.DB.prepare("UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?")
-          .bind(JSON.stringify(result.state), assistantTime, sessionId)
-          .run();
-
-        const injectionBlocked = result.analyticsEvents.some(
-          (e) => e.eventType === "prompt_injection_blocked"
-        );
-        if (injectionBlocked) {
-          await recordBlockedInjection(env.DB);
-        } else {
-          await recordSessionStageMetric(env.DB, { sessionId, stage: "engaged" });
-          const reachedForm =
-            result.actionRequired === "open_application_form" ||
-            result.actionRequired === "open_coverage_form" ||
-            result.cards.some((c) => c.type === "application_summary" && c.ready);
-          if (reachedForm) {
-            await recordSessionStageMetric(env.DB, { sessionId, stage: "reached_form" });
+            await recordBlockedInjection(env.DB);
+          else {
+            const startedSelection = turn.analyticsEvents.some((e) =>
+              [
+                "address_checked",
+                "needs_updated",
+                "offers_shown",
+                "router_checked",
+                "tariff_selected",
+              ].includes(e.eventType),
+            );
+            if (startedSelection)
+              await recordSessionStageMetric(env.DB, {
+                sessionId: id,
+                stage: "engaged",
+              });
+            if (
+              turn.actionRequired === "open_application_form" ||
+              turn.actionRequired === "open_coverage_form" ||
+              turn.cards.some(
+                (c) => c.type === "application_summary" && c.ready,
+              )
+            ) {
+              await recordSessionStageMetric(env.DB, {
+                sessionId: id,
+                stage: "reached_form",
+              });
+            }
           }
-        }
-
-        for (const evt of result.analyticsEvents) {
-          await logAnalyticsEvent(env, sessionId, evt.eventType, evt.stage, evt.payload);
-        }
-
-        return jsonResponse({
-          sessionId,
-          reply: result.reply,
-          state: result.state,
-          cards: result.cards,
-          sources: result.sources,
-          actionRequired: result.actionRequired,
-        });
-      } catch (err) {
-        if (err instanceof LlmUnavailableError) {
-          await logAnalyticsEvent(env, sessionId, "llm_error", state.stage, {
-            status: err.status,
+          return jsonResponse({
+            sessionId: id,
+            reply: turn.reply,
+            state: next,
+            cards: turn.cards,
+            sources: turn.sources,
+            degraded: turn.degraded === true,
+            actionRequired: turn.actionRequired,
+          });
+        },
+      );
+    }
+    if (path === "/api/applications" && req.method === "POST") {
+      const body = await readBody(req);
+      return await withSessionWrite(
+        req,
+        env,
+        body,
+        async ({ id, state }, owner) => {
+          const fields = formFields(body, id),
+            expectedQuoteVersion = field(body, "quoteVersion", 128);
+          let submitted;
+          try {
+            submitted = await submitApplication(
+              env.DB,
+              { ...fields, state, expectedQuoteVersion },
+              getCurrentDateIso(env),
+            );
+          } catch (e) {
+            handleValidation(e);
+          }
+          const { id: applicationId, status } = submitted.application;
+          if (submitted.created || !state.lastApplicationId)
+            await save(env.DB, id, owner, {
+              ...state,
+              stage: "submitted",
+              confirmed: true,
+              lastApplicationId: applicationId,
+            });
+          await recordSessionStageMetric(env.DB, {
+            sessionId: id,
+            stage: "application_submitted",
           });
           return jsonResponse(
             {
-              error: err.message,
-              code: "LLM_UNAVAILABLE",
-              state,
+              created: submitted.created,
+              application: { id: applicationId, status },
             },
-            err.status
+            submitted.created ? 201 : 200,
           );
-        }
-        throw err;
-      }
-    }
-
-    // POST /api/applications
-    if (path === "/api/applications" && method === "POST") {
-      const body = await parseJsonBody(request);
-      const idempotencyKey =
-        typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
-      const customerName =
-        typeof body.customerName === "string" ? body.customerName.trim() : "";
-      const customerPhone =
-        typeof body.customerPhone === "string" ? body.customerPhone.trim() : "";
-      const comment = typeof body.comment === "string" ? body.comment.trim() : null;
-      const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : null;
-
-      if (!idempotencyKey) throw new HttpError("idempotencyKey is required", 400);
-
-      let effectiveState: SessionState;
-      if (sessionId) {
-        const loaded = await loadAuthorizedSession(
-          env.DB,
-          sessionId,
-          request.headers.get("X-Session-Token")
-        );
-        effectiveState = loaded.state;
-      } else {
-        // Reconstruct and validate state server-side for standalone API calls
-        const addressInput =
-          body.addressInput && typeof body.addressInput === "object"
-            ? (body.addressInput as AddressInput)
-            : null;
-        const tariffId = typeof body.tariffId === "string" ? body.tariffId.trim() : "";
-        const periodDaysRaw = Number(body.periodDays ?? 30);
-        const periodDays: PeriodDays =
-          periodDaysRaw === 90 || periodDaysRaw === 180 || periodDaysRaw === 365
-            ? periodDaysRaw
-            : 30;
-        if (!addressInput || !tariffId) {
-          throw new HttpError(
-            "Either sessionId + X-Session-Token or (addressInput + tariffId) is required",
-            400
-          );
-        }
-        const resolution = await resolveAddress(env.DB, addressInput);
-        effectiveState = applyAddressToSessionState(
-          createInitialSessionState(),
-          addressInput,
-          resolution
-        );
-        effectiveState = applyTariffToSessionState(effectiveState, tariffId, periodDays);
-        if (Array.isArray(body.selectedEquipmentIds)) {
-          effectiveState.selectedEquipmentIds = body.selectedEquipmentIds.filter(
-            (x): x is string => typeof x === "string"
-          );
-        }
-        if (body.ontMode === "buy" || body.ontMode === "rent" || body.ontMode === "client_has_ont") {
-          effectiveState.ontMode = body.ontMode;
-        }
-      }
-
-      const currentDateIso = getCurrentDateIso(env);
-      let submitted;
-      try {
-        submitted = await submitApplication(
-          env.DB,
-          {
-            idempotencyKey,
-            sessionId,
-            state: effectiveState,
-            customerName,
-            customerPhone,
-            comment,
-          },
-          currentDateIso
-        );
-      } catch (err) {
-        throw new HttpError(err instanceof Error ? err.message : "Validation failed", 400);
-      }
-
-      if (sessionId && submitted.created) {
-        const nextState: SessionState = {
-          ...effectiveState,
-          stage: "submitted",
-          confirmed: true,
-          lastApplicationId: submitted.application.id,
-        };
-        await env.DB.prepare("UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?")
-          .bind(JSON.stringify(nextState), new Date().toISOString(), sessionId)
-          .run();
-      }
-
-      if (submitted.created) {
-        await recordSessionStageMetric(env.DB, { sessionId, stage: "application_submitted" });
-        await logAnalyticsEvent(env, sessionId, "application_submitted", "submitted", {
-          tariffId: submitted.application.tariff_id,
-          periodDays: submitted.application.period_days,
-        });
-      }
-
-      return jsonResponse(submitted, submitted.created ? 201 : 200);
-    }
-
-    // POST /api/coverage-requests
-    if (path === "/api/coverage-requests" && method === "POST") {
-      const body = await parseJsonBody(request);
-      const idempotencyKey =
-        typeof body.idempotencyKey === "string" ? body.idempotencyKey.trim() : "";
-      const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : null;
-      const addressText = typeof body.addressText === "string" ? body.addressText.trim() : "";
-      const addressId = typeof body.addressId === "string" ? body.addressId.trim() : null;
-      const customerName =
-        typeof body.customerName === "string" ? body.customerName.trim() : "";
-      const customerPhone =
-        typeof body.customerPhone === "string" ? body.customerPhone.trim() : "";
-      const comment = typeof body.comment === "string" ? body.comment.trim() : null;
-      const reasonRaw = typeof body.reason === "string" ? body.reason : "address_not_in_db";
-      const reason =
-        reasonRaw === "no_available_offers" || reasonRaw === "unknown_coverage"
-          ? reasonRaw
-          : "address_not_in_db";
-
-      let sessionState: SessionState | null = null;
-      if (sessionId) {
-        const loaded = await loadAuthorizedSession(
-          env.DB,
-          sessionId,
-          request.headers.get("X-Session-Token")
-        );
-        sessionState = loaded.state;
-      }
-
-      let result;
-      try {
-        result = await requestCoverageCheck(env.DB, {
-          idempotencyKey,
-          sessionId,
-          addressId: addressId ?? sessionState?.resolvedAddress?.address?.id ?? null,
-          addressText: addressText || sessionState?.resolvedAddress?.formattedAddress || "",
-          reason,
-          customerName,
-          customerPhone,
-          comment,
-        });
-      } catch (err) {
-        throw new HttpError(err instanceof Error ? err.message : "Validation failed", 400);
-      }
-
-      if (sessionId && sessionState && result.created) {
-        const nextState: SessionState = {
-          ...sessionState,
-          lastCoverageRequestId: result.coverageRequest.id,
-        };
-        await env.DB.prepare("UPDATE sessions SET state_json = ?, updated_at = ? WHERE id = ?")
-          .bind(JSON.stringify(nextState), new Date().toISOString(), sessionId)
-          .run();
-      }
-
-      if (result.created) {
-        await recordSessionStageMetric(env.DB, { sessionId, stage: "coverage_requested" });
-        await logAnalyticsEvent(env, sessionId, "coverage_check_requested", "address", {
-          reason,
-        });
-      }
-
-      return jsonResponse(result, result.created ? 201 : 200);
-    }
-
-    // POST /api/handoff
-    if (path === "/api/handoff" && method === "POST") {
-      const body = await parseJsonBody(request);
-      const sessionId = typeof body.sessionId === "string" ? body.sessionId.trim() : "";
-      const reason =
-        typeof body.reason === "string" && body.reason.trim()
-          ? body.reason.trim().slice(0, 300)
-          : "Запрос соединения с оператором";
-
-      if (!sessionId) throw new HttpError("sessionId is required", 400);
-      const { state } = await loadAuthorizedSession(
-        env.DB,
-        sessionId,
-        request.headers.get("X-Session-Token")
+        },
       );
-      const messages = await loadSessionMessages(env.DB, sessionId);
-
-      const summary = {
-        sessionId,
-        reason,
-        address: state.resolvedAddress?.formattedAddress ?? null,
-        zoneId: state.resolvedAddress?.zoneId ?? null,
-        technology: state.resolvedAddress?.technology ?? null,
-        coverageStatus: state.resolvedAddress?.coverageStatus ?? "unknown",
-        selectedTariffId: state.selectedTariffId,
-        selectedPeriodDays: state.selectedPeriodDays,
-        routerModel: state.clientRouter?.model ?? null,
-        routerStatus: state.routerCheck?.status ?? null,
-        selectedEquipmentIds: state.selectedEquipmentIds,
-        recentMessagesCount: messages.length,
-        channel: "callback_summary",
-        contactPhone: "+7 (812) 386-20-20",
-      };
-
-      await logAnalyticsEvent(env, sessionId, "operator_handoff_prepared", state.stage);
-
-      return jsonResponse({ ok: true, summary });
     }
-
-    // GET /api/metrics (protected by ADMIN_TOKEN)
-    if (path === "/api/metrics" && method === "GET") {
-      const adminToken = env.ADMIN_TOKEN?.trim();
-      if (!adminToken) {
-        return jsonResponse({ error: "ADMIN_TOKEN is not configured" }, 503);
-      }
-      const auth = request.headers.get("Authorization") ?? "";
-      const expected = `Bearer ${adminToken}`;
-      if (auth !== expected) {
-        return jsonResponse({ error: "Unauthorized" }, 401);
-      }
-
-      const daysParam = Number(url.searchParams.get("days") ?? 30);
-      const format = (url.searchParams.get("format") ?? "json").toLowerCase();
-      const report = await getBusinessMetricsReport(env.DB, Number.isFinite(daysParam) ? daysParam : 30);
-
-      if (format === "csv") {
+    if (path === "/api/coverage-requests" && req.method === "POST") {
+      const body = await readBody(req);
+      return await withSessionWrite(
+        req,
+        env,
+        body,
+        async ({ id, state }, owner) => {
+          const fields = formFields(body, id);
+          const linked = state.resolvedAddress;
+          if (
+            !linked ||
+            linked.status === "needs_clarification" ||
+            linked.status === "ambiguous_building" ||
+            linked.status === "multiple_matches"
+          )
+            throw new HttpError("Сначала уточните адрес в чате.", 400);
+          if (linked.coverageStatus === "demo_confirmed")
+            throw new HttpError("По этому адресу доступен подбор тарифа.", 400);
+          const addressText = field(body, "addressText", 250);
+          const entered = readAddress(
+            normalizePhrase(addressText),
+            createInitialSessionState(),
+          );
+          if (!entered?.street || !entered.house) {
+            throw new HttpError(
+              "Укажите улицу и номер дома для проверки.",
+              400,
+            );
+          }
+          const checked = await resolveAddress(env.DB, {
+            ...entered,
+            locality: entered.locality ?? state.addressInput?.locality,
+            property_type:
+              entered.property_type ?? state.addressInput?.property_type,
+          });
+          if (checked.coverageStatus === "demo_confirmed")
+            throw new HttpError("По этому адресу доступен подбор тарифа.", 400);
+          if (
+            checked.status === "ambiguous_building" ||
+            checked.status === "multiple_matches"
+          )
+            throw new HttpError("Уточните корпус или населённый пункт.", 400);
+          let result;
+          try {
+            result = await requestCoverageCheck(env.DB, {
+              ...fields,
+              addressId: checked.address?.id ?? null,
+              addressText,
+              reason:
+                checked.coverageStatus === "unavailable"
+                  ? "no_available_offers"
+                  : "address_not_in_db",
+            });
+          } catch (e) {
+            handleValidation(e);
+          }
+          const { id: coverageId, status } = result.coverageRequest;
+          if (result.created || !state.lastCoverageRequestId)
+            await save(env.DB, id, owner, {
+              ...state,
+              lastCoverageRequestId: coverageId,
+            });
+          await recordSessionStageMetric(env.DB, {
+            sessionId: id,
+            stage: "coverage_requested",
+          });
+          return jsonResponse(
+            {
+              created: result.created,
+              coverageRequest: { id: coverageId, status },
+            },
+            result.created ? 201 : 200,
+          );
+        },
+      );
+    }
+    if (path === "/api/handoff" && req.method === "POST") {
+      const body = await readBody(req);
+      return await withSessionWrite(req, env, body, async ({ id, state }) => {
+        const row = await env.DB.prepare(
+          `
+          INSERT INTO operator_tickets(id,session_id,summary_json,created_at) VALUES (?,?,?,?)
+          ON CONFLICT(session_id) DO UPDATE SET summary_json=excluded.summary_json, status='queued'
+          RETURNING id,status,summary_json,created_at
+        `,
+        )
+          .bind(
+            "op-" + crypto.randomUUID(),
+            id,
+            JSON.stringify(operatorSummary(state)),
+            new Date().toISOString(),
+          )
+          .first<TicketRow>();
+        if (!row) throw new Error("Ticket write failed");
+        const { summary, ...ticket } = ticketView(row);
+        return jsonResponse({ ok: true, ticket, summary });
+      });
+    }
+    if (path === "/api/operator/tickets" && req.method === "GET") {
+      await requireAdmin(req, env);
+      const rows = await env.DB.prepare(
+        `
+        SELECT * FROM (
+          SELECT 'handoff' AS kind,id,status,summary_json,created_at FROM operator_tickets
+          UNION ALL
+          SELECT 'coverage',id,status,
+            json_object('reason',reason,'address',address_text,'coverageStatus','unknown','stage','address'),created_at
+          FROM coverage_requests
+        ) ORDER BY created_at DESC,id DESC LIMIT 100
+      `,
+      ).all<TicketRow & { kind: "handoff" | "coverage" }>();
+      return jsonResponse({
+        tickets: rows.results.map((row) => ({
+          ...ticketView(row),
+          kind: row.kind,
+        })),
+      });
+    }
+    if (path.startsWith("/api/operator/tickets/") && req.method === "PATCH") {
+      await requireAdmin(req, env);
+      const body = await readBody(req);
+      if (body.status !== "closed")
+        throw new HttpError("Неизвестный статус.", 400);
+      const result = await env.DB.prepare(
+        "UPDATE operator_tickets SET status='closed' WHERE id=?",
+      )
+        .bind(path.slice("/api/operator/tickets/".length))
+        .run();
+      if (!result.meta.changes)
+        throw new HttpError("Обращение не найдено.", 404);
+      return jsonResponse({ ok: true });
+    }
+    if (path === "/api/metrics" && req.method === "GET") {
+      await requireAdmin(req, env);
+      const report = await getBusinessMetricsReport(
+        env.DB,
+        Number(url.searchParams.get("days") ?? 30),
+      );
+      if (url.searchParams.get("format") === "csv")
         return new Response(formatMetricsCsv(report), {
-          status: 200,
           headers: {
             "Content-Type": "text/csv; charset=utf-8",
             "Content-Disposition": 'attachment; filename="skynet-metrics.csv"',
@@ -637,19 +671,15 @@ export async function handleApiRequest(
             "X-Content-Type-Options": "nosniff",
           },
         });
-      }
-
       return jsonResponse(report);
     }
-
-    return jsonResponse({ error: "Not found" }, 404);
-  } catch (err) {
-    if (err instanceof HttpError) {
-      return jsonResponse({ error: err.message }, err.status);
-    }
+    return jsonResponse({ error: "Не найдено." }, 404);
+  } catch (e) {
+    if (e instanceof HttpError)
+      return jsonResponse({ error: e.message }, e.status);
     return jsonResponse(
-      { error: err instanceof Error ? err.message : "Internal server error" },
-      500
+      { error: "Не удалось завершить действие. Попробуйте ещё раз." },
+      500,
     );
   }
 }
