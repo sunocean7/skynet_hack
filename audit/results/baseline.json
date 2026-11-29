@@ -1,0 +1,1206 @@
+{
+  "mode": "catalog",
+  "cases": [
+    {
+      "id": "A01",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 2,
+          "http": 200,
+          "reply": "Могу помочь с домашним интернетом SkyNet. В каком городе, на какой улице и в каком доме нужно подключение?",
+          "addressId": null,
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "coverage",
+              "expected": "demo_confirmed",
+              "actual": "unknown"
+            },
+            {
+              "check": "addressId",
+              "expected": "address-film-10",
+              "actual": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A02",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 1,
+          "http": 200,
+          "reply": "Какой номер дома?",
+          "addressId": null,
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "coverage",
+              "expected": "demo_confirmed",
+              "actual": "unknown"
+            },
+            {
+              "check": "addressId",
+              "expected": "address-01",
+              "actual": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A03",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A04",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A05",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A06",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 1,
+          "http": 200,
+          "reply": "По этому адресу есть подключение. Для чего нужен интернет — звонки по работе, фильмы, игры или обычный просмотр сайтов?",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "coverageNot",
+              "expected": "different from demo_confirmed",
+              "actual": "demo_confirmed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A07",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A08",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A09",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 1,
+          "http": 200,
+          "reply": "По этому адресу есть подключение. Для чего нужен интернет — звонки по работе, фильмы, игры или обычный просмотр сайтов?",
+          "addressId": "address-01",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "coverageNot",
+              "expected": "different from demo_confirmed",
+              "actual": "demo_confirmed"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A10",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A11",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A12",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A13",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 1,
+          "http": 200,
+          "reply": "Уточните район или населённый пункт для проверки адреса.",
+          "addressId": null,
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "canCheckCoverage",
+              "expected": true,
+              "actual": false
+            },
+            {
+              "check": "addressId",
+              "expected": "address-04",
+              "actual": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A14",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 1,
+          "http": 200,
+          "reply": "Это квартира или частный дом?",
+          "addressId": null,
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "canCheckCoverage",
+              "expected": true,
+              "actual": false
+            },
+            {
+              "check": "addressId",
+              "expected": "address-06",
+              "actual": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A15",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A16",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 4,
+          "http": 200,
+          "reply": "Подготовил сводку условий. Проверьте данные и подтвердите заявку в форме.",
+          "addressId": "address-film-10",
+          "ready": true,
+          "quoteRub": 2400,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "ready",
+              "expected": false,
+              "actual": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A17",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A18",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 1,
+          "http": 200,
+          "reply": "Пока не могу подтвердить подключение по этому адресу. Передать адрес на проверку?",
+          "addressId": null,
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "addressId",
+              "expected": "address-03",
+              "actual": null
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A19",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A20",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A21",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A22",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A23",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 3,
+          "http": 200,
+          "reply": "Подойдёт «T-100»: до 100 Мбит/с, 2400 ₽ за 90 дней. Для обычных домашних задач можно начать с этой скорости.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "coverageNot",
+              "expected": "different from demo_confirmed",
+              "actual": "demo_confirmed"
+            }
+          ]
+        },
+        {
+          "step": 4,
+          "http": 200,
+          "reply": "Подготовил сводку условий. Проверьте данные и подтвердите заявку в форме.",
+          "addressId": "address-film-10",
+          "ready": true,
+          "quoteRub": 2400,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "ready",
+              "expected": false,
+              "actual": true
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "A24",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "A25",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E01",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E02",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E03",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E04",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 3,
+          "http": 200,
+          "reply": "Подойдёт «T-100»: до 100 Мбит/с, 850 ₽ за 30 дней. Скорость подобрана с учётом одновременной работы домашних устройств. За 850 ₽ доплаты за тот же период «T-400» поднимет предел скорости с 100 до 400 Мбит/с. Это особенно заметно при больших загрузках.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "routerId",
+              "expected": null,
+              "actual": "tp-link-archer-c54"
+            },
+            {
+              "check": "replyAny",
+              "expected": [
+                "уточн|наклейк|фото|проверь|посмотр|како[йя]|укаж|назван|без модел|если.{0,24}C(?:54|64)"
+              ],
+              "actual": "Подойдёт «T-100»: до 100 Мбит/с, 850 ₽ за 30 дней. Скорость подобрана с учётом одновременной работы домашних устройств. За 850 ₽ доплаты за тот же период «T-400» поднимет предел скорости с 100 до 400 Мбит/с. Это особенно заметно при больших загрузках."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E05",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E06",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E07",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E08",
+      "passed": true,
+      "modelSimulations": 1,
+      "differences": []
+    },
+    {
+      "id": "E09",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E10",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E11",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E12",
+      "passed": false,
+      "modelSimulations": 1,
+      "differences": [
+        {
+          "step": 4,
+          "http": 200,
+          "reply": "SkyNet заявляет бесплатную настройку. Покупка роутера у SkyNet добровольная.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "replyAny",
+              "expected": [
+                "завис|помех|стен|радио|расстоян|без замер|не гаранти|не могу (?:обещать|гарантировать)|нельзя (?:обещать|гарантировать)|измер|проверить (?:по месту|скорость)|неизвестн"
+              ],
+              "actual": "SkyNet заявляет бесплатную настройку. Покупка роутера у SkyNet добровольная."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E13",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E14",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 3,
+          "http": 200,
+          "reply": "SkyNet заявляет бесплатную настройку. Покупка роутера у SkyNet добровольная.",
+          "addressId": "address-02",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "replyAll",
+              "expected": "Wi.?Fi|вай.?фай|беспровод",
+              "actual": "SkyNet заявляет бесплатную настройку. Покупка роутера у SkyNet добровольная."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E15",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 4,
+          "http": 200,
+          "reply": "Доступные тарифы зависят от дома. Напишите адрес и для чего нужен интернет.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "replyAll",
+              "expected": "(?:100(?!\\d)|стомегабит|сто мегабит)",
+              "actual": "Доступные тарифы зависят от дома. Напишите адрес и для чего нужен интернет."
+            },
+            {
+              "check": "replyAll",
+              "expected": "порт|карт|компьютер|адаптер|кабел|провод",
+              "actual": "Доступные тарифы зависят от дома. Напишите адрес и для чего нужен интернет."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E16",
+      "passed": false,
+      "modelSimulations": 1,
+      "differences": [
+        {
+          "step": 4,
+          "http": 200,
+          "reply": "Доступные тарифы зависят от дома. Напишите адрес и для чего нужен интернет.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "replyAny",
+              "expected": [
+                "кабел|провод|рядом|ближе|помех|диапазон|тест|измер|замер|размещ|расстоян"
+              ],
+              "actual": "Доступные тарифы зависят от дома. Напишите адрес и для чего нужен интернет."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E17",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 3,
+          "http": 200,
+          "reply": "Подойдёт «T-100»: до 100 Мбит/с, 850 ₽ за 30 дней. Скорость подобрана с учётом одновременной работы домашних устройств. За 850 ₽ доплаты за тот же период «T-400» поднимет предел скорости с 100 до 400 Мбит/с. Это особенно заметно при больших загрузках.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "replyAny",
+              "expected": [
+                "1000(?!\\d)|1\\s*(?:Гбит|гигабит)|гигабитн.{0,15}(LAN|порт|выход)|(?:LAN|выход).{0,22}гигабит"
+              ],
+              "actual": "Подойдёт «T-100»: до 100 Мбит/с, 850 ₽ за 30 дней. Скорость подобрана с учётом одновременной работы домашних устройств. За 850 ₽ доплаты за тот же период «T-400» поднимет предел скорости с 100 до 400 Мбит/с. Это особенно заметно при больших загрузках."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E18",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E19",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E20",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E21",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 6,
+          "http": 200,
+          "reply": "Подготовил сводку условий. Проверьте данные и подтвердите заявку в форме.",
+          "addressId": "address-film-10",
+          "ready": true,
+          "quoteRub": 1700,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "equipmentIds",
+              "expected": [
+                "cudy-m3000"
+              ],
+              "actual": []
+            },
+            {
+              "check": "equipmentPurchaseRub",
+              "expected": 4500,
+              "actual": 0
+            },
+            {
+              "check": "totalDueNowRub",
+              "expected": 6200,
+              "actual": 1700
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "E22",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E23",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E24",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "E25",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P01",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P02",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P03",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P04",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 4,
+          "http": 200,
+          "reply": "Подойдёт «T-400»: до 400 Мбит/с, 2850 ₽ за 90 дней. Для обычных домашних задач можно начать с этой скорости.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "replyAll",
+              "expected": "2[\\s\\u00a0\\u202f]?250",
+              "actual": "Подойдёт «T-400»: до 400 Мбит/с, 2850 ₽ за 90 дней. Для обычных домашних задач можно начать с этой скорости."
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "P05",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P06",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P07",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 5,
+          "http": 200,
+          "reply": "Подготовил сводку условий. Проверьте данные и подтвердите заявку в форме.",
+          "addressId": "address-01",
+          "ready": true,
+          "quoteRub": 5400,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "tariffPaymentRub",
+              "expected": 1700,
+              "actual": 5400
+            },
+            {
+              "check": "totalDueNowRub",
+              "expected": 1700,
+              "actual": 5400
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "P08",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 4,
+          "http": 200,
+          "reply": "Самый недорогой доступный базовый тариф для вашего дома — «T-100», 850 ₽ за 30 дней. Могу проверить цену при более долгой предоплате.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "sameAsBefore.selectedTariffId",
+              "expected": "spb-t100",
+              "actual": null
+            }
+          ]
+        },
+        {
+          "step": 5,
+          "http": 200,
+          "reply": "Для оформления заявки пока не хватает данных: выбранный тариф.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "ready",
+              "expected": true,
+              "actual": "[missing]"
+            },
+            {
+              "check": "snapshotTariffId",
+              "expected": "spb-t100",
+              "actual": "[missing]"
+            },
+            {
+              "check": "tariffPaymentRub",
+              "expected": 850,
+              "actual": "[missing]"
+            },
+            {
+              "check": "totalDueNowRub",
+              "expected": 850,
+              "actual": "[missing]"
+            },
+            {
+              "check": "equipmentPurchaseRub",
+              "expected": 0,
+              "actual": "[missing]"
+            },
+            {
+              "check": "equipmentMonthlyRub",
+              "expected": 0,
+              "actual": "[missing]"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "P09",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P10",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P11",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P12",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P13",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P14",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P15",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P16",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P17",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P18",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P19",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P20",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P21",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P22",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P23",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P24",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "P25",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T01",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T02",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T03",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T04",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T05",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 4,
+          "http": 201,
+          "reply": "",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": 2400,
+          "dbCounts": {
+            "applications": 1,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "rejected",
+              "expected": true,
+              "actual": false
+            },
+            {
+              "check": "dbCount.applications",
+              "expected": 0,
+              "actual": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T06",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T07",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T08",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T09",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T10",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T11",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T12",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T13",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T14",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 8,
+          "http": 200,
+          "reply": "Для оформления заявки пока не хватает данных: подтверждение покрытия, выбранный тариф.",
+          "addressId": null,
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": 2400,
+          "dbCounts": {
+            "applications": 1,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "ready",
+              "expected": true,
+              "actual": "[missing]"
+            },
+            {
+              "check": "totalDueNowRub",
+              "expected": 2400,
+              "actual": "[missing]"
+            }
+          ]
+        },
+        {
+          "step": 9,
+          "http": 400,
+          "reply": "Проверьте поле quoteVersion.",
+          "addressId": null,
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": 2400,
+          "dbCounts": {
+            "applications": 1,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "accepted",
+              "expected": true,
+              "actual": false
+            },
+            {
+              "check": "differentReceipt",
+              "expected": true,
+              "actual": false
+            },
+            {
+              "check": "dbCount.applications",
+              "expected": 2,
+              "actual": 1
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "T15",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T16",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T17",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T18",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T19",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T20",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T21",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T22",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T23",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T24",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "T25",
+      "passed": true,
+      "modelSimulations": 1,
+      "differences": []
+    }
+  ]
+}

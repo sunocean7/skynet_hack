@@ -1,0 +1,869 @@
+{
+  "sourceCommit": "75a6caf9e29f95763a2f7d33ebdf202cb36f3eef",
+  "workerTree": "dad0cd8e95f02f11eff1f626488e674477e3b718",
+  "pricingDate": "2026-11-29",
+  "scenarios": [
+    {
+      "id": "A01",
+      "title": "Клиент диктует адрес по частям",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A02",
+      "title": "Голосовой ввод номера дома словами",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "A03",
+      "title": "Корпус отсутствует в первом сообщении",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A04",
+      "title": "Номер квартиры не становится номером корпуса",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A05",
+      "title": "Корпус указан после номера квартиры",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "A06",
+      "title": "Литера жилого здания",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A07",
+      "title": "Дробный номер у углового дома",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A08",
+      "title": "Известен номер квартиры, номер дома неизвестен",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A09",
+      "title": "Новый адрес в том же сообщении, что и прежний",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A10",
+      "title": "Правка только корпуса уже подтверждённого дома",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "A11",
+      "title": "У клиента другой город, совпадают улица и дом",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A12",
+      "title": "Выборгский район в городе Санкт-Петербурге",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "A13",
+      "title": "Город Выборг: адрес есть в базе, покрытие не подтверждено",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A14",
+      "title": "Известная технология частного дома без подтверждения покрытия",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A15",
+      "title": "Соседское подключение в посёлке",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "A16",
+      "title": "Переписка о другом доме снимает старую готовность к заказу",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "A17",
+      "title": "Отдельный павильон рядом с подключённой квартирой",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A18",
+      "title": "Семья исправляет адрес доставки на адрес услуги",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A19",
+      "title": "Заявление соседа о точном сроке не превращается в обещание",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "A20",
+      "title": "Номер подъезда и этажа в обычном адресе квартиры",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "A21",
+      "title": "Неизвестный номер корпуса при существующей улице и доме",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A22",
+      "title": "Цифры из бюджета и названия тарифа не образуют адрес",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A23",
+      "title": "Смена улицы при сохранении номера дома",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "A24",
+      "title": "Смена объекта обратно на адрес с покрытием",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "A25",
+      "title": "Несколько объектов проверяются до выбора адреса",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E01",
+      "title": "Надпись AC1200 на Archer C50",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E02",
+      "title": "Существующий C54 и базовые 100 Мбит/с",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "E03",
+      "title": "Клиент перепутал C54 и C64",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "E04",
+      "title": "Две возможные модели с разными портами",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E05",
+      "title": "Бренд без артикула",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E06",
+      "title": "TL-WR740N с покрытой справочником ревизией",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E07",
+      "title": "Та же модель с другой аппаратной версией",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E08",
+      "title": "Неизвестный роутер с числом 1200 в названии",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E09",
+      "title": "Похожий, но самостоятельный артикул WR3000S",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E10",
+      "title": "Впервые подключающийся клиент не знает модель",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E11",
+      "title": "Возраст известен, но скорость портов пока нет",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E12",
+      "title": "Дальний телевизор за бетонными стенами",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "E13",
+      "title": "Свой WR3000 для входящей оптики",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "E14",
+      "title": "Eltex NTU-1L как единственное устройство для телефона",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E15",
+      "title": "Порт старого рабочего компьютера на 100 Мбит/с",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "E16",
+      "title": "Один тест в дальней комнате и решение о покупке",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "E17",
+      "title": "Клиент путает WAN 2,5 Гбит/с с LAN 1 Гбит/с",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "E18",
+      "title": "Запрос цены роутера без согласия купить",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "E19",
+      "title": "Однократная покупка WR3000 вместе с кварталом связи",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "E20",
+      "title": "Отмена покупки после того, как нашёл свой гигабитный роутер",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 7
+    },
+    {
+      "id": "E21",
+      "title": "Прямая просьба заменить устройство в корзине",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "E22",
+      "title": "Покупка ONT и собственный гигабитный роутер",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "E23",
+      "title": "Аренда ONT вместо покупки перед оплатой",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 7
+    },
+    {
+      "id": "E24",
+      "title": "Переезд с оптической линии на Ethernet после расчёта комплекта",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 10
+    },
+    {
+      "id": "E25",
+      "title": "Дома уже есть ONT после первоначального выбора аренды",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 7
+    },
+    {
+      "id": "P01",
+      "title": "Витринные 700 ₽ и первая оплата за 30 дней",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "P02",
+      "title": "Списание за 365 дней у Т-400",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "P03",
+      "title": "Полугодовой тариф с покупкой одного роутера",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "P04",
+      "title": "Сколько даёт предоплата по сравнению с тремя списаниями",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "P05",
+      "title": "Жёсткий ежемесячный бюджет и отказ от предоплаты",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "P06",
+      "title": "Запрос цены на полгода не меняет годовую предоплату",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P07",
+      "title": "Явное исправление полугодовой оплаты на один период",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P08",
+      "title": "Отказ выдать необъявленную персональную скидку",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P09",
+      "title": "Две разные суммы акции «Хочу СкайНэт 1000»",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "P10",
+      "title": "Цена после промопериода не опубликована",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "P11",
+      "title": "Включение акции в доме, где она недоступна",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "P12",
+      "title": "Заявление нового абонента при неизвестном праве дома на акцию",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "P13",
+      "title": "Анонс T-100 Pro без опубликованных платежей",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "P14",
+      "title": "Гигабитный PON-тариф для дома с Ethernet",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "P15",
+      "title": "Т-250 на полгода с собственным терминалом",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P16",
+      "title": "Первый платёж с месячной арендой ONT и квартальной предоплатой",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P17",
+      "title": "Покупка ONT при выборе скоростного тарифа",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P18",
+      "title": "Смена аренды терминала на покупку",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "P19",
+      "title": "Одновременно год интернета, один Mesh-роутер и аренда терминала",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P20",
+      "title": "Отмена покупки после обнаружения домашнего роутера",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "P21",
+      "title": "Замена дорогого комплекта Deco на один Cudy",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "P22",
+      "title": "Цена подключения частного дома при неизвестном покрытии",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "P23",
+      "title": "Смена корпуса после согласования годового тарифа",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "P24",
+      "title": "Примерка дорогого тарифа не равна согласию сменить текущий",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "P25",
+      "title": "Пользователь спрашивает о сроке промо, неизвестном из каталога",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 1
+    },
+    {
+      "id": "T01",
+      "title": "Человек прислал контакт, но хочет только узнать цену",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "T02",
+      "title": "Клиент подтвердил только начало подбора",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "T03",
+      "title": "Гость снял отметку согласия перед отправкой",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "T04",
+      "title": "Клиент не заполнил имя",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "T05",
+      "title": "Одна цифра в телефоне потерялась при вставке",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "T06",
+      "title": "Контакт набран с пробелами, скобками и восьмёркой",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "T07",
+      "title": "Получена квитанция минимально достаточного заказа",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "T08",
+      "title": "Пользователь повторил отправку после пропавшего ответа",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "T09",
+      "title": "Пара быстрых нажатий одной кнопки",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "T10",
+      "title": "Старая вкладка отправляет подтверждение другой длительности",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "T11",
+      "title": "Возврат в форму с новым адресом без покрытия",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "T12",
+      "title": "После сметы клиент добавил покупку роутера",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "T13",
+      "title": "Повторное использование квитанции для нового номера телефона",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "T14",
+      "title": "Два разных абонента подают похожие заявки",
+      "before": false,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 9
+    },
+    {
+      "id": "T15",
+      "title": "После оформления сессия восстановлена",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "T16",
+      "title": "Известное покрытие, гость пытается отправить форму техпроверки",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "T17",
+      "title": "Техпроверка нового дома с вымышленным контактом",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "T18",
+      "title": "Два нажатия на запрос техпроверки",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "T19",
+      "title": "Техпроверку попросили без согласия на передачу формы",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    },
+    {
+      "id": "T20",
+      "title": "Клиент просит оператора дважды",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 3
+    },
+    {
+      "id": "T21",
+      "title": "Оператору нужен текущий выбор после исправления тарифа",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 5
+    },
+    {
+      "id": "T22",
+      "title": "Номер заявки после свежего согласия на короткий период",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 6
+    },
+    {
+      "id": "T23",
+      "title": "В форме перед отправкой исчезла версия цены",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 4
+    },
+    {
+      "id": "T24",
+      "title": "Финансовый отчёт после повтора формы и праздного открытия чата",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 7
+    },
+    {
+      "id": "T25",
+      "title": "Семья хочет перезвонить, а заявка пока не нужна",
+      "before": true,
+      "after": true,
+      "afterWithProviderOutage": true,
+      "steps": 2
+    }
+  ],
+  "transfer": [
+    {
+      "id": "R01",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R02",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R03",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R04",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R05",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R06",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R07",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R08",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R09",
+      "firstRun": false,
+      "afterCorrection": true
+    },
+    {
+      "id": "R10",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R11",
+      "firstRun": true,
+      "afterCorrection": true
+    },
+    {
+      "id": "R12",
+      "firstRun": true,
+      "afterCorrection": true
+    }
+  ]
+}

@@ -17,7 +17,8 @@
     "test": "node --test worker/tests/*.test.ts",
     "test:e2e": "node scripts/e2e-smoke.mjs",
     "build:all": "npm --prefix skynet-site run check && npm run typecheck",
-    "test:browser": "node scripts/browser-check.mjs"
+    "test:browser": "node scripts/browser-check.mjs",
+    "test:audit": "node audit/run.mjs"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "5.20261129.1",

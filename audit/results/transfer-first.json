@@ -1,0 +1,98 @@
+{
+  "mode": "catalog",
+  "cases": [
+    {
+      "id": "R01",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R02",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R03",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R04",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R05",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R06",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R07",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R08",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R09",
+      "passed": false,
+      "modelSimulations": 0,
+      "differences": [
+        {
+          "step": 3,
+          "http": 200,
+          "reply": "Подойдёт «T-100»: до 100 Мбит/с, 850 ₽ за 30 дней. Для обычных домашних задач можно начать с этой скорости.",
+          "addressId": "address-film-10",
+          "ready": false,
+          "quoteRub": null,
+          "savedTotalRub": null,
+          "dbCounts": {
+            "applications": 0,
+            "coverage_requests": 0
+          },
+          "failed": [
+            {
+              "check": "routerId",
+              "expected": null,
+              "actual": "tp-link-archer-c64"
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "R10",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R11",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    },
+    {
+      "id": "R12",
+      "passed": true,
+      "modelSimulations": 0,
+      "differences": []
+    }
+  ]
+}
