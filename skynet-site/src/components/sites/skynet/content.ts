@@ -125,16 +125,18 @@ export const audienceSections: readonly (readonly MenuSection[])[] = [
   ],
 ];
 
-export const slides = [
-  ["БЫСТРЫЙ ТАРИФ 3 В 1", "Интернет + ТВ + ИВИ за 575 руб./мес.", "ПОДКЛЮЧИТЬСЯ ПО АКЦИИ", "/internet/tarify/hochu-skynet-400/", "4000x455_575-gta-26.jpg"],
+export type LandingPromotion = "spb-promo-100" | "spb-promo-400";
+export type LandingSlide = readonly [string, string, string, string, string, LandingPromotion?];
+export const slides: readonly LandingSlide[] = [
+  ["БЫСТРЫЙ ТАРИФ 3 В 1", "Интернет + ТВ + ИВИ за 575 руб./мес.", "ПОДКЛЮЧИТЬСЯ ПО АКЦИИ", "/internet/tarify/hochu-skynet-400/", "4000x455_575-gta-26.jpg", "spb-promo-400"],
   ["СкайНэт в Ленобласти", "Тариф для дачи 250 Мбит/с + ТВ", "ПОДРОБНЕЕ", "/internet-v-chastnyj-dom/tarif-internet-country/", "country_4000x455-spring-2026.jpg"],
-  ["НОВЫЙ ТАРИФ 3 В 1", "Интернет + ТВ + ИВИ за 325 руб./мес.", "ПОДКЛЮЧИТЬСЯ ПО АКЦИИ", "/internet/tarify/hochu-skynet-100/", "4000x455_325-10-26.jpg"],
+  ["НОВЫЙ ТАРИФ 3 В 1", "Интернет + ТВ + ИВИ за 325 руб./мес.", "ПОДКЛЮЧИТЬСЯ ПО АКЦИИ", "/internet/tarify/hochu-skynet-100/", "4000x455_325-10-26.jpg", "spb-promo-100"],
   ["Будьте на шаг впереди вирусов", "Не просто антивирус, а комплексная защита для ваших устройств от 119 руб./мес.", "ПОДКЛЮЧИТЬСЯ СЕЙЧАС", "/internet/antivirusnaya-zaschita/kaspersky/", "kaspersky_4000Х455.jpg"],
   ["В тарифе «Медиа»", "Горячие премьеры по подписке Иви и цифровое телевидение за 250 ₽ в месяц", "ПОДКЛЮЧИТЬСЯ", "/tv/pakety/tarif-media/", "iv_banneri-2025.jpg"],
 ] as const;
 
 export const cards = [
-  { label: "Интернет", price: "325", path: "/internet/", image: "inet_gta.jpg", text: "Подключить интернет для дома до 1000 Мбит/с.", action: "узнать подробнее" },
+  { label: "Интернет", price: "325", promotion: "spb-promo-100" as const, path: "/internet/", image: "inet_gta.jpg", text: "Подключить интернет для дома до 1000 Мбит/с.", action: "узнать подробнее" },
   { label: "ТВ и Кино", price: "187", path: "/tv/", image: "tv_gta.jpg", text: "Более 150 цифровых каналов + более 100 000 фильмов, сериалов, мультфильмов.", action: "перейти" },
   { label: "SkyNet Wi-Fi", path: "/biznes/wifi/", image: "wifi_gta.jpg", text: "WI-FI подключение будет работать на максимуме!", action: "узнать больше" },
 ];

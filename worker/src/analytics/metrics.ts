@@ -128,7 +128,7 @@ export function formatMetricsCsv(r: BusinessMetricsReport): string {
   ]);
   return (
     [
-      "day,chats_opened,chats_engaged,chats_reached_form,applications_submitted,coverage_requests_submitted,injections_blocked,checkout_rate_pct,application_conversion_pct",
+      "day,chats_opened,chats_engaged,chats_offered_form,applications_submitted,coverage_requests_submitted,injections_blocked,form_offer_rate_pct,application_conversion_pct",
       ...rows.map((row) => row.join(",")),
     ].join("\n") + "\n"
   );

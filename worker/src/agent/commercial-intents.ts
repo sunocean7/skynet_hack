@@ -9,7 +9,11 @@ export function normalizeTariff(value: string): string {
 }
 // Distinguish reading a tariff card from committing to one exact catalogue name.
 export function namedTariffs(text: string): string[] {
-  return [...new Set([...text.matchAll(nameToken)].map(match => {
+  return [...new Set([...text.matchAll(nameToken)].filter(match => {
+    if (match[0] !== "m3000") return true;
+    const prefix = text.slice(0, match.index);
+    return /(?:^|\s)тариф[а-я]*\s*$/u.test(prefix);
+  }).map(match => {
     const remainder = text.slice(match.index + match[0].length);
     const extra = remainder.match(/^\s+(plus|ultra|max|плюс|ультра|макс(?:имум)?|премиум)(?![a-zа-я])/u)?.[1];
     return normalizeTariff(match[0] + (extra || ""));
@@ -18,6 +22,10 @@ export function namedTariffs(text: string): string[] {
 
 export function selectsTariff(statement: string): boolean {
   if (!statement || /(?:^|[\s,])(?:если|или)(?:\s|$)|не\s+(?:хочу\s+)?(?:беру|возьму|выб[еи]|выбира|оформ|подключ|зака[зж])|сравни|разниц/u.test(statement)) return false;
+  const directWish = [...statement.matchAll(nameToken)].some(match =>
+    /(?:^|[\s,])(?:хочу|хотим)\s+(?:тариф\s+)?[«"]?$/u.test(statement.slice(0, match.index)) &&
+    !/не\s+(?:хочу|хотим)\s+(?:тариф\s+)?[«"]?$/u.test(statement.slice(0, match.index)));
+  if (directWish) return true;
   return /(?:^|[\s,])(?:беру|возьму|возьмем|выбираю|выберу|оформляю|оформ(?:и|ите|ляем|им)|заказываю|подключи(?:те)?|останов(?:люсь|имся) на|останавливаюсь на|(?:хочу|давайте) (?:взять|оформить|подключить)|давайте(?: тариф)?)\s/u.test(statement);
 }
 

@@ -1,16 +1,19 @@
 import { SkyLink } from "@/components/sites/skynet/sky-link";
 import { Asset } from "@/components/sites/skynet/asset";
-import { Carousel } from "@/components/sites/skynet/interactive";
+import { AdvertisedPrice, Carousel } from "@/components/sites/skynet/interactive";
 import { cards, destination, news, newsPath, orderPath, shortcuts } from "@/components/sites/skynet/content";
+import { bannerDeadline } from "@/components/sites/skynet/promotion-catalog";
 
 const homeTitle = "Интернет-провайдер в Санкт-Петербурге";
 
+const deadlines = { "spb-promo-100": bannerDeadline("spb-promo-100", 325), "spb-promo-400": bannerDeadline("spb-promo-400", 575) };
+
 function ServiceCards() {
   return <section className="service-cards desktop-content" aria-label="Услуги SkyNet">
-    {cards.map(({ label, price, path, image, text, action }) => <article className="service-card panel" key={path}>
+    {cards.map(({ label, price, promotion, path, image, text, action }) => <article className="service-card panel" key={path}>
       <div className="card-heading">
         <h2><SkyLink href={path}>{label}</SkyLink></h2>
-        {price && <p className="price">от <strong>{price}</strong><span>руб<br />мес</span></p>}
+        {price && <AdvertisedPrice price={price} until={promotion ? deadlines[promotion] : undefined} />}
       </div>
       <SkyLink href={path} aria-label={label}><Asset file={image} className="card-image" width={700} height={300} /></SkyLink>
       <p className="card-description">{text}</p>
@@ -59,7 +62,7 @@ function MobileShortcuts() {
 
 export default function Home() {
   return <main>
-    <Carousel />
+    <Carousel deadlines={deadlines} />
     <div className="site-width home-content">
       <ServiceCards />
       <AddressPanel />

@@ -270,10 +270,10 @@ async function main() {
     assert.equal(csvRes.status, 200, "GET /api/metrics?format=csv must return 200");
     assert.ok((csvRes.headers.get("content-type") ?? "").includes("text/csv"));
     const csvText = await csvRes.text();
-    assert.ok(csvText.includes("checkout_rate_pct") && csvText.includes("TOTAL,"));
+    assert.ok(csvText.includes("form_offer_rate_pct") && csvText.includes("TOTAL,"));
 
     console.log(
-      `✓ 7. Handoff & /api/metrics JSON/CSV passed (sessions=${metricsOk.data.totalSessions}, apps=${metricsOk.data.applicationsCount}, cov=${metricsOk.data.coverageRequestsCount}, checkoutRatePct=${metricsOk.data.checkoutRatePct}%)`
+      `✓ 7. Handoff & /api/metrics JSON/CSV passed (sessions=${metricsOk.data.totalSessions}, saved applications=${metricsOk.data.applicationsCount}, coverage requests=${metricsOk.data.coverageRequestsCount}, form offered=${metricsOk.data.checkoutRatePct}%)`
     );
   } else {
     console.log("✓ 7. Handoff & /api/metrics 401 guard passed (pass ADMIN_TOKEN env var to also verify 200 JSON/CSV metrics)");

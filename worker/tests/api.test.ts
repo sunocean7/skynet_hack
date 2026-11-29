@@ -388,7 +388,7 @@ test("Compact daily metrics deduplicate per-session funnel stages and export CSV
   assert.equal(csvRes.status, 200);
   assert.ok((csvRes.headers.get("Content-Type") ?? "").includes("text/csv"));
   const csvText = await csvRes.text();
-  assert.ok(csvText.startsWith("day,chats_opened,chats_engaged,chats_reached_form,"));
+  assert.equal(csvText.split("\n")[0], "day,chats_opened,chats_engaged,chats_offered_form,applications_submitted,coverage_requests_submitted,injections_blocked,form_offer_rate_pct,application_conversion_pct");
   assert.ok(csvText.includes("TOTAL,2,1,1,1,0,0,50,100"));
 });
 

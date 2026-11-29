@@ -1,0 +1,18 @@
+{
+  "version": 1,
+  "scenarios": 100,
+  "turns": 313,
+  "date": "2026-11-29",
+  "algorithm": "SHA-256 over raw bytes",
+  "freeze": {
+    "cases.jsonl": "74e956a8c5b2afd49e13d3b724bfa0a84e7f63c4badfe7ffa72276202f6a14e4",
+    "rubric.md": "a42b43e56e3807d4f5102e745d2af5ed782bdace7f11749d6a7a25ccaf72c44a"
+  },
+  "sources": {
+    "TASK.md": "b8db1f2456196c0a6b3681999a914258a09d84f3f72cfeff4afb049e96de80d8",
+    "METRICS.md": "7ccf52ac860e316c21b5866f5507c60a4c622c52215d333411a2b87d38adbd0a",
+    "TARIFS_PEOPLE.md": "7d6bee4ce3fb425d3b3dda2a387e92a34f3d5edc0a7e5e39ff81b7c08d5f5c16",
+    "PRODUCT_PEOPLE.md": "d67b561f8b22fca0666a6fb1185b2f4c2925b64c5bcd1c3d4f9f87d296353aa7",
+    "demo-data/addresses.json": "30562a6abb1bb1b46ba439d1eac2eb71bcc4a6a1865645dfe1b21104de16cbb4"
+  }
+}

@@ -10,7 +10,7 @@ const buying = /(?:^|\s)(?:беру|возьму|возьмем|куплю|по�
 const decline = /(?:не (?:буду |хочу |надо |нужно )?(?:покупать|брать|беру|возьму|добав[а-я]*|оформля[а-я]*)|(?:покупать|брать) не (?:буду|хочу)|не нужен|не нужна|без (?:покупки|нового роутера)|убер[иу][а-я]*|убрать|удал[иья][а-я]*|исключ[иу][а-я]*|откажусь от|отмен[ияи][а-я]* покупк|обойдусь своим|остав[а-я]* (?:свой|старый|текущий))/u;
 const tentative = /(?:^|\s)(?:если|может быть|может,?|возможно|наверное|кажется|присматриваюсь|думаю|сомневаюсь|пока не уверен[а]?|не уверен[а]?|не знаю|сравни[а-я]*|сколько|стоит ли|можно ли|а что|интересуюсь)(?=$|[\s,.?])/u;
 const purchaseHardware = /(?:нов[а-я]* (?:роутер|маршрутизатор)|(?:роутер|маршрутизатор) (?:из каталога|от вас)|в комплект|за\s+\d|с покупкой|в покупку)/u;
-const asksForm = /(?:откр[а-я]*|покаж[иа-т]*|заполн[а-я]*|перей[а-я]*|давай[а-я]*|готов[а-я]*|оформ[а-я]*)\s+(?:уже |к |в )?(?:форм[ауе]|заявк[ауе])|(?:к оформлению|оформляем заявку)/u;
+const asksForm = /(?:откр[а-я]*|покаж[иа-т]*|заполн[а-я]*|перей[а-я]*|давай[а-я]*|готов[а-я]*|оформ[а-я]*)\s+(?:уже |к |в )?(?:форм[ауе]|заявк[ауе]|оформлени[ею])|(?:к оформлению|оформляем заявку)/u;
 
 export function requestsOrderForm(text: string): boolean {
   const instruction = interpretUtterance(text).statements;
@@ -104,17 +104,17 @@ export async function applyRouterOrder(env: Env, state: SessionState, order: Rou
   if (order.kind === "enquiry") return { state, reply: "" };
   const retained = state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l");
   if (order.kind === "cancel") return { state: { ...state, selectedEquipmentIds: retained,
-    chosenRouterPurchaseId: undefined, equipmentChangePending: false, confirmed: false }, reply: "Покупка роутера исключена из комплекта." };
+    chosenRouterPurchaseId: undefined, equipmentChangePending: false, pendingFormForOnt: false, confirmed: false }, reply: "Покупка роутера исключена из комплекта." };
   const spec = order.kind === "purchase" ? await getRouterSpecs(env.DB, order.model) : null;
   if (spec?.device_role !== "router" || spec.offer?.price_rub == null) return {
-    state: { ...state, chosenRouterPurchaseId: undefined, equipmentChangePending: true, confirmed: false },
+    state: { ...state, chosenRouterPurchaseId: undefined, equipmentChangePending: true, pendingFormForOnt: false, confirmed: false },
     reply: "Какую одну модель из каталога добавить к заявке? Пока покупка не согласована, оформление приостановлено.", blocked: true };
   const price = spec.offer.price_rub;
   if (order.kind === "purchase" && order.price !== undefined && order.price !== price) return {
-    state: { ...state, chosenRouterPurchaseId: spec.id, selectedEquipmentIds: retained, equipmentChangePending: true, confirmed: false },
+    state: { ...state, chosenRouterPurchaseId: spec.id, selectedEquipmentIds: retained, equipmentChangePending: true, pendingFormForOnt: false, confirmed: false },
     reply: "В каталоге «" + spec.model + "» стоит " + price + " ₽ за покупку. Подтвердите покупку этой модели за " + price +
       " ₽ или продолжите без неё. До подтверждения её стоимость не включена.", blocked: true };
-  return { state: { ...state, chosenRouterPurchaseId: spec.id, equipmentChangePending: false, keepCurrentRouter: false,
+  return { state: { ...state, chosenRouterPurchaseId: spec.id, equipmentChangePending: false, pendingFormForOnt: false, keepCurrentRouter: false,
     confirmed: false, selectedEquipmentIds: state.selectedTariffId ? [...retained, spec.id] : retained },
     reply: "Вы выбрали «" + spec.model + "» за " + price + " ₽ разово. " +
       (state.selectedTariffId ? "Покупка включена в комплект." : "Добавлю эту позицию к смете после выбора доступного тарифа.") };

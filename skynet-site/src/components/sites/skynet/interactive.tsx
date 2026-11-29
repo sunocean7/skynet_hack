@@ -1,11 +1,11 @@
 "use client";
 
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from "react";
 import { ArrowRight, ChevronDown, ChevronRight, Menu } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { Asset } from "./asset";
-import { account, assetRoot, audiences, audienceSections, phone, services, slides } from "./content";
+import { account, assetRoot, audiences, audienceSections, phone, services, slides, type LandingSlide, type LandingPromotion } from "./content";
 import { SkyLink } from "./sky-link";
 import { dismissNotice, useNoticeDismissed } from "./browser-notice";
 
@@ -93,7 +93,42 @@ export function Header() {
   </header>;
 }
 
-export function Carousel() {
+const moscowDay = new Intl.DateTimeFormat("en-CA", {
+  timeZone: "Europe/Moscow", year: "numeric", month: "2-digit", day: "2-digit",
+});
+const currentDay = () => moscowDay.format(new Date());
+const staticDay = () => "";
+
+function subscribeToDay(notify: () => void) {
+  let timer: number;
+  function schedule() {
+    window.clearTimeout(timer);
+    const nextMidnight = Date.parse(currentDay() + "T00:00:00+03:00") + 86_400_000;
+    timer = window.setTimeout(refresh, Math.max(1, nextMidnight - Date.now()));
+  }
+  function refresh() { notify(); schedule(); }
+  schedule();
+  window.addEventListener("focus", refresh);
+  return () => { window.clearTimeout(timer); window.removeEventListener("focus", refresh); };
+}
+
+export function PromotionWindow({ until, children, fallback = null }: { until: string; children: ReactNode; fallback?: ReactNode }) {
+  const today = useSyncExternalStore(subscribeToDay, currentDay, staticDay);
+  return today && today <= until ? children : fallback;
+}
+
+export function AdvertisedPrice({ price, until }: { price: string; until?: string }) {
+  const display = <p className="price">от <strong>{price}</strong><span>руб<br />мес</span></p>;
+  return until === undefined ? display : <PromotionWindow until={until}>{display}</PromotionWindow>;
+}
+
+export function Carousel({ deadlines }: { deadlines: Record<LandingPromotion, string> }) {
+  const today = useSyncExternalStore(subscribeToDay, currentDay, staticDay);
+  const visible = slides.filter(([, , , , , promotion]) => !promotion || today && today <= deadlines[promotion]);
+  return <CarouselTrack key={visible.length} slides={visible} />;
+}
+
+function CarouselTrack({ slides }: { slides: readonly LandingSlide[] }) {
   const [position, setPosition] = useState(1);
   const [animate, setAnimate] = useState(true);
   const [paused, setPaused] = useState(false);

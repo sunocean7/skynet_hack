@@ -1,4 +1,4 @@
-import { currentDeviceStatement, readDeviceRevision, readRouterModel } from "./router-model.ts";
+import { currentDeviceStatement, readDeviceRevision } from "./router-model.ts";
 import { consultationQuestions, interpretUtterance } from "./utterance.ts";
 import { addressQuestion, asksAboutHouseCoverage, nextAddressField, serviceAddressUpdate } from "./address-parser.ts";
 import {
@@ -60,7 +60,7 @@ import {
   requestedHardware,
   uncertainDevice,
 } from "./commercial-intents.ts";
-import { adviceForHomeNetwork, answerEquipmentQuestion } from "./home-network.ts";
+import { adviceForHomeNetwork, answerEquipmentQuestion, followsDeviceStatement } from "./home-network.ts";
 import { applyRouterOrder, requestsOrderForm, routerOrder } from "./equipment-order.ts";
 import { addTariffRouterWarning } from "./tariff-router-warning.ts";
 import { answerTotalQuestion } from "./quote-question.ts";
@@ -427,11 +427,17 @@ async function handleClientAction(
           (action.ontMode === "rent"
             ? "аренда " + price + " ₽/мес."
             : "покупка " + price + " ₽.");
+    if (state.pendingFormForOnt) {
+      const resumed = await handleClientAction(env, nextState, { type: "prepare_application" }, currentDateIso);
+      return { ...resumed, reply: reply + " " + resumed.reply, analyticsEvents: [...analyticsEvents, ...resumed.analyticsEvents] };
+    }
   } else if (action.type === "prepare_application") {
     const prepared = await prepareApplication(env.DB, state, currentDateIso);
-    nextState = { ...state, stage: prepared.ready ? "summary" : state.stage };
+    nextState = { ...state, pendingFormForOnt: prepared.missingFields.length === 1 && prepared.missingFields[0] === "ont_mode",
+      stage: prepared.ready ? "summary" : state.stage };
     cards.push({
       type: "application_summary",
+      ...(prepared.missingFields.includes("ont_mode") ? { ontOffer: await getOntDevice(env.DB) } : {}),
       ready: prepared.ready,
       missingFields: prepared.missingFields,
       warnings: prepared.warnings,
@@ -517,13 +523,23 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     analyticsEvents: [],
     reply: "",
   };
-  const finish = (reply: string) => addTariffRouterWarning(env, {
-    ...result,
-    state: { ...result.state, displayedOffers: displayedOffers(result.state, result.cards) ?? result.state.displayedOffers, pendingAddressField: result.actionRequired === "clarify_address"
-      ? nextAddressField(result.state.resolvedAddress) ?? "street"
-      : null },
-    reply: [reply, routerOrderNote].filter(Boolean).join(" "),
-  });
+  const finish = async (reply: string) => {
+    const turn = await addTariffRouterWarning(env, {
+      ...result,
+      state: { ...result.state, pendingAddressField: result.actionRequired === "clarify_address"
+        ? nextAddressField(result.state.resolvedAddress) ?? "street" : null },
+      reply: [reply, routerOrderNote].filter(Boolean).join(" "),
+    });
+    // Ordinals and follow-up questions refer to the cards the visitor actually
+    // saw, including any change after accounting for the router's port speed.
+    const shown = displayedOffers(turn.state, turn.cards);
+    if (shown) {
+      turn.state = { ...turn.state, displayedOffers: shown, catalogDiscussion: { kind: "tariffs",
+        features: turn.state.needs.requiredFeatures ?? [], shownIds: shown.tariffIds,
+        territoryIds: turn.state.resolvedAddress?.zoneId ? [turn.state.resolvedAddress.zoneId] : undefined } };
+    }
+    return turn;
+  };
   const text = normalizePhrase(params.userMessage ?? "");
   const injection = detectPromptInjection(text);
   if (injection.suspicious) {
@@ -634,7 +650,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     result.cards = mergeCards(result.cards, advice.cards);
     return finish(advice.reply);
   };
-  if (!addr && !commit) {
+  if (!addr && !commit && (names.length < 2 || state.resolvedAddress?.coverageStatus === "demo_confirmed")) {
     const advice = await consultSpeed();
     if (advice) return advice;
   }
@@ -643,7 +659,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const ownRouterUpdate = profile.routerModel || profile.routerPurchaseYear || profile.routerReportedWanMbps || revision;
   if (!commercialRouter && (replacement === undefined || replacement === false) && !uncertain && !commit &&
       (asking || !covered && profile.routerModel) && !addr &&
-      (!covered || !ownRouterUpdate || readRouterModel(speech.enquiry))) {
+      (!covered || !ownRouterUpdate || followsDeviceStatement(speech.enquiry))) {
     const equipment = await answerEquipmentQuestion(env, result.state, text);
     if (equipment) {
       result.sources = equipment.sources;
@@ -658,7 +674,9 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const catalogAnswer = !commercialRouter && !commit && !houseCoverage && !completingHouse ? await answerCatalogQuestion(env, result.state, catalogText) : null;
   if (catalogAnswer) {
     if (catalogAnswer.asksForAddress) result.actionRequired = "clarify_address";
-    result.state = { ...result.state, catalogDiscussion: catalogAnswer.discussion, displayedOffers: undefined };
+    result.state = { ...result.state, catalogDiscussion: catalogAnswer.discussion,
+      displayedOffers: catalogAnswer.discussion.kind === "tariffs" && catalogAnswer.discussion.shownIds.length
+        ? undefined : result.state.displayedOffers };
     result.sources = catalogAnswer.sources;
     return finish(catalogAnswer.reply);
   }

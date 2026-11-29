@@ -7,6 +7,7 @@ import type {
   ChatClientAction,
   ChatSourceRef,
   PeriodDays,
+  RouterRecord,
   SessionState,
 } from "./types";
 
@@ -36,6 +37,29 @@ export function AssistantCards({
     return null;
   }
   const pages = officialPages(cards, sources);
+  const ontChoices = (terminal?: RouterRecord | null) => {
+    const buy = terminal?.offer?.price_rub;
+    const rent = terminal?.offer?.monthly_rent_rub;
+    const modes = [
+      ...(typeof buy === "number" ? [{ mode: "buy" as const, label: "Купить ONT · " + formatMoney(buy) }] : []),
+      ...(typeof rent === "number" ? [{ mode: "rent" as const, label: "Аренда · " + formatMoney(rent) + "/мес" }] : []),
+      { mode: "client_has_ont" as const, label: "У меня есть совместимый ONT" },
+    ];
+    return (
+      <div className="skynet-bot-ont-box">
+        <div className="skynet-bot-meta-line">Для линии PON нужен оптический терминал{terminal ? ". В каталоге — " + terminal.model : ""}.</div>
+        <div className="skynet-bot-periods">
+          {modes.map(({ mode, label }) => (
+            <button key={mode} type="button" disabled={busy || !state.selectedTariffId}
+              className={`skynet-bot-period-btn ${state.ontMode === mode ? "is-active" : ""}`}
+              onClick={() => onAction({ type: "set_ont_mode", ontMode: mode })}>
+              {label}
+            </button>
+          ))}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="skynet-bot-cards">
@@ -251,39 +275,7 @@ export function AssistantCards({
                 </button>
               </div>
 
-              {card.requiresOnt && (
-                <div className="skynet-bot-ont-box">
-                  <div className="skynet-bot-meta-line">
-                    Для линии PON нужен оптический терминал ONT (Eltex NTU-1L: 1800 ₽ покупка или 100 ₽/мес):
-                  </div>
-                  <div className="skynet-bot-periods">
-                    <button
-                      type="button"
-                      disabled={busy || !state.selectedTariffId}
-                      className={`skynet-bot-period-btn ${state.ontMode === "buy" ? "is-active" : ""}`}
-                      onClick={() => onAction({ type: "set_ont_mode", ontMode: "buy" })}
-                    >
-                      Купить ONT · 1800 ₽
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !state.selectedTariffId}
-                      className={`skynet-bot-period-btn ${state.ontMode === "rent" ? "is-active" : ""}`}
-                      onClick={() => onAction({ type: "set_ont_mode", ontMode: "rent" })}
-                    >
-                      Аренда · 100 ₽/мес
-                    </button>
-                    <button
-                      type="button"
-                      disabled={busy || !state.selectedTariffId}
-                      className={`skynet-bot-period-btn ${state.ontMode === "client_has_ont" ? "is-active" : ""}`}
-                      onClick={() => onAction({ type: "set_ont_mode", ontMode: "client_has_ont" })}
-                    >
-                      ONT уже есть
-                    </button>
-                  </div>
-                </div>
-              )}
+              {card.requiresOnt && ontChoices(card.recommendedOnt)}
             </article>
           );
         }
@@ -356,6 +348,7 @@ export function AssistantCards({
                   )}
                 </div>
               )}
+              {card.missingFields.includes("ont_mode") && ontChoices(card.ontOffer)}
               {card.warnings.length > 0 && (
                 <ul className="skynet-bot-unknown-list">
                   {card.warnings.map((w) => (

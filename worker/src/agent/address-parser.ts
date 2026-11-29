@@ -273,6 +273,12 @@ export function readAddress(
     : /квартир|многоквартир/.test(text)
       ? "apartment"
       : null;
+  // A city in a shopping or hardware story is not necessarily the installation city.
+  // Accept a locality as its own reply or as the leading component of an address.
+  const firstComponent = text.split(/[,;:]/u, 1)[0].replace(/^(?:(?:я|мы)\s+)?(?:(?:живу|живем|проживаю|проживаем|нахожусь)\s+)?(?:в\s+)?(?:город(?:е)?\s+|г\.\s*)?/u, "").replace(/[.!?]$/u, "").trim();
+  const localityReply = Boolean(locality && (firstComponent === locality.toLowerCase() || firstComponent.match(cityWord)?.[0] === firstComponent));
+  const locationDeclared = changed !== undefined || !!explicitCity || !!cityAtCoverage || !!place || localityReply ||
+    /(?:по адресу|(?:мой|наш|новый) адрес|адрес\s*:|(?:живу|проживаю|переезжаю) на)\s*/u.test(text);
   const building = text.match(
     /(?:корп(?:ус)?\.?\s*|(?<=\d)\s*к\.?\s*|(?:^|[ ,])к\.?\s*)(\d{1,3}[а-я]?)(?!\d)/,
   )?.[1];
@@ -280,10 +286,16 @@ export function readAddress(
     /(?:^|[ ,])(?:строение|стр\.)\s*(\d{1,3}[а-я]?)/,
   )?.[1];
   const noBuilding = /(?:без корпуса|корпуса нет|нет корпуса)(?![а-я])/u.test(text);
-  const buildingValue = structure ? "стр. " + structure : building ?? (noBuilding ? "без корпуса" : undefined);
-  const houseWord = text.match(
+  const labelledHouse = text.match(
     /(?:^|[\s,])(?:дом(?:е|ом)?|д\.)\s*(\d{1,4}(?:[\/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/,
-  )?.[1];
+  );
+  const houseTail = labelledHouse ? text.slice(labelledHouse.index! + labelledHouse[0].length) : "";
+  const houseWord = labelledHouse && !/^\s*(?:[.,]\d|м(?:2|²)|кв\.?\s*м|квадрат|этаж|комнат|прибор|устройств|человек)/u.test(houseTail) ? labelledHouse[1] : undefined;
+  const buildingOnly = /^(?:(?:это|у нас|у меня|наш|мой)\s+)?(?:(?:корпус|к\.?|строение)\s*\d{1,3}[а-я]?|без корпуса|корпуса нет|нет корпуса)[.!]?$/u.test(text);
+  const buildingInAddress = locationDeclared || !!houseWord || field === "house" || buildingOnly ||
+    (field === "building" && !topicSignals(text).some(topic => topic !== "coverage")) ||
+    /улиц[аеыу]|проспект|переулок|бульвар|набережн|шоссе|липовых аллей/u.test(text);
+  const buildingValue = buildingInAddress ? structure ? "стр. " + structure : building ?? (noBuilding ? "без корпуса" : undefined) : undefined;
   let street: string | undefined;
   let house: string | undefined;
   const alias = text.match(
@@ -327,20 +339,24 @@ export function readAddress(
       /(?:ошиб|перепут|поправ|исправ|имел[аи]? в виду|измен|тот же|та же|не тот дом)/.test(
         text,
       );
-    const plain =
-      !marked &&
-      !correction &&
-      !/(тариф|роутер|сколько|скорост|порт|бюджет|скидк|акци|скай[нmеэ]+т|модель|оплат|подписк)/.test(
-        text,
-      ) &&
+    // A noun plus a number is also a revision, a device count, or a room measurement.
+    // Read an unlabelled street only in a location request or as an entire address reply.
+    const locationIntent = locationDeclared || !!houseWord || asksAboutHouseCoverage(text);
+    const streetReply = /^(?:на\s+)?([а-я][а-я-]*(?:\s+[а-я-]+){0,3}?)(\s*,\s*|\s+)(\d{1,4}(?:[/-]\d+)?[а-я]?)[.!]?$/u.exec(text);
+    const standalone = streetReply && bareStreetName(streetReply[1]) &&
+      (field === "street" || field === "street_spelling" || field === "street_confirmation" ||
+        !state.resolvedAddress && streetReply[2].includes(","));
+    const acceptsUnlabelledStreet = Boolean(locationIntent || standalone);
+    const plain = !marked && !correction && acceptsUnlabelledStreet &&
       text.match(
         /(?:^|[,;]\s*|(?:живу|переехал[аи]?|адрес)\s+(?:на\s+)?)([а-я][а-я -]{1,45}?)\s*,?\s*(?:дом\s+|д\.\s*|,\s*|\s+)(\d{1,4}(?:[/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/,
       );
     // «А какой тариф на Невском, дом 10?» supplies a new street even in a tariff question.
-    const locativeStreet = !marked && text.match(/(?:^|[\s,])на\s+([а-я][а-я-]*(?:\s+[а-я-]+){0,3}?)\s*,?\s+(?:дом\s*|д\.\s*)?(\d{1,4}(?:[/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/u);
+    const locativeStreet = !marked && acceptsUnlabelledStreet && text.match(/(?:^|[\s,])на\s+([а-я][а-я-]*(?:\s+[а-я-]+){0,3}?)\s*,?\s+(?:дом\s*|д\.\s*)?(\d{1,4}(?:[/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/u);
     const found = marked ?? (locativeStreet && !/^(?:этом|этой|той|том|моей|нашей)(?:\s|$)/u.test(locativeStreet[1]) ? locativeStreet : null) ?? plain;
     if (
       found &&
+      !/^[.,]\d/u.test(text.slice(found.index! + found[0].length)) &&
       !/^(а|я|мы|вы|это|теперь|провер[а-я]*|в|по|нас|скорость|роутер|тариф|хочу|нужно|нужен|порт|семья|корпус|на|дом[еу]?|человек|мне|бюджет)(?:\s|$)/.test(
         found[1].trim(),
       ) &&
@@ -392,6 +408,7 @@ export function readAddress(
       property_type: property ?? (previous && !previous.street ? previous.property_type : null),
     };
   if (alias && !known) return { locality: locality ?? previous?.locality, property_type: property };
+  if (locality && !locationDeclared && !houseWord && !buildingValue && field !== "locality") return null;
   // A city plus a new, unparsed location is insufficient to identify a house. In particular,
   // matching the previous city's name or house number cannot establish the street.
   if (previous?.street && (houseWord || locality) && /(?:\sна\s+[а-я]|улиц[аеыу]|переул|алле[еяюи]|проезд|тупик|площад|дорог[аеуы]|проспект|бульвар|набережн)/u.test(text) &&
@@ -405,7 +422,7 @@ export function readAddress(
     ? text.match(/^(\d{1,4}(?:[/-]\d+)?[а-я]?)\s*,?\s*(?:к(?:\.|орпус)?|строение)\s*\d/u)?.[1] : null;
   const houseUpdate = houseWord ?? houseReplyWithBuilding;
   const buildingUpdate = buildingValue;
-  if (buildingUpdate || houseUpdate || locality || property)
+  if (buildingUpdate || houseUpdate || locality || property && property !== state.resolvedAddress?.address?.property_type)
     return {
       ...previous,
       locality: locality ?? previous.locality,

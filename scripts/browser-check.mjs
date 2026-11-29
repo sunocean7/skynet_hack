@@ -86,6 +86,44 @@ async function submit(kind) {
 }
 
 try {
+  const landing = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  await landing.clock.install({ time: new Date("2026-11-30T20:58:00Z") });
+  await landing.goto(origin.href);
+  const internetPrice = landing.locator(".service-card").filter({ has: landing.getByRole("heading", { name: "Интернет", exact: true }) }).locator(".price");
+  await internetPrice.getByText("325", { exact: true }).waitFor();
+  const promotions = landing.locator('.hero-slide a[href*="hochu-skynet-"]');
+  assert.ok(await promotions.count() >= 2);
+  await landing.clock.fastForward(120_000);
+  await internetPrice.waitFor({ state: "detached" });
+  assert.equal(await promotions.count(), 0);
+  await landing.reload();
+  assert.equal(await internetPrice.count(), 0);
+  assert.equal(await promotions.count(), 0);
+  assert.ok(await landing.locator(".hero-slide a").count() >= 2);
+  for (const current of [true, false]) {
+    await landing.clock.setSystemTime(new Date(current ? "2026-11-30T15:00:00Z" : "2026-12-01T15:00:00Z"));
+    for (const path of ["internet/", "internet/tarify/"]) {
+      await landing.goto(new URL(path, origin).href);
+      const cards = landing.locator('.tariff-grid h2 a[href*="hochu-skynet-"]');
+      if (current) await cards.first().waitFor();
+      assert.equal(await cards.count(), current ? 3 : 0);
+    }
+    for (const [speed, price] of [[100, 325], [400, 575], [1000, 540]]) {
+      await landing.goto(new URL("internet/tarify/hochu-skynet-" + speed + "/", origin).href);
+      const article = landing.locator(".tariff-detail");
+      if (current) {
+        await article.getByRole("link", { name: "ПОДКЛЮЧИТЬ", exact: true }).waitFor();
+        assert.equal(await article.locator(".money-number").innerText(), String(price));
+      } else {
+        await article.getByRole("link", { name: "Посмотреть доступные тарифы" }).waitFor();
+        assert.equal(await article.getByRole("link", { name: "ПОДКЛЮЧИТЬ", exact: true }).count(), 0);
+        assert.equal(await article.locator(".money-number").count(), 0);
+      }
+    }
+  }
+  await landing.close();
+  console.log("Browser: November banners and advertised internet price expire at Moscow midnight");
+
   const catalog = await browser.newPage({ viewport: { width: 1280, height: 820 } });
   const failedSegments = [];
   catalog.on("response", res => {

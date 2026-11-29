@@ -262,6 +262,7 @@ export type ChatCard =
     }
   | {
       type: "application_summary";
+      ontOffer?: RouterRecord | null;
       quoteVersion?: string | null;
       ready: boolean;
       missingFields: string[];

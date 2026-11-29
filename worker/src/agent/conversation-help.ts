@@ -11,6 +11,7 @@ export function displayedOffers(state: SessionState, cards: ChatCard[]): Session
 export function chosenOffer(text: string, state: SessionState): string | null {
   const shown = state.displayedOffers;
   if (!shown || shown.addressId !== state.resolvedAddress?.address?.id) return null;
+  if (state.catalogDiscussion && state.catalogDiscussion.kind !== "tariffs" && !/тариф/u.test(text)) return null;
   const choice = /^(?:я\s+)?(?:беру|выбираю|возьму|давайте|подключите|хочу)\s+(?:тариф\s+|вариант\s+)?(?:№\s*)?(первый|второй|последний|[12])(?:\s+(?:тариф|вариант|из них))?\s*[.!]?$/u.exec(text);
   if (!choice) return null;
   const index = choice[1] === "последний" ? -1 : ["второй", "2"].includes(choice[1]) ? 1 : 0;

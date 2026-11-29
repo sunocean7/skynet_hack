@@ -914,6 +914,7 @@ export async function executeToolCall(
       const prepared = await prepareApplication(env.DB, state, currentDateIso);
       const nextState: SessionState = {
         ...state,
+        pendingFormForOnt: prepared.missingFields.length === 1 && prepared.missingFields[0] === "ont_mode",
         stage: prepared.ready ? "summary" : state.stage,
       };
       return {
@@ -922,6 +923,7 @@ export async function executeToolCall(
         cards: [
           {
             type: "application_summary",
+            ...(prepared.missingFields.includes("ont_mode") ? { ontOffer: await getOntDevice(env.DB) } : {}),
             ready: prepared.ready,
             quoteVersion: prepared.quoteVersion,
             missingFields: prepared.missingFields,

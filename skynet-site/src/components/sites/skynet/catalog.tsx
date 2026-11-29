@@ -4,6 +4,8 @@ import snapshot from "./catalog-data.json";
 import { orderPath, services } from "./content";
 import { equipmentPath, filteredEquipmentPath, internetEquipmentPath, internetPath, tariffPath } from "./routes";
 import { SkyLink } from "./sky-link";
+import { PromotionWindow } from "./interactive";
+import { publishedPromotion } from "./promotion-catalog";
 
 type RichNode = string | { tag: string; href?: string; children?: RichNode[] };
 type Tariff = typeof snapshot.tariffs[number];
@@ -11,11 +13,31 @@ type Device = typeof snapshot.devices[number];
 type ShortCard = typeof snapshot.shortCards[number];
 type Crumb = { label: string; path?: string };
 
+function promotionFor(tariff: Tariff) {
+  const speed = /^\/internet\/tarify\/hochu-skynet-(\d+)\/$/.exec(tariff.path)?.[1];
+  return speed ? publishedPromotion("spb-promo-" + speed) : null;
+}
+type PublishedOffer = NonNullable<ReturnType<typeof publishedPromotion>>;
+
+function PromoTerms({ offer }: { offer: PublishedOffer }) {
+  const { promo } = offer;
+  return <ul className="catalog-copy">
+    <li>Для активации пополните счёт на {promo.activation_topup_rub} ₽.</li>
+    <li>Подключение по акции доступно по {promo.connect_by.split("-").reverse().join(".")} включительно. Доступность зависит от адреса.</li>
+    {promo.new_subscriber_required && <li>Предложение для новых абонентов.</li>}
+    {promo.promo_code_required && <li>Требуется промокод.</li>}
+    <li>Предложение не суммируется с другими акциями.</li>
+    <li>{promo.duration_months == null ? "Длительность скидки не опубликована." : "Длительность скидки — " + promo.duration_months + " мес."}</li>
+    <li>{promo.after_promo_price_rub == null ? "Цена после акции не опубликована." : "После акции — " + promo.after_promo_price_rub + " ₽/мес."}</li>
+  </ul>;
+}
+
 function renderContent(nodes: RichNode[]): ReactNode {
   return nodes.map((node, index) => {
     if (typeof node === "string") return node;
     const children = node.children && renderContent(node.children);
     if (node.tag === "a") {
+      if (node.href === "/internet/tarify/hochu-skynet/") return <SkyLink key={index} href={tariffPath}>тариф для вашего адреса</SkyLink>;
       return node.href
         ? <SkyLink key={index} href={node.href}>{children}</SkyLink>
         : <Fragment key={index}>{children}</Fragment>;
@@ -154,7 +176,13 @@ function InternetOverview({ path }: { path: string }) {
       <RichText nodes={intro.body} />
     </section>
     <section className="tariff-grid" aria-label="Домашние тарифы">
-      {snapshot.tariffs.map(tariff => <TariffCard key={tariff.path} tariff={tariff} />)}
+      {snapshot.tariffs.map(tariff => {
+        if (tariff.badge !== "Акция") return <TariffCard key={tariff.path} tariff={tariff} />;
+        const offer = promotionFor(tariff);
+        return offer && <PromotionWindow key={tariff.path} until={offer.promo.connect_by}>
+          <TariffCard tariff={{ ...tariff, price: String(offer.promo.monthly_price_rub) }} />
+        </PromotionWindow>;
+      })}
     </section>
     {isOverview && <InternetExtras />}
     <Faq questions={intro.faq} />
@@ -222,10 +250,12 @@ function DeviceDetail({ device }: { device: Device }) {
   </CatalogFrame>;
 }
 
-function TariffDetail({ tariff }: { tariff: Tariff }) {
+function TariffDetail({ tariff: snapshotTariff }: { tariff: Tariff }) {
+  const isPromo = snapshotTariff.badge === "Акция";
+  const offer = isPromo ? promotionFor(snapshotTariff) : null;
+  const tariff = offer ? { ...snapshotTariff, price: String(offer.promo.monthly_price_rub) } : snapshotTariff;
   const detail = tariff.detail;
-  return <CatalogFrame path={tariff.path} crumbs={[{ label: "Интернет тарифы", path: tariffPath }, { label: tariff.title }]}>
-    <article className="panel tariff-detail" style={{ "--tariff-color": tariff.color } as CSSProperties}>
+  const information = <article className="panel tariff-detail" style={{ "--tariff-color": tariff.color } as CSSProperties}>
       <section className="tariff-overview">
         <header className="tariff-heading">
           <h1>{detail.title || tariff.title}</h1>
@@ -245,13 +275,23 @@ function TariffDetail({ tariff }: { tariff: Tariff }) {
           <div><h3>{period}</h3><span>{price.replace("рубмес", " руб/мес")}</span></div>
           <div><RichText nodes={body} /><SkyLink className="catalog-button" href={href || orderPath}>ПОДКЛЮЧИТЬ</SkyLink></div>
         </article>)}
-        {detail.subscriptions.length ? <details className="tariff-terms"><summary>Условия</summary><RichText nodes={detail.terms} /></details> : <RichText nodes={detail.terms} />}
+        {offer ? <PromoTerms offer={offer} /> : detail.subscriptions.length ? <details className="tariff-terms"><summary>Условия</summary><RichText nodes={detail.terms} /></details> : <RichText nodes={detail.terms} />}
       </section>
       <section className="tariff-benefits">
         <h2 className="catalog-title">{detail.benefitTitle}</h2>
         <FeatureList items={detail.benefits.filter(item => item.text !== detail.benefitTitle)} />
       </section>
-    </article>
+    </article>;
+  const archived = <article className="panel tariff-detail">
+    <section>
+      <h1 className="catalog-title">{detail.title || tariff.title}</h1>
+      <p>{offer ? "Опубликованный срок подключения по акции — по " + offer.promo.connect_by.split("-").reverse().join(".") + " включительно." : "Условия для нового подключения по этой акции нужно уточнить."}</p>
+      <SkyLink className="catalog-button" href={tariffPath}>Посмотреть доступные тарифы</SkyLink>
+      <details className="tariff-terms"><summary>Архивные условия за ноябрь 2026 года</summary><RichText nodes={detail.terms} /></details>
+    </section>
+  </article>;
+  return <CatalogFrame path={tariff.path} crumbs={[{ label: "Интернет тарифы", path: tariffPath }, { label: tariff.title }]}>
+    {isPromo ? <PromotionWindow until={offer?.promo.connect_by ?? ""} fallback={archived}>{information}</PromotionWindow> : information}
     <InternetExtras />
   </CatalogFrame>;
 }

@@ -70,6 +70,32 @@ test("Покрытие известного дома и уточнение по�
   }
 });
 
+test("Характеристики устройств и числа домашней нагрузки сохраняют проверенный дом и выбор тарифа", async () => {
+  const p = await session();
+  await p.chat("СПб, улица Липовых Аллей 10. Работаю из дома.");
+  await p.chat("Беру Т-100");
+  for (const message of [
+    "Списал наклейку буквально: TP-Link TL-WR740N, версия 5. Ставили родителям. Проверите?",
+    "Дома Cudy M3000 (1-Pack). На коробке 2.5G. У него именно выход для компьютера на 2500 Мбит/с или такой только вход?",
+    "Планирую обновление, ревизия 4, разъёмов 3. Как понять маркировку?",
+    "В квартире телевизор, приставка 2 штуки. По вечерам смотрим фильмы.",
+    "Дом 120 квадратов, в гостиной 2 телевизора. Потянет мой старый Wi-Fi?",
+    "Привёз из Выборга усилитель, версия 3. Как его установить?",
+    "В характеристиках написано: корпус 2 килограмма, защёлки 4. На полку его можно поставить?",
+  ]) {
+    const turn = await p.chat(message);
+    assert.equal(turn.state.resolvedAddress?.address?.id, "address-film-10", message);
+    if (message.startsWith("Списал") || message.startsWith("Дома Cudy") || message.startsWith("Планирую"))
+      assert.equal(turn.state.selectedTariffId, "spb-t100", message);
+    assert.notEqual(turn.actionRequired, "open_coverage_form", message);
+    if (message.startsWith("Списал")) assert.match(turn.reply, /TL-WR740N.*WAN.*100 Мбит/iu);
+    if (message.startsWith("Дома Cudy")) assert.match(turn.reply, /WAN.*2500 Мбит.*LAN.*1000 Мбит/iu);
+  }
+  const moved = await p.chat("Переехал в Выборг, Демо-улица, дом 1. Версия роутера 5.");
+  assert.equal(moved.state.resolvedAddress?.address?.id, "address-04");
+  assert.equal(moved.state.selectedTariffId, null);
+});
+
 test("Неизвестная улица из открытого чата доходит до формы без повторного ввода и записи в сессию", async () => {
   const db = createApiTestDb();
   const p = await session(db);

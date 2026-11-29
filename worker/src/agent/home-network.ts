@@ -116,6 +116,13 @@ async function candidateForSpeed(env: Env, speed: number): Promise<EquipmentAnsw
     sources: product ? [product.source] : [], discussion: routerDiscussion(router) };
 }
 
+// The model may have been supplied in the preceding sentence, followed by «Проверите?»
+// or a question about its ports. The question need not repeat the model name.
+export function followsDeviceStatement(enquiry: string): boolean {
+  return Boolean(readRouterModel(enquiry)) || cablePorts.test(enquiry) || wifi.test(enquiry) ||
+    hardwareNoun.test(enquiry) || technical.test(enquiry) && !/заявк|адрес|покрыти|договор|плат[её]ж/u.test(enquiry);
+}
+
 export async function answerEquipmentQuestion(env: Env, state: SessionState, message: string): Promise<EquipmentAnswer | null> {
   const text = equipmentQuestionText(message);
   if (buyingTerms.test(text) || chosenAction.test(text) || /оставлю (?:свой|старый)|оставляем (?:свой|старый)|без проверки|пропус(?:к|т)/u.test(text)) return null;

@@ -39,8 +39,7 @@
     "local": {
       "name": "skynet-assistant-local",
       "vars": {
-        "LLM_PROVIDER": "offline",
-        "DEMO_DATE_OVERRIDE": "2026-11-28"
+        "LLM_PROVIDER": "offline"
       },
       "d1_databases": [
         {

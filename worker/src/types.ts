@@ -16,10 +16,12 @@ export interface DailyMetricItem {
   day: string;
   chatsOpened: number;
   chatsEngaged: number;
+  /** Distinct sessions offered an application or coverage form. */
   chatsReachedForm: number;
   applicationsSubmitted: number;
   coverageRequestsSubmitted: number;
   injectionsBlocked: number;
+  /** Percentage of opened sessions offered a form. */
   checkoutRatePct: number;
   applicationConversionPct: number;
 }
@@ -33,8 +35,10 @@ export interface BusinessMetricsReport {
   conversionRate: number;
   chatsOpened: number;
   chatsEngaged: number;
+  /** Distinct sessions offered an application or coverage form. */
   chatsReachedForm: number;
   injectionsBlocked: number;
+  /** Percentage of opened sessions offered a form. */
   checkoutRatePct: number;
   applicationConversionPct: number;
   dailyBreakdown: DailyMetricItem[];
@@ -308,6 +312,7 @@ export interface SessionState {
   equipmentChangePending?: boolean;
   /** Explicit router purchase, retained while choosing the internet tariff. Only a catalogue ID is stored. */
   chosenRouterPurchaseId?: string;
+  pendingFormForOnt?: boolean;
   stage: "greeting" | "address" | "needs" | "tariff" | "router" | "summary" | "submitted";
   addressInput: AddressInput | null;
   resolvedAddress: AddressResolutionResult | null;
@@ -477,6 +482,7 @@ export type ChatCard =
     }
   | {
       type: "application_summary";
+      ontOffer?: RouterRecord | null;
       quoteVersion: string | null;
       ready: boolean;
       missingFields: string[];

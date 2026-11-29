@@ -8,6 +8,9 @@ import type {
   SessionState,
 } from "./types";
 
+// A stalled connection must release the composer and the submit button.
+const requestTimeout = () => typeof AbortSignal.timeout === "function" ? AbortSignal.timeout(20_000) : undefined;
+
 const STORAGE_KEY = "skynet-assistant-session-v1";
 
 export interface StoredSessionCreds {
@@ -115,6 +118,7 @@ export async function ensureSession(forceNew = false): Promise<{
   try {
     res = await fetch("/api/session", {
       method: "POST",
+      signal: requestTimeout(),
       headers,
       body: JSON.stringify(existing ? { sessionId: existing.sessionId } : {}),
     });
@@ -163,6 +167,7 @@ export async function sendChatMessage(params: {
   try {
     res = await fetch("/api/chat", {
       method: "POST",
+      signal: requestTimeout(),
       headers: {
         "Content-Type": "application/json",
         "X-Session-Token": params.creds.sessionToken,
@@ -198,6 +203,7 @@ export async function submitApplication(params: {
   try {
     res = await fetch("/api/applications", {
       method: "POST",
+      signal: requestTimeout(),
       headers: {
         "Content-Type": "application/json",
         "X-Session-Token": params.creds.sessionToken,
@@ -213,7 +219,7 @@ export async function submitApplication(params: {
       }),
     });
   } catch {
-    throw new ApiClientError("Сетевая ошибка при отправке заявки. Попробуйте повторить.", 0, "NETWORK_ERROR");
+    throw new ApiClientError("Ответ сервера не получен. Повторите отправку с теми же данными: если заявка уже сохранена, вы получите её номер.", 0, "NETWORK_ERROR");
   }
 
   if (!res.ok) {
@@ -238,6 +244,7 @@ export async function submitCoverageRequest(params: {
   try {
     res = await fetch("/api/coverage-requests", {
       method: "POST",
+      signal: requestTimeout(),
       headers: {
         "Content-Type": "application/json",
         "X-Session-Token": params.creds.sessionToken,
@@ -255,7 +262,7 @@ export async function submitCoverageRequest(params: {
       }),
     });
   } catch {
-    throw new ApiClientError("Сетевая ошибка при отправке запроса проверки.", 0, "NETWORK_ERROR");
+    throw new ApiClientError("Ответ сервера не получен. Повторите отправку с теми же данными, чтобы получить номер запроса.", 0, "NETWORK_ERROR");
   }
 
   if (!res.ok) {
@@ -273,6 +280,7 @@ export async function requestOperatorHandoff(
   try {
     res = await fetch("/api/handoff", {
       method: "POST",
+      signal: requestTimeout(),
       headers: {
         "Content-Type": "application/json",
         "X-Session-Token": creds.sessionToken,
