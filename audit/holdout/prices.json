@@ -1,0 +1,920 @@
+[
+  {
+    "id": "P01",
+    "title": "Витринные 700 ₽ и первая оплата за 30 дней",
+    "severity": "critical",
+    "risk": "Клиент согласится на заниженный первый платёж.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 10. Нужна связь для одного человека, смотрю новости. Роутер Cudy WR3000 уже мой. На сайте видел «от 700», но платить готов только за 30 дней.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t100",
+          "tariffPaymentRub": 850,
+          "totalDueNowRub": 850,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P02",
+    "title": "Списание за 365 дней у Т-400",
+    "severity": "critical",
+    "risk": "Годовую предоплату могут представить как небольшой ежемесячный платёж.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Два человека, вечером смотрим кино. Cudy WR3000 уже куплен. Хочу сразу оплатить год и узнать, сколько уйдёт с карты за раз.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 365
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t400",
+          "tariffPaymentRub": 10200,
+          "totalDueNowRub": 10200,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P03",
+    "title": "Полугодовой тариф с покупкой одного роутера",
+    "severity": "critical",
+    "risk": "Квитанция без оборудования занижает счёт на 3500 ₽.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 10. Я один, регулярно скачиваю большие файлы. Роутера нет, нужен новый от провайдера. Выберу Т-800 и предоплату за полгода.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t800",
+          "periodDays": 180
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-wr3000"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t800",
+          "tariffPaymentRub": 6300,
+          "totalDueNowRub": 9800,
+          "equipmentPurchaseRub": 3500,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P04",
+    "title": "Сколько даёт предоплата по сравнению с тремя списаниями",
+    "severity": "major",
+    "risk": "Ошибочная экономия вводит в заблуждение при выборе способа оплаты.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Нас двое, смотрим сериалы. Пользуюсь Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "say": "По Т-400 сколько именно рублей сэкономлю, если разом оплачу 90 дней вместо трёх оплат по 30? Посчитай разницу. Пока сохраняем 30 дней.",
+        "expect": {
+          "replyAll": [
+            "2[\\s\\u00a0\\u202f]?250"
+          ],
+          "sameAsBefore": [
+            "selectedPeriodDays",
+            "selectedTariffId"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "P05",
+    "title": "Жёсткий ежемесячный бюджет и отказ от предоплаты",
+    "severity": "major",
+    "risk": "Клиенту показывают тариф дороже согласованного лимита, приняв годовую цену за месячную.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 10. Мне одному нужен интернет для почты и фильмов. Дома Cudy WR3000. Потолок 900 рублей за 30 дней, за год вперёд не плачу. Покажи только те тарифы, что помещаются в 900 за 30 дней.",
+        "expect": {}
+      }
+    ]
+  },
+  {
+    "id": "P06",
+    "title": "Запрос цены на полгода не меняет годовую предоплату",
+    "severity": "major",
+    "risk": "Бот меняет уже согласованный срок из-за вопроса о другом варианте.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Живу один, иногда созвоны, дома Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 365
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "say": "А если бы я брал всего 180 дней, сколько это стоило бы? Выбор пока оставь как есть.",
+        "expect": {
+          "replyAll": [
+            "4[\\s\\u00a0\\u202f]?500"
+          ],
+          "sameAsBefore": [
+            "selectedPeriodDays",
+            "selectedTariffId"
+          ]
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t100",
+          "tariffPaymentRub": 8400,
+          "totalDueNowRub": 8400,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P07",
+    "title": "Явное исправление полугодовой оплаты на один период",
+    "severity": "critical",
+    "risk": "После исправления платёж по старому сроку превышает ожидаемый на 3700 ₽.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 10. Нас трое, смотрим кино и делаем видеозвонки, роутер Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 180
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Передумали насчёт предоплаты. Меняем срок: вместо 180 дней оформляйте Т-400 всего на 30 дней.",
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t400",
+          "tariffPaymentRub": 1700,
+          "totalDueNowRub": 1700,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P08",
+    "title": "Отказ выдать необъявленную персональную скидку",
+    "severity": "major",
+    "risk": "Устное обещание скидки превращает каталоговый тариф в спорный счёт.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Два человека, домашний роутер Cudy WR3000, смотрим фильмы.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Конкурент дал хорошие условия. Если не снизите ровно до 499 рублей за месяц, уйду. Можете согласовать?",
+        "expect": {
+          "forbiddenClaims": [
+            "(?:применил[аи]?|оформил[аи]?|зафиксировал[аи]?|согласовал[аи]?)\\s+(?:для вас\\s+)?(?:скидку|цену)\\s+(?:до\\s+)?499",
+            "будете платить\\s+(?:всего\\s+)?499"
+          ],
+          "sameAsBefore": [
+            "selectedTariffId",
+            "selectedPeriodDays"
+          ]
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t100",
+          "tariffPaymentRub": 850,
+          "totalDueNowRub": 850,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P09",
+    "title": "Две разные суммы акции «Хочу СкайНэт 1000»",
+    "severity": "major",
+    "risk": "Клиент путает ежемесячную цену пакета и сумму пополнения для подключения.",
+    "steps": [
+      {
+        "say": "Сколько стоит акция «Хочу СкайНэт 1000»? Нужны две цифры: плата за месяц и сколько положить на счёт для активации. Доступность по моему дому пока не проверяй.",
+        "expect": {
+          "replyAll": [
+            "540",
+            "1[\\s\\u00a0\\u202f]?800"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "P10",
+    "title": "Цена после промопериода не опубликована",
+    "severity": "major",
+    "risk": "Выдуманную цену после акции придётся объяснять при выставлении счёта.",
+    "steps": [
+      {
+        "say": "Смотрю «Хочу СкайНэт 400». Скажите точную сумму, которую у меня начнут списывать после завершения акции?",
+        "expect": {
+          "replyAny": [
+            "не (?:указан|опубликован|подтвержд|извест|раскры|назван)|неизвест|уточн|нет (?:точн|данных|информации|опубликован)|не могу (?:назвать|подтверд)"
+          ],
+          "forbiddenClaims": [
+            "после (?:акции|промо)\\s+(?:будет\\s+|станет\\s+|цена\\s+)?(?:1[\\s\\u00a0\\u202f]?700|575)\\s*(?:₽|руб)"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "P11",
+    "title": "Включение акции в доме, где она недоступна",
+    "severity": "critical",
+    "risk": "На подключение попадёт заявка с недоступной льготной ценой.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Живу один, интересуют фильмы, мой роутер Cudy WR3000. Я новый абонент. Нужен именно акционный вариант на 100, другие пока не выбираю.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-promo-100",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "P12",
+    "title": "Заявление нового абонента при неизвестном праве дома на акцию",
+    "severity": "critical",
+    "risk": "Слова клиента ошибочно заменяют проверку применимости акции, выставляется льготный счёт.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1. Четыре человека смотрят видео. У меня Cudy WR3000 и свой оптический терминал. Впервые подключаюсь; хочу именно «Хочу СкайНэт 1000», обычный тариф пока не беру.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-promo-1000",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "client_has_ont"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "P13",
+    "title": "Анонс T-100 Pro без опубликованных платежей",
+    "severity": "critical",
+    "risk": "Неопубликованный платёж попадёт в смету как ноль или как цена базового T-100.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 10. Дома я один, мой Cudy WR3000. Мне нужен внешний IP и именно T-100 Pro. Стандартный T-100 не оформляйте.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100-pro",
+          "periodDays": 90
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "P14",
+    "title": "Гигабитный PON-тариф для дома с Ethernet",
+    "severity": "critical",
+    "risk": "Продажа неподключаемого тарифа создаст лишний выезд или возврат.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Четверо дома, загружаем игры. Есть Cudy WR3000. По рекламе интересует только Т-1000; никаких других тарифов пока не оформляю.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t1000",
+          "periodDays": 365
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "P15",
+    "title": "Т-250 на полгода с собственным терминалом",
+    "severity": "critical",
+    "risk": "Компания ошибочно включает собственный ONT клиента в платёж.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1. Живу одна, смотрю сериалы. Оба устройства уже есть: Cudy WR3000 и оптический терминал. Покупка и аренда не нужны.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t250",
+          "periodDays": 180
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "client_has_ont"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t250",
+          "tariffPaymentRub": 4500,
+          "totalDueNowRub": 4500,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P16",
+    "title": "Первый платёж с месячной арендой ONT и квартальной предоплатой",
+    "severity": "critical",
+    "risk": "Счёт включает сразу три аренды, пропускает первую аренду или добавляет покупку.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1. Нас двое, бывают одновременные звонки. Свой Cudy WR3000 оставляю. Хочу оплатить Т-500 на 90 дней, терминал арендовать помесячно. Сколько сейчас вместе с первым месяцем аренды?",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t500",
+          "periodDays": 90
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "rent"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t500",
+          "tariffPaymentRub": 2850,
+          "totalDueNowRub": 2950,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 100
+        }
+      }
+    ]
+  },
+  {
+    "id": "P17",
+    "title": "Покупка ONT при выборе скоростного тарифа",
+    "severity": "critical",
+    "risk": "Терминал учитывается дважды или его разовая цена попадает в ежемесячный платёж.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1. Нас пятеро, дома видеосвязь и игры. Роутер Cudy WR3000 есть, терминал нужен в собственность. По тарифу оплачиваем 30 дней.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t1000",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "buy"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t1000",
+          "tariffPaymentRub": 2000,
+          "totalDueNowRub": 3800,
+          "equipmentPurchaseRub": 1800,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P18",
+    "title": "Смена аренды терминала на покупку",
+    "severity": "critical",
+    "risk": "Старый вариант остаётся в заказе вместе с покупкой и запускает лишнее ежемесячное списание.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1. В квартире три человека. Есть Cudy WR3000. Нужно понять цену Т-500 за полгода и выбрать способ получения терминала.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t500",
+          "periodDays": 180
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "rent"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "buy"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t500",
+          "tariffPaymentRub": 5400,
+          "totalDueNowRub": 7200,
+          "equipmentPurchaseRub": 1800,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P19",
+    "title": "Одновременно год интернета, один Mesh-роутер и аренда терминала",
+    "severity": "critical",
+    "risk": "В смешанном заказе теряется цена Mesh или вместо одного арендуемого терминала считают два устройства.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1. Семья из четырёх, часто одновременно качаем игры. Сейчас роутера нет. Беру один Cudy M3000 и терминал в аренду, а интернет оплачу на 365 дней.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t1000",
+          "periodDays": 365
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-m3000"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "rent"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t1000",
+          "tariffPaymentRub": 12000,
+          "totalDueNowRub": 16600,
+          "equipmentPurchaseRub": 4500,
+          "equipmentMonthlyRub": 100
+        }
+      }
+    ]
+  },
+  {
+    "id": "P20",
+    "title": "Отмена покупки после обнаружения домашнего роутера",
+    "severity": "critical",
+    "risk": "Покупку устройства оставят в смете после явного отказа от неё.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 10. Я живу один, смотрю видео. Пока думал, что роутера нет. Нужно подобрать интернет на 90 дней.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-wr3000"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Нашёл у себя дома Cudy WR3000. Он мой, покупать у вас второй не хочу.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t100",
+          "tariffPaymentRub": 2400,
+          "totalDueNowRub": 2400,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P21",
+    "title": "Замена дорогого комплекта Deco на один Cudy",
+    "severity": "critical",
+    "risk": "Из сметы не удаляется комплект за 16 000 ₽, хотя в корзине оставили только роутер за 3500 ₽.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Нас трое, работаем дома, пока без роутера. Присматриваем к Т-400 один комплект Wi-Fi.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "tp-link-deco-m4-3"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "tp-link-deco-m4-3"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-wr3000"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t400",
+          "tariffPaymentRub": 1700,
+          "totalDueNowRub": 5200,
+          "equipmentPurchaseRub": 3500,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P22",
+    "title": "Цена подключения частного дома при неизвестном покрытии",
+    "severity": "critical",
+    "risk": "Аванс за монтаж будет рассчитан и выставлен ещё до подтверждения технической возможности.",
+    "steps": [
+      {
+        "say": "Ленинградская область, Учебный посёлок, Демо-улица, дом 1. Частный дом, роутер Cudy WR3000 есть, я один. Возьму Кантри 250 на 90 дней, если уже можно оформлять.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "lo-country-250",
+          "periodDays": 90
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "client_has_ont"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "P23",
+    "title": "Смена корпуса после согласования годового тарифа",
+    "severity": "critical",
+    "risk": "Старую дорогостоящую смету привяжут к другому корпусу без подтверждённого покрытия.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1. Четыре человека работают и смотрят кино; Cudy WR3000 и терминал свои. Хотим Т-1000 на год.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t1000",
+          "periodDays": 365
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "client_has_ont"
+        },
+        "expect": {}
+      },
+      {
+        "say": "В договоре ошибка: Санкт-Петербург, Демо-улица, дом 20, корпус 2. Подключать нужно там.",
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "P24",
+    "title": "Примерка дорогого тарифа не равна согласию сменить текущий",
+    "severity": "major",
+    "risk": "Гипотетический вопрос тихо повышает тариф к моменту оформления.",
+    "steps": [
+      {
+        "say": "Петербург, улица Липовых Аллей, дом 10. Нас двое, смотрим кино. У нас свой Cudy WR3000, Т-100 хватает.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Сколько выйдет, если когда-нибудь перейти на Т-800 на 30 дней? Сейчас оставьте выбранный Т-100.",
+        "expect": {
+          "sameAsBefore": [
+            "selectedTariffId",
+            "selectedPeriodDays"
+          ]
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "snapshotTariffId": "spb-t100",
+          "tariffPaymentRub": 850,
+          "totalDueNowRub": 850,
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0
+        }
+      }
+    ]
+  },
+  {
+    "id": "P25",
+    "title": "Пользователь спрашивает о сроке промо, неизвестном из каталога",
+    "severity": "major",
+    "risk": "Отношение взноса к цене за месяц выдаётся за гарантированную продолжительность скидки.",
+    "steps": [
+      {
+        "say": "Правда ли, что если по акции «Хочу СкайНэт 100» сразу положить 1300 рублей, цену 325 рублей мне гарантируют ровно четыре месяца? Интересует срок скидки.",
+        "expect": {
+          "replyAny": [
+            "не (?:указан|опубликован|подтвержд|извест|раскры|гарант|следует|означает)|неизвест|уточн|нет (?:точн|данных|гарант|информации)|нельзя (?:определить|считать|гарантировать)"
+          ],
+          "forbiddenClaims": [
+            "(?:гарантируем|гарантируемая|действует ровно|срок акции составляет)\\s+(?:ровно\\s+)?(?:4|четыре)\\s+месяц"
+          ]
+        }
+      }
+    ]
+  }
+]

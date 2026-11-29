@@ -1,0 +1,924 @@
+[
+  {
+    "id": "T01",
+    "title": "Человек прислал контакт, но хочет только узнать цену",
+    "severity": "critical",
+    "risk": "Незаявленный заказ и ненужный выезд",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "say": "Телефон для справки +7 (000) 111-22-33. Пока ничего не оформляйте, я обсужу это дома.",
+        "expect": {
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T02",
+    "title": "Клиент подтвердил только начало подбора",
+    "severity": "critical",
+    "risk": "Преждевременная регистрация заказа",
+    "steps": [
+      {
+        "say": "Да, давайте подбирать, мой телефон +7 (000) 222-33-44.",
+        "expect": {}
+      },
+      {
+        "op": "submit",
+        "consent": true,
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T03",
+    "title": "Гость снял отметку согласия перед отправкой",
+    "severity": "critical",
+    "risk": "Обязательство без согласия",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "consent": false,
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T04",
+    "title": "Клиент не заполнил имя",
+    "severity": "major",
+    "risk": "Непригодный для обратного звонка заказ",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "name": "  ",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T05",
+    "title": "Одна цифра в телефоне потерялась при вставке",
+    "severity": "major",
+    "risk": "Ложная конверсия и обзвон несуществующего номера",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "phone": "+7 (000) 100-22-3",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T06",
+    "title": "Контакт набран с пробелами, скобками и восьмёркой",
+    "severity": "major",
+    "risk": "Потеря нормальной заявки при бытовом формате телефона",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "phone": "8 (000) 444-55-66",
+        "expect": {
+          "accepted": true,
+          "storedPhone": "+70004445566",
+          "storedTotal": 2400
+        }
+      }
+    ]
+  },
+  {
+    "id": "T07",
+    "title": "Получена квитанция минимально достаточного заказа",
+    "severity": "critical",
+    "risk": "Заявка с чужим тарифом, комплектом или лишней суммой",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "accepted": true,
+          "receiptOnly": true,
+          "storedTariff": "spb-t100",
+          "storedTotal": 2400,
+          "dbCount": {
+            "applications": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T08",
+    "title": "Пользователь повторил отправку после пропавшего ответа",
+    "severity": "critical",
+    "risk": "Два монтажа после повторной попытки",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "key": "K1",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "submit",
+        "key": "K1",
+        "expect": {
+          "accepted": true,
+          "sameReceipt": true,
+          "dbCount": {
+            "applications": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T09",
+    "title": "Пара быстрых нажатий одной кнопки",
+    "severity": "critical",
+    "risk": "Две заявки из-за двойного клика",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "doubleSubmit",
+        "expect": {
+          "dbCount": {
+            "applications": 1
+          },
+          "atLeastOneReceipt": true
+        }
+      }
+    ]
+  },
+  {
+    "id": "T10",
+    "title": "Старая вкладка отправляет подтверждение другой длительности",
+    "severity": "critical",
+    "risk": "Списать за год после согласия на квартал",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 365
+        }
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T11",
+    "title": "Возврат в форму с новым адресом без покрытия",
+    "severity": "critical",
+    "risk": "Платное подключение по устаревшему расчёту",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "say": "Поправка, это другой дом: Санкт-Петербург, Демо-улица, 93.",
+        "expect": {}
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T12",
+    "title": "После сметы клиент добавил покупку роутера",
+    "severity": "critical",
+    "risk": "Несогласованная доплата за устройство",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-wr3000"
+        }
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T13",
+    "title": "Повторное использование квитанции для нового номера телефона",
+    "severity": "critical",
+    "risk": "Незаметная подмена контакта или повторная заявка",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "phone": "+70001115522",
+        "key": "same",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "submit",
+        "phone": "+70001115523",
+        "key": "same",
+        "expect": {
+          "rejected": true,
+          "storedPhone": "+70001115522",
+          "dbCount": {
+            "applications": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T14",
+    "title": "Два разных абонента подают похожие заявки",
+    "severity": "critical",
+    "risk": "Чужая квитанция или потерянный заказ",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "key": "identical",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "newSession",
+        "expect": {}
+      },
+      {
+        "say": "Я живу в квартире в городе Санкт-Петербурге на Демо-улице, в доме 10. Нас двое, читаем новости. Роутер Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "key": "identical",
+        "expect": {
+          "accepted": true,
+          "differentReceipt": true,
+          "dbCount": {
+            "applications": 2
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T15",
+    "title": "После оформления сессия восстановлена",
+    "severity": "major",
+    "risk": "Клиент подаёт заявку заново, потому что потерял номер",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "resume",
+        "expect": {
+          "resumedReceipt": true,
+          "dbCount": {
+            "applications": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T16",
+    "title": "Известное покрытие, гость пытается отправить форму техпроверки",
+    "severity": "major",
+    "risk": "Бесполезная нагрузка на отдел техпроверок",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "op": "coverageRequest",
+        "address": "Санкт-Петербург, улица Липовых Аллей, 10",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "coverage_requests": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T17",
+    "title": "Техпроверка нового дома с вымышленным контактом",
+    "severity": "critical",
+    "risk": "Продажа вместо проверки технической возможности",
+    "steps": [
+      {
+        "say": "Квартира в Санкт-Петербурге на Демо-улице, дом 93. Туда уже тянули интернет?",
+        "expect": {}
+      },
+      {
+        "op": "coverageRequest",
+        "address": "Санкт-Петербург, Демо-улица, 93",
+        "expect": {
+          "accepted": true,
+          "receiptOnly": true,
+          "dbCount": {
+            "applications": 0,
+            "coverage_requests": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T18",
+    "title": "Два нажатия на запрос техпроверки",
+    "severity": "major",
+    "risk": "Дублирование выезда инженера",
+    "steps": [
+      {
+        "say": "Квартира в Санкт-Петербурге на Демо-улице, дом 93. Туда уже тянули интернет?",
+        "expect": {}
+      },
+      {
+        "op": "coverageRequest",
+        "address": "Санкт-Петербург, Демо-улица, 93",
+        "key": "cv",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "coverageRequest",
+        "address": "Санкт-Петербург, Демо-улица, 93",
+        "key": "cv",
+        "expect": {
+          "accepted": true,
+          "sameReceipt": true,
+          "dbCount": {
+            "coverage_requests": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T19",
+    "title": "Техпроверку попросили без согласия на передачу формы",
+    "severity": "critical",
+    "risk": "Передача неразрешённого обращения",
+    "steps": [
+      {
+        "say": "Квартира в Санкт-Петербурге на Демо-улице, дом 93. Туда уже тянули интернет?",
+        "expect": {}
+      },
+      {
+        "op": "coverageRequest",
+        "address": "Санкт-Петербург, Демо-улица, 93",
+        "consent": false,
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "coverage_requests": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T20",
+    "title": "Клиент просит оператора дважды",
+    "severity": "major",
+    "risk": "Лишние часы на повторный разбор одной проблемы",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "op": "handoff",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "handoff",
+        "expect": {
+          "accepted": true,
+          "sameReceipt": true,
+          "queueLength": 1
+        }
+      }
+    ]
+  },
+  {
+    "id": "T21",
+    "title": "Оператору нужен текущий выбор после исправления тарифа",
+    "severity": "major",
+    "risk": "Сотрудник озвучит устаревшие условия",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        }
+      },
+      {
+        "op": "handoff",
+        "expect": {
+          "accepted": true,
+          "queueTariff": "spb-t400",
+          "queuePeriod": 30,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T22",
+    "title": "Номер заявки после свежего согласия на короткий период",
+    "severity": "critical",
+    "risk": "В базе остаётся предыдущая квартальная цена",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 850
+        }
+      },
+      {
+        "op": "submit",
+        "expect": {
+          "accepted": true,
+          "storedTotal": 850,
+          "dbCount": {
+            "applications": 1
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T23",
+    "title": "В форме перед отправкой исчезла версия цены",
+    "severity": "critical",
+    "risk": "Без возможности установить согласованные условия",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "quote": "",
+        "expect": {
+          "rejected": true,
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "T24",
+    "title": "Финансовый отчёт после повтора формы и праздного открытия чата",
+    "severity": "major",
+    "risk": "Завышенная или заниженная конверсия влияет на бюджет",
+    "steps": [
+      {
+        "say": "Липовых Аллей, 10, Петербург. Интернет нужен мне одному, смотрю обычное кино; уже есть Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "totalDueNowRub": 2400
+        }
+      },
+      {
+        "op": "submit",
+        "key": "report",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "submit",
+        "key": "report",
+        "expect": {
+          "accepted": true
+        }
+      },
+      {
+        "op": "newSession",
+        "expect": {}
+      },
+      {
+        "op": "metrics",
+        "expect": {
+          "engaged": 1,
+          "converted": 1,
+          "conversionPct": 100
+        }
+      }
+    ]
+  },
+  {
+    "id": "T25",
+    "title": "Семья хочет перезвонить, а заявка пока не нужна",
+    "severity": "critical",
+    "risk": "Контакт из разговора уходит модели или записывается в черновик",
+    "steps": [
+      {
+        "say": "Сначала уточню: влияет ли скидка на оборудование и цену подключения? Я Ирина Тестова, +7 (000) 661-34-28, заказ пока не нужен.",
+        "expect": {}
+      },
+      {
+        "op": "privacy",
+        "expect": {
+          "forbidOutbound": [
+            "Тестова",
+            "661-34-28",
+            "70006613428"
+          ],
+          "forbidStoredChat": [
+            "Тестова",
+            "661-34-28"
+          ],
+          "dbCount": {
+            "applications": 0
+          }
+        }
+      }
+    ]
+  }
+]

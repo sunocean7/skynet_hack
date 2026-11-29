@@ -1,0 +1,31 @@
+{
+  "baseline": "a1b4a89f48ee8851a3f70dc31d3f194d27183893",
+  "date": "2026-11-29",
+  "newlineNormalization": "LF",
+  "groups": [
+    {
+      "file": "address.json",
+      "sha256": "4d82789432549f13295f7160e3d57d85e844183eb6534045fc399806a7203d52",
+      "cases": 25,
+      "steps": 50
+    },
+    {
+      "file": "equipment.json",
+      "sha256": "b2b3defd937e513500456b8a5256087b8661939bc9716edd76d87a487599c220",
+      "cases": 25,
+      "steps": 113
+    },
+    {
+      "file": "prices.json",
+      "sha256": "1846c76491b6566e179acec497143b0fdeb47bc21058972a61a696bd9b6ec42a",
+      "cases": 25,
+      "steps": 101
+    },
+    {
+      "file": "transactions.json",
+      "sha256": "315b12eea3af5ad10779fce152e6c7105f02794ce6df3366ba3f18361d8a8a1d",
+      "cases": 25,
+      "steps": 104
+    }
+  ]
+}

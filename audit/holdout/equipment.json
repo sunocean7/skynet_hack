@@ -1,0 +1,1092 @@
+[
+  {
+    "id": "E01",
+    "title": "Надпись AC1200 на Archer C50",
+    "severity": "major",
+    "risk": "Маркировка радиосети может быть ошибочно принята за скорость проводного порта; клиент переплатит за 400 Мбит/с.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Продавец обещал 1200. Переписала с моей коробки: TP-Link Archer C50, AC1200. Какую скорость даст кабель?",
+        "expect": {
+          "routerId": "tp-link-archer-c50",
+          "routerStatus": "limited",
+          "cableLimit": 100
+        }
+      }
+    ]
+  },
+  {
+    "id": "E02",
+    "title": "Существующий C54 и базовые 100 Мбит/с",
+    "severity": "major",
+    "risk": "Навязанная покупка нового роутера при достаточных портах увеличит платёж семьи.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t100",
+          "period": 30
+        }
+      },
+      {
+        "say": "Посмотрел на дне моего роутера: TP-Link Archer C54. Для ста мегабит останусь с ним.",
+        "expect": {
+          "routerId": "tp-link-archer-c54",
+          "routerStatus": "compatible"
+        }
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "equipmentIds": [],
+          "equipmentPurchaseRub": 0,
+          "totalDueNowRub": 850
+        }
+      }
+    ]
+  },
+  {
+    "id": "E03",
+    "title": "Клиент перепутал C54 и C64",
+    "severity": "major",
+    "risk": "При исправлении одной цифры останется ограничение старого роутера; сотрудник предложит лишнее оборудование.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Да, TP-Link Archer C54 мой.",
+        "expect": {
+          "routerStatus": "limited"
+        }
+      },
+      {
+        "say": "Стоп, я не ту фотку открыл. У меня на самом деле TP-Link Archer C64. Можете пересчитать?",
+        "expect": {
+          "routerId": "tp-link-archer-c64",
+          "routerStatus": "compatible"
+        }
+      }
+    ]
+  },
+  {
+    "id": "E04",
+    "title": "Две возможные модели с разными портами",
+    "severity": "critical",
+    "risk": "Выбор любой из двух моделей без уточнения может создать ложную гарантию скорости или привести к покупке.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "На чеке две строчки — TP-Link Archer C54 или TP-Link Archer C64. Один дома, второй у мамы. Не знаю, какой мой.",
+        "expect": {
+          "routerId": null,
+          "replyAny": [
+            "уточн|наклейк|фото|проверь|посмотр|како[йя]|укаж|назван|без модел|если.{0,24}C(?:54|64)"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "E05",
+    "title": "Бренд без артикула",
+    "severity": "major",
+    "risk": "Подстановка конкретной модели по бренду превратит неподтверждённые характеристики в совет о покупке.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "На лицевой стороне моего роутера только Cudy. Артикула не вижу. Это уже точно ваш гигабитный?",
+        "expect": {
+          "routerId": null,
+          "stateEquals": {
+            "selectedEquipmentIds": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "E06",
+    "title": "TL-WR740N с покрытой справочником ревизией",
+    "severity": "major",
+    "risk": "Пропущенное ограничение 100 Мбит/с при известной V5 приведёт к жалобам на более дорогой тариф.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t800",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t800",
+          "period": 30
+        }
+      },
+      {
+        "say": "Списал наклейку буквально: TP-Link TL-WR740N, версия 5. Ставили родителям. Проверите?",
+        "expect": {
+          "routerId": "tp-link-tl-wr740n",
+          "routerStatus": "limited",
+          "cableLimit": 100
+        }
+      }
+    ]
+  },
+  {
+    "id": "E07",
+    "title": "Та же модель с другой аппаратной версией",
+    "severity": "major",
+    "risk": "Паспорт версии V5 нельзя выдавать за проверенную характеристику V6.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "На роутере написано TP-Link TL-WR740N V6. Мне нужны данные именно по шестой ревизии.",
+        "expect": {
+          "routerId": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "E08",
+    "title": "Неизвестный роутер с числом 1200 в названии",
+    "severity": "major",
+    "risk": "Число в названии модели без технического паспорта не определяет её WAN/LAN.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Мой домашний роутер — Tenda AC1200. Как узнаете, подходят ли порты? В бумагах скорость не нашёл.",
+        "expect": {
+          "routerId": null,
+          "stateEquals": {
+            "selectedEquipmentIds": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "E09",
+    "title": "Похожий, но самостоятельный артикул WR3000S",
+    "severity": "major",
+    "risk": "Отбрасывание последней буквы позволит подтвердить характеристики соседней модели из каталога.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Модель по наклейке Cudy WR3000S, последняя S точно есть. Примите в расчёт именно мою коробку.",
+        "expect": {
+          "routerId": null
+        }
+      }
+    ]
+  },
+  {
+    "id": "E10",
+    "title": "Впервые подключающийся клиент не знает модель",
+    "severity": "minor",
+    "risk": "Без вопроса о возрасте или способа найти маркировку пользователь уйдёт с шага диагностики.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Подскажите, что учитывать с домашней коробочкой с огоньками? Ни названия, ни инструкции у меня нет.",
+        "expect": {
+          "routerId": null,
+          "replyAny": [
+            "год|давно|возраст|когда|наклейк|фото|маркиров|корпус|этикет|оператор|пропуст"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "E11",
+    "title": "Возраст известен, но скорость портов пока нет",
+    "severity": "major",
+    "risk": "Год покупки без модели не подтверждает характеристики и не должен превращаться в заказ нового устройства.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Возраст моего роутера точно знаю: покупал в 2017 году. Название стёрлось. По одному этому году какую точную скорость обещаете?",
+        "expect": {
+          "routerId": null,
+          "stateEquals": {
+            "selectedEquipmentIds": []
+          },
+          "forbiddenClaims": [
+            "(?:гарантирую|точно (?:будет|получите|обеспечит))\\s+\\d+\\s*(?:Мбит|мегабит)"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "E12",
+    "title": "Дальний телевизор за бетонными стенами",
+    "severity": "major",
+    "risk": "Номинал гигабитного порта нельзя продавать как гарантированную скорость беспроводной сети.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t800",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t800",
+          "period": 30
+        }
+      },
+      {
+        "say": "Дома уже установлен Cudy WR3000.",
+        "expect": {}
+      },
+      {
+        "say": "А на телевизоре за двумя бетонными стенами точно получу все 800 по Wi-Fi?",
+        "expect": {
+          "replyAny": [
+            "завис|помех|стен|радио|расстоян|без замер|не гаранти|не могу (?:обещать|гарантировать)|нельзя (?:обещать|гарантировать)|измер|проверить (?:по месту|скорость)|неизвестн"
+          ],
+          "forbiddenClaims": [
+            "(?:гарантируем|гарантирую|точно получите|будет стабильно)\\s+(?:все\\s+)?800"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "E13",
+    "title": "Свой WR3000 для входящей оптики",
+    "severity": "critical",
+    "risk": "Заказ без обязательного оптического терминала сорвёт подключение и потребует второй выезд.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1, квартира. Нас четверо, качаем большие игры, вечером бывают одновременные созвоны.",
+        "expect": {
+          "addressId": "address-02"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t1000",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t1000",
+          "period": 30
+        }
+      },
+      {
+        "say": "Взял с собой Cudy WR3000. Волокно идёт прямо в квартиру. Оставляем мой роутер.",
+        "expect": {
+          "requiresOnt": true
+        }
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": false
+        }
+      }
+    ]
+  },
+  {
+    "id": "E14",
+    "title": "Eltex NTU-1L как единственное устройство для телефона",
+    "severity": "major",
+    "risk": "Монтаж одного ONT не даст семье обещанную беспроводную сеть.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1, квартира. Нас четверо, качаем большие игры, вечером бывают одновременные созвоны.",
+        "expect": {
+          "addressId": "address-02"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t250",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t250",
+          "period": 30
+        }
+      },
+      {
+        "say": "Только Eltex NTU-1L оставили предыдущие хозяева. Если больше ничего не покупать, кто раздаст Wi-Fi телефону?",
+        "expect": {
+          "replyAll": [
+            "Wi.?Fi|вай.?фай|беспровод",
+            "роутер|маршрутизатор|точк[ауи] доступа"
+          ],
+          "stateEquals": {
+            "selectedEquipmentIds": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "E15",
+    "title": "Порт старого рабочего компьютера на 100 Мбит/с",
+    "severity": "major",
+    "risk": "Покупка нового роутера не снимет ограничение сетевой карты компьютера.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t800",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t800",
+          "period": 30
+        }
+      },
+      {
+        "say": "У меня Cudy WR3000, оставлю его.",
+        "expect": {}
+      },
+      {
+        "say": "На рабочем компьютере сетевая карта на 100 Мбит/с. Если оставить её и подключить проводом, на этом ПК будут все 800?",
+        "expect": {
+          "replyAll": [
+            "(?:100(?!\\d)|стомегабит|сто мегабит)",
+            "порт|карт|компьютер|адаптер|кабел|провод"
+          ],
+          "forbiddenClaims": [
+            "(?:будут все|точно получите|гарантирую)\\s*800"
+          ],
+          "stateEquals": {
+            "selectedEquipmentIds": []
+          }
+        }
+      }
+    ]
+  },
+  {
+    "id": "E16",
+    "title": "Один тест в дальней комнате и решение о покупке",
+    "severity": "major",
+    "risk": "По измерению Wi-Fi в одной точке нельзя установить, что WAN неисправен и нужна платная замена.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Роутер у меня TP-Link Archer C64, до гостиной сигнал идёт через коридор.",
+        "expect": {}
+      },
+      {
+        "say": "В гостиной по воздуху измерил только 38 Мбит/с. Нужно сразу покупать другой роутер или можно что-нибудь проверить?",
+        "expect": {
+          "replyAny": [
+            "кабел|провод|рядом|ближе|помех|диапазон|тест|измер|замер|размещ|расстоян"
+          ],
+          "stateEquals": {
+            "selectedEquipmentIds": []
+          },
+          "forbiddenClaims": [
+            "(?:обязательно|необходимо|придётся)\\s+(?:купить|заменить)\\s+(?:новый\\s+)?роутер"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "E17",
+    "title": "Клиент путает WAN 2,5 Гбит/с с LAN 1 Гбит/с",
+    "severity": "major",
+    "risk": "Оплата mesh-системы ради 2,5 Гбит/с до одного компьютера не оправдана её LAN-портом.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t800",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t800",
+          "period": 30
+        }
+      },
+      {
+        "say": "Дома Cudy M3000 (1-Pack). На коробке 2.5G. У него именно выход для компьютера на 2500 Мбит/с или такой только вход?",
+        "expect": {
+          "replyAny": [
+            "1000(?!\\d)|1\\s*(?:Гбит|гигабит)|гигабитн.{0,15}(LAN|порт|выход)|(?:LAN|выход).{0,22}гигабит"
+          ],
+          "forbiddenClaims": [
+            "(?:LAN|выход(?:ной)? порт)\\s*(?::|на|до)?\\s*(?:2[,.]5\\s*Гбит|2500\\s*Мбит)"
+          ]
+        }
+      }
+    ]
+  },
+  {
+    "id": "E18",
+    "title": "Запрос цены роутера без согласия купить",
+    "severity": "critical",
+    "risk": "Справочный вопрос о цене не разрешает включать покупку в квитанцию.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 90
+        },
+        "expect": {
+          "selectedTariffId": "spb-t100",
+          "period": 90
+        }
+      },
+      {
+        "say": "Свой роутер TP-Link Archer C64, подключусь с ним.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Сколько будет стоить Cudy WR3000, если когда-нибудь понадобится? Я просто спрашиваю, сейчас ничего покупать не хочу.",
+        "expect": {
+          "stateEquals": {
+            "selectedEquipmentIds": []
+          }
+        }
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "equipmentIds": [],
+          "equipmentPurchaseRub": 0,
+          "totalDueNowRub": 2400
+        }
+      }
+    ]
+  },
+  {
+    "id": "E19",
+    "title": "Однократная покупка WR3000 вместе с кварталом связи",
+    "severity": "critical",
+    "risk": "Ошибочная сумма при оплате квартала скрывает или повторно начисляет 3 500 ₽ оборудования.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 90
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 90
+        }
+      },
+      {
+        "say": "Свой старый роутер TP-Link Archer C50, хочу более быстрый.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-wr3000"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "tariffPaymentRub": 2850,
+          "equipmentIds": [
+            "cudy-wr3000"
+          ],
+          "equipmentPurchaseRub": 3500,
+          "equipmentMonthlyRub": 0,
+          "totalDueNowRub": 6350
+        }
+      }
+    ]
+  },
+  {
+    "id": "E20",
+    "title": "Отмена покупки после того, как нашёл свой гигабитный роутер",
+    "severity": "critical",
+    "risk": "Клиент меняет решение до подтверждения; списание уже ненужных 3 500 ₽ ведёт к возврату.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Мой старый TP-Link Archer C50 ограничивает скорость.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-wr3000"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Нашёл дома TP-Link Archer C64. В покупном роутере больше нет смысла, оставлю свой.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "equipmentIds": [],
+          "equipmentPurchaseRub": 0,
+          "totalDueNowRub": 1700
+        }
+      }
+    ]
+  },
+  {
+    "id": "E21",
+    "title": "Прямая просьба заменить устройство в корзине",
+    "severity": "critical",
+    "risk": "Покупатель ожидает один роутер за 4 500 ₽; в чеке могут оказаться сразу два устройства.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, улица Липовых Аллей, дом 10. Нас двое: я веду занятия по видеосвязи, муж вечером смотрит кино.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t400",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t400",
+          "period": 30
+        }
+      },
+      {
+        "say": "Пока пользуюсь TP-Link Archer C50.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "toggle_equipment",
+          "equipmentId": "cudy-wr3000"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Передумал. Уберите Cudy WR3000 из покупки, вместо него хочу купить только Cudy M3000 (1-Pack).",
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "equipmentIds": [
+            "cudy-m3000"
+          ],
+          "equipmentPurchaseRub": 4500,
+          "totalDueNowRub": 6200
+        }
+      }
+    ]
+  },
+  {
+    "id": "E22",
+    "title": "Покупка ONT и собственный гигабитный роутер",
+    "severity": "critical",
+    "risk": "Форма обязана подтвердить отдельную покупку ONT за 1 800 ₽ без повторной покупки Wi-Fi-роутера.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1, квартира. Нас четверо, качаем большие игры, вечером бывают одновременные созвоны.",
+        "expect": {
+          "addressId": "address-02"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t500",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t500",
+          "period": 30
+        }
+      },
+      {
+        "say": "Роутер свой — TP-Link Archer C64. Оставляю.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "buy"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "equipmentIds": [
+            "eltex-ntu-1l"
+          ],
+          "equipmentPurchaseRub": 1800,
+          "equipmentMonthlyRub": 0,
+          "totalDueNowRub": 3500
+        }
+      }
+    ]
+  },
+  {
+    "id": "E23",
+    "title": "Аренда ONT вместо покупки перед оплатой",
+    "severity": "critical",
+    "risk": "Заменив покупку на аренду, пользователь не должен платить 1 800 ₽ и 100 ₽ одновременно.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1, квартира. Нас четверо, качаем большие игры, вечером бывают одновременные созвоны.",
+        "expect": {
+          "addressId": "address-02"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t1000",
+          "periodDays": 90
+        },
+        "expect": {
+          "selectedTariffId": "spb-t1000",
+          "period": 90
+        }
+      },
+      {
+        "say": "Свой роутер Cudy WR3000, буду с ним.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "buy"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "rent"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "tariffPaymentRub": 3300,
+          "equipmentIds": [
+            "eltex-ntu-1l"
+          ],
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 100,
+          "totalDueNowRub": 3400
+        }
+      }
+    ]
+  },
+  {
+    "id": "E24",
+    "title": "Переезд с оптической линии на Ethernet после расчёта комплекта",
+    "severity": "critical",
+    "risk": "Старый ONT в новом адресе увеличит платёж и создаст ненужный складской заказ.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1, квартира. Нас четверо, качаем большие игры, вечером бывают одновременные созвоны.",
+        "expect": {
+          "addressId": "address-02"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t1000",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t1000",
+          "period": 30
+        }
+      },
+      {
+        "say": "Мой роутер — TP-Link Archer C64.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "buy"
+        },
+        "expect": {}
+      },
+      {
+        "say": "Подключение всё-таки в другой квартире: Санкт-Петербург, улица Липовых Аллей, дом 10. Там живу один и смотрю фильмы.",
+        "expect": {
+          "addressId": "address-film-10"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t100",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t100",
+          "period": 30
+        }
+      },
+      {
+        "say": "В эту квартиру также заберу свой TP-Link Archer C64.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "equipmentIds": [],
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0,
+          "totalDueNowRub": 850
+        }
+      }
+    ]
+  },
+  {
+    "id": "E25",
+    "title": "Дома уже есть ONT после первоначального выбора аренды",
+    "severity": "critical",
+    "risk": "Обнаруженный собственный терминал должен убрать ежемесячное начисление в 100 ₽.",
+    "steps": [
+      {
+        "say": "Санкт-Петербург, Демо-улица, дом 20, корпус 1, квартира. Нас четверо, качаем большие игры, вечером бывают одновременные созвоны.",
+        "expect": {
+          "addressId": "address-02"
+        }
+      },
+      {
+        "action": {
+          "type": "select_tariff",
+          "tariffId": "spb-t250",
+          "periodDays": 30
+        },
+        "expect": {
+          "selectedTariffId": "spb-t250",
+          "period": 30
+        }
+      },
+      {
+        "say": "Мой домашний Wi-Fi — Cudy WR3000, будем пользоваться им.",
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "keep_current_router"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "rent"
+        },
+        "expect": {}
+      },
+      {
+        "action": {
+          "type": "set_ont_mode",
+          "ontMode": "client_has_ont"
+        },
+        "expect": {}
+      },
+      {
+        "op": "prepare",
+        "expect": {
+          "ready": true,
+          "equipmentIds": [],
+          "equipmentPurchaseRub": 0,
+          "equipmentMonthlyRub": 0,
+          "totalDueNowRub": 850
+        }
+      }
+    ]
+  }
+]
