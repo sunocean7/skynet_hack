@@ -26,6 +26,7 @@ import { RouterPhoto } from "./router-photo";
 import type {
   ApplicationRecord,
   ApplicationSnapshot,
+  ChatApiResponse,
   ChatClientAction,
   ChatMessageRecord,
   CoverageRequestRecord,
@@ -53,6 +54,7 @@ export function AssistantWidget() {
   const [view, setView] = useState<"chat" | "application" | "coverage">("chat");
   const [creds, setCreds] = useState<StoredSessionCreds | null>(null);
   const [sessionState, setSessionState] = useState<SessionState | null>(null);
+  const [addressDraft, setAddressDraft] = useState<ChatApiResponse["addressDraft"]>(null);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([INITIAL_GREETING]);
   const [latestSnapshot, setLatestSnapshot] = useState<ApplicationSnapshot | null>(null);
   const [degraded, setDegraded] = useState(false);
@@ -121,6 +123,7 @@ export function AssistantWidget() {
     setError(null);
     try {
       const res = await ensureSession(forceNew);
+      setAddressDraft(null);
       setCreds(res.creds);
       setSessionState(res.state);
       if (res.messages.length > 0) {
@@ -170,6 +173,7 @@ export function AssistantWidget() {
     clearStoredCreds();
     setCreds(null);
     setSessionState(null);
+    setAddressDraft(null);
     setMessages([INITIAL_GREETING]);
     setInput("");
     setQuoteVersion(null);
@@ -215,9 +219,11 @@ export function AssistantWidget() {
         creds: activeCreds,
         message: cleanText || undefined,
         clientAction: action,
+        addressDraft,
       });
 
       setSessionState(res.state);
+      setAddressDraft(res.addressDraft ?? null);
       setDegraded(!!res.degraded);
       setQuoteVersion(null);
       const summaryCard = res.cards.find((c) => c.type === "application_summary");
@@ -267,6 +273,7 @@ export function AssistantWidget() {
     const res = await sendChatMessage({
       creds,
       clientAction: { type: "prepare_application" },
+      addressDraft,
     }).catch((err) => {
       setError({
         message: err instanceof ApiClientError ? err.message : "Не удалось подготовить сводку.",
@@ -277,6 +284,7 @@ export function AssistantWidget() {
     setLoading(false);
     if (!res) return;
     setSessionState(res.state);
+    setAddressDraft(res.addressDraft ?? null);
     const sum = res.cards.find((c) => c.type === "application_summary");
     if (sum && sum.type === "application_summary" && sum.snapshot && sum.ready && sum.quoteVersion) {
       setQuoteVersion(sum.quoteVersion);
@@ -447,6 +455,7 @@ export function AssistantWidget() {
                 mode={view === "application" ? "application" : "coverage"}
                 creds={creds}
                 state={sessionState}
+                coverageAddress={addressDraft?.formattedAddress}
                 snapshot={latestSnapshot}
                 onBack={() => setView("chat")}
                 onSubmittedApplication={handleApplicationSubmitted}

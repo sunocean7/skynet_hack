@@ -71,6 +71,7 @@ test("A comparison, another household and a conditional are read-only, including
     "если нас будет шесть, все будут играть, хватит скорости?",
     "у коллеги трое взрослых, часто скачивают большие архивы, нужен внешний ip",
     "для игр и скачивания фильмов тариф подходит?",
+    "а мой роутер потянет игры и большие загрузки?",
     "у друга бюджет до 750 рублей в месяц и обязательно нужен тв",
   ]) {
     assert.deepEqual(readProfile(text, initial), {}, text);
@@ -114,6 +115,8 @@ test("A negated workload clears an obsolete call count without treating a downlo
   assert.equal(updated.simultaneousCalls, false);
   assert.equal(updated.simultaneousCallsCount, 0);
   assert.equal(readProfile("не скачиваю большие игры", state).gaming, undefined);
+  assert.equal(readProfile("скачивание больших файлов мне не нужно", state).largeDownloads, false);
+  assert.equal(readProfile("у нас восемь одновременных созвонов", state).simultaneousCallsCount, 8);
 });
 
 test("A slow LAN port alone cannot establish the internet speed over Wi-Fi", async () => {
@@ -165,4 +168,27 @@ test("Aggregate provider evidence records an outcome without visitor or conversa
   const row = await db.prepare("SELECT * FROM model_usage").first();
   assert.deepEqual(Object.keys(row!).sort(), ["calls", "day", "model", "outcome", "provider"]);
   assert.equal(row!.calls, 2);
+});
+
+test("An exact named order is distinct from a comparison, a variant and a request for a quote", async () => {
+  const say = conversation();
+  await say("Санкт-Петербург, улица Липовых Аллей, дом 10");
+  assert.equal((await say("Возьму Т100")).state.selectedTariffId, "spb-t100");
+  for (const request of ["Сравните Т-100 и Т-400", "Т-400 или Т-250?", "Если я возьму Т-400?", "Хочу узнать про T-400", "Оформите Т-100 Ультра", "Т-400 не беру"]) {
+    const answer = await say(request);
+    assert.equal(answer.state.selectedTariffId, "spb-t100", request);
+    assert.equal(answer.state.lastApplicationId, null);
+  }
+  assert.equal((await say("Остановлюсь на Т-400")).state.selectedTariffId, "spb-t400");
+});
+
+test("Total uses the checkout quote and distinguishes charges whose amount has not been published", async () => {
+  const say = conversation();
+  await say("Санкт-Петербург, улица Липовых Аллей, дом 10");
+  const chosen = await say("Возьму Т100 на 90 дней");
+  assert.equal(chosen.state.selectedTariffId, "spb-t100");
+  const quote = await say("Сколько платить при подключении за все?");
+  assert.match(quote.reply, /2400 ₽/u);
+  assert.match(quote.reply, /цена подключения.*не указана/u);
+  assert.equal(quote.state.lastApplicationId, null);
 });

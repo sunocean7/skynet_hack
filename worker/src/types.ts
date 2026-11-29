@@ -290,7 +290,9 @@ export interface CatalogDiscussion {
   kind: "tariffs" | "routers" | "tv" | "services";
   features: CatalogFeature[];
   shownIds: string[];
+  hardwareRevision?: string;
   askedBundleChoice?: boolean;
+  awaitingTvTariffName?: boolean;
 }
 
 export interface SessionState {

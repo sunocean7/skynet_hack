@@ -1,8 +1,8 @@
-import type { CatalogDiscussion, ChatSourceRef, Env, SessionState } from "../types.ts";
+import type { CatalogDiscussion, ChatSourceRef, Env, RouterRecord, SessionState } from "../types.ts";
 import { getRouterSpecs } from "../domain/routers.ts";
 import { catalogFacts, equipmentFact } from "../rag/catalog-facts.ts";
 import { deviceMentions } from "./commercial-intents.ts";
-import { equipmentQuestionText, readDeviceRevision, readRouterModel } from "./router-model.ts";
+import { asksAboutProviderDevice, equipmentQuestionText, readDeviceRevision, readRouterModel } from "./router-model.ts";
 
 const properties: { match: RegExp; field: string; label: string }[] = [
   { match: /гаранти/u, field: "Остатки, срок гарантии и доставка", label: "срок гарантии" },
@@ -27,7 +27,7 @@ const networkFunctions = [
   { match: /wireguard|openvpn|ipsec|zerotier|(?<![a-z])vpn(?![a-z])/u, field: "VPN" },
   { match: /ofdma|mu[- ]?mimo|beamforming|ширин[ау] канала/u, field: "Радиофункции" },
   { match: /wpa[23]?|гостев[а-я]* сет/u, field: "Защита и гостевая сеть" },
-  { match: /режим[а-я]* (?:точки|репитер|повторител|wisp)|режимы работы/u, field: "Режимы работы" },
+  { match: /режим[а-я]* (?:точки|репитер|повторител|wisp)|режимы работы|(?:как|в качестве) точк[уиеа] доступ/u, field: "Режимы работы" },
   { match: /pppoe|dhcp|ipv6|802\.1q|vlan/u, field: "Подключение и управление" },
 ];
 
@@ -41,6 +41,11 @@ const revisionFields = [
 
 type ProductFactAnswer = { reply: string; sources: ChatSourceRef[]; discussion: CatalogDiscussion };
 
+export function routerDiscussion(router: RouterRecord): CatalogDiscussion {
+  return { kind: "routers", features: [], shownIds: [router.id],
+    ...(router.hardware_revision ? { hardwareRevision: router.hardware_revision } : {}) };
+}
+
 export async function productFactAnswer(env: Env, state: SessionState, text: string): Promise<ProductFactAnswer | null> {
   text = equipmentQuestionText(text);
   const property = properties.find(p => p.match.test(text));
@@ -51,7 +56,7 @@ export async function productFactAnswer(env: Env, state: SessionState, text: str
   if (!property && !terminalPrice && !network && !revisionProperties.length) return null;
   const previous = state.catalogDiscussion;
   const named = readRouterModel(text);
-  const refersToOwn = /мо(?:й|его|ем|ему|ей)|наш(?:его|ем|ей)? |у меня|у нас/u.test(text);
+  const refersToOwn = /(?<![а-я])(?:мо(?:й|его|ем|ему|ей)|наш(?:его|ем|ей)?)(?![а-я])|у меня|у нас/u.test(text);
   const hardware = named || terminal || /роутер|маршрутизатор|устройств|оборудован|eltex|cudy|deco|archer/u.test(text) || previous?.kind === "routers" ||
     state.clientRouter?.model && (refersToOwn || /(?:у )?него|(?:у )?этого/u.test(text));
   if (!hardware) return null;
@@ -60,21 +65,27 @@ export async function productFactAnswer(env: Env, state: SessionState, text: str
     return { reply: "Условия различаются по моделям. Об устройстве с какой маркировкой вы спрашиваете?", sources: [], discussion: blank };
 
   const terminalModel = /(?:eltex\s+)?(ntu|ntp|nvg)[- ][a-z0-9-]+/u.exec(text)?.[0];
-  const item = named ?? terminalModel ?? (terminal ? "Eltex NTU-1L" : null) ??
-    (refersToOwn ? state.clientRouter?.model : null) ??
-    (previous?.kind === "routers" && previous.shownIds.length === 1 ? previous.shownIds[0] : null) ??
-    state.clientRouter?.model;
+  const catalogTerminal = terminal && !refersToOwn && (terminalPrice || /ваш|у вас|skynet|скайнет|заказ|аренд/u.test(text));
+  const provider = asksAboutProviderDevice(text);
+  const discussed = previous?.kind === "routers" ? (previous.shownIds.length === 1 ? previous.shownIds[0] : null) : provider ? null : state.clientRouter?.model;
+  const item = named ?? terminalModel ?? (catalogTerminal ? "Eltex NTU-1L" : null) ??
+    (terminal ? null : refersToOwn ? state.clientRouter?.model : discussed);
   if (!item) return {
-    reply: "Уточните модель с наклейки. Аренда, гарантия и характеристики зависят от конкретного устройства.",
+    reply: provider ? "Какую модель из каталога SkyNet вы рассматриваете? Характеристики и условия зависят от устройства." :
+      "Уточните модель с наклейки. Аренда, гарантия и характеристики зависят от конкретного устройства.",
     sources: [], discussion: blank,
   };
-  const revision = readDeviceRevision(text) ?? (item === state.clientRouter?.model ? state.clientRouter?.hardware_revision : null);
+  const revision = readDeviceRevision(text) ?? (item === state.clientRouter?.model ? state.clientRouter?.hardware_revision : null) ??
+    (!named && !refersToOwn && item === discussed ? previous?.hardwareRevision : null);
   const router = await getRouterSpecs(env.DB, item, revision);
+  if (!named && provider && router && !router.offer) return {
+    reply: "О какой модели из каталога SkyNet вы спрашиваете?", sources: [], discussion: blank,
+  };
   if (!router) return {
     reply: "Для этой модели или модификации у меня нет подтверждённых условий. Уточните полную маркировку или обратитесь к оператору.",
     sources: [], discussion: blank,
   };
-  const discussion = { ...blank, shownIds: [router.id] };
+  const discussion = routerDiscussion(router);
   const product = await equipmentFact(env, router.id);
   if (revisionProperties.length && router.id === "cudy-wr3000") {
     const rows = (await catalogFacts(env, "product_id", router.id)).filter(row => row.data.hardware_revision &&
@@ -89,7 +100,9 @@ export async function productFactAnswer(env: Env, state: SessionState, text: str
   if (network && router.id === "cudy-wr3000") {
     const fact = (await catalogFacts(env, "Функция", network.field)).find(row => row.source.path === "PRODUCT_RAG.md");
     if (typeof fact?.data["Опубликованные сведения"] === "string")
-      return { reply: router.model + ". " + fact.data["Опубликованные сведения"] + ".", sources: [fact.source], discussion };
+      return { reply: router.model + ". " + fact.data["Опубликованные сведения"].replace(/\.$/u, "") + "." +
+        (network.field === "Режимы работы" ? " Если домашней сетью уже управляет другой роутер, можно подключить устройство к нему по кабелю в режиме точки доступа. При подключении к линии Ethernet или к ONT без функции маршрутизации выбирайте режим роутера." : ""),
+        sources: [fact.source], discussion };
   }
   if (terminalPrice || property?.label === "аренда") {
     const rent = product?.data["Цена в месяц, ₽"];

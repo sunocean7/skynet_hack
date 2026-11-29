@@ -1,6 +1,26 @@
 import { deviceVariant } from "./router-model.ts";
 import type { PeriodDays, TariffRecord } from "../types.ts";
 
+const nameToken = /(?<![a-zа-я0-9])(?:[tтmм][\s-]*\d{2,4}(?:\s*(?:pro|про))?|хочу\s+скай\s*н[еэ]т\s+\d{2,4}|промо\s+кантри\s+\d{2,4}|кантри(?:\s+(?:pro|про))?)(?![a-zа-я0-9])/gu;
+
+export function normalizeTariff(value: string): string {
+  return value.toLowerCase().replace(/^т/u, "t").replace(/^м/u, "m").replace(/\sпро$/u, " pro")
+    .replace(/скай\s*н[еэ]т/u, "скайнет").replace(/[\s-]/gu, "");
+}
+// Distinguish reading a tariff card from committing to one exact catalogue name.
+export function namedTariffs(text: string): string[] {
+  return [...new Set([...text.matchAll(nameToken)].map(match => {
+    const remainder = text.slice(match.index + match[0].length);
+    const extra = remainder.match(/^\s+(plus|ultra|max|плюс|ультра|макс(?:имум)?|премиум)(?![a-zа-я])/u)?.[1];
+    return normalizeTariff(match[0] + (extra || ""));
+  }))];
+}
+
+export function selectsTariff(statement: string): boolean {
+  if (!statement || /(?:^|[\s,])(?:если|или)(?:\s|$)|не\s+(?:хочу\s+)?(?:беру|возьму|выб[еи]|выбира|оформ|подключ|зака[зж])|сравни|разниц/u.test(statement)) return false;
+  return /(?:^|[\s,])(?:беру|возьму|возьмем|выбираю|выберу|оформляю|оформ(?:и|ите|ляем|им)|заказываю|подключи(?:те)?|останов(?:люсь|имся) на|останавливаюсь на|(?:хочу|давайте) (?:взять|оформить|подключить)|давайте(?: тариф)?)\s/u.test(statement);
+}
+
 type Mention<T> = { value: T; start: number; end: number };
 
 function periodMentions(text: string): Mention<PeriodDays>[] {

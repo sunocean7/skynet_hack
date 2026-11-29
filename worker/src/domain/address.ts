@@ -40,6 +40,8 @@ const STREET_TYPES: Record<string, string> = {
   улица: "улица", ул: "улица", проспект: "проспект", "пр-кт": "проспект", "пр-т": "проспект", пр: "проспект",
   переулок: "переулок", пер: "переулок", шоссе: "шоссе", ш: "шоссе",
   бульвар: "бульвар", "б-р": "бульвар", набережная: "набережная", наб: "набережная",
+  улице: "улица", улицу: "улица", проспекте: "проспект", переулке: "переулок",
+  бульваре: "бульвар", набережной: "набережная",
 };
 
 function normalizeStreet(street: string | null | undefined): {name: string; type?: string} {
@@ -143,7 +145,7 @@ function inferRegionAndLocality(input: AddressInput): {
       locality === "Выборг" ||
       areaNorm.includes("ленинградской области") ||
       areaNorm.includes("учебный район") ||
-      (locality && locality !== "Санкт-Петербург")
+      locality === "Учебный посёлок"
     ) {
       region = "Ленинградская область";
     }
@@ -262,7 +264,7 @@ export function formatAddressText(input: {
   }
   if (input.street) parts.push(input.street);
   if (input.house) parts.push(`д. ${input.house}`);
-  if (input.building) parts.push(/^(?:строение|стр\.?)\s*\d/i.test(input.building) ? input.building : "корп. " + input.building);
+  if (input.building) parts.push(input.building === "без корпуса" || /^(?:строение|стр\.?)\s*\d/i.test(input.building) ? input.building : "корп. " + input.building);
   return parts.join(", ");
 }
 
@@ -305,7 +307,7 @@ export async function resolveAddress(
   const buildingQuery = normalizeBuilding(input.building);
 
   const missingBase: string[] = [];
-  if (!locality && !region) missingBase.push("locality");
+  if (!locality && region !== "Санкт-Петербург") missingBase.push("locality");
   if (!streetQuery.name) missingBase.push("street");
   if (!houseQuery) missingBase.push("house");
 
@@ -347,8 +349,9 @@ export async function resolveAddress(
 
   // Case: ambiguous building in known DB (e.g., Демо-улица, 20 without корпус)
   if (matched.length > 1 && !buildingQuery) {
-    const hasBuildings = matched.some((m) => Boolean(m.building));
-    const inferredZoneId = matched[0].zone_id;
+    const sameHouse = matched.every(row => row.locality === matched[0].locality && row.street === matched[0].street);
+    const hasBuildings = sameHouse && matched.some((m) => Boolean(m.building));
+    const inferredZoneId = matched.every(row => row.zone_id === matched[0].zone_id) ? matched[0].zone_id : null;
     const zone = await fetchZone(db, inferredZoneId);
     return {
       status: hasBuildings ? "ambiguous_building" : "multiple_matches",
@@ -356,18 +359,14 @@ export async function resolveAddress(
       zone,
       address: null,
       formattedAddress: formatAddressText({
-        region: region ?? matched[0].region,
-        locality: locality ?? matched[0].locality,
-        municipal_area: municipalArea ?? matched[0].municipal_area,
-        street: input.street ?? matched[0].street,
-        house: input.house ?? matched[0].house,
+        region, locality, municipal_area: municipalArea, street: input.street, house: input.house,
       }),
       candidates: matched,
       needsUrbanShowcaseConfirmation: false,
       coverageStatus: "unknown",
       promoEligibility: "unknown",
       technology: null,
-      missingFields: hasBuildings ? ["building"] : ["building", "locality"],
+      missingFields: !locality && !sameHouse ? ["locality"] : hasBuildings ? ["building"] : sameHouse ? ["property_type"] : ["street"],
       message: hasBuildings
         ? "По этому адресу найдено несколько корпусов. Уточните, пожалуйста, номер корпуса."
         : "Найдено несколько совпадений адреса. Уточните, пожалуйста, вариант.",
@@ -376,7 +375,7 @@ export async function resolveAddress(
 
   // Filter by building if provided
   const exactMatches = buildingQuery
-    ? matched.filter((addr) => normalizeBuilding(addr.building) === buildingQuery)
+    ? matched.filter((addr) => normalizeBuilding(addr.building) === (buildingQuery === "без корпуса" ? "" : buildingQuery))
     : matched;
 
   if (exactMatches.length === 1 && !missingBase.length) {
@@ -446,7 +445,7 @@ export async function resolveAddress(
   // accidentally turn an unknown (or merely similar) street into a confirmed address.
   if (streetQuery.name && !houseQuery && locality) {
     const street = matchPartialStreet(allAddresses, locality, streetQuery);
-    const missing = street.canonicalStreet ? "house" : street.suggestedStreet ? "street_confirmation" : "street_spelling";
+    const missing = street.suggestedStreet ? "street_confirmation" : "house";
     return {
       ...street, status: "needs_clarification", zoneId: zoneResolution.zoneId, zone,
       address: null, formattedAddress, candidates: [], needsUrbanShowcaseConfirmation: false,
@@ -454,7 +453,7 @@ export async function resolveAddress(
       missingFields: [missing, ...zoneResolution.missingFields.filter(field => field !== missing)],
       message: street.canonicalStreet ? "Какой номер дома?"
         : street.suggestedStreet ? `Вы имели в виду «${street.suggestedStreet}»?`
-        : "Не нашёл улицу с таким названием в справочнике. Уточните написание или пришлите улицу и номер дома целиком.",
+        : "Не нашёл эту улицу в справочнике. Какой номер дома передать на проверку? Если в названии опечатка, можно сразу его исправить.",
     };
   }
 
@@ -476,7 +475,7 @@ export async function resolveAddress(
     };
   }
 
-  if (missingBase.length > 0 || !zoneResolution.zoneId) {
+  if (missingBase.length > 0 || (!zoneResolution.zoneId && !locality)) {
     return {
       status: "needs_clarification",
       zoneId: zoneResolution.zoneId,

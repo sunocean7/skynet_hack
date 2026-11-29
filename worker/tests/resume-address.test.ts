@@ -17,12 +17,19 @@ async function session(db = createApiTestDb()) {
   const { sessionId, sessionToken } = await (await request("session", {})).json() as {
     sessionId: string; sessionToken: string;
   };
-  async function chat(message: string) {
-    const res = await request("chat", { sessionId, message }, sessionToken);
-    return await res.json() as Pick<ChatTurnResult, "reply" | "state" | "cards" | "actionRequired">;
+  type Draft = { input: NonNullable<SessionState["addressInput"]>; formattedAddress: string };
+  async function chat(message: string, addressDraft?: Draft | null) {
+    const res = await request("chat", { sessionId, message, addressDraft }, sessionToken);
+    return await res.json() as Pick<ChatTurnResult, "reply" | "state" | "cards" | "actionRequired"> & { addressDraft: Draft | null };
   }
   return {
     chat,
+    async submitCoverage(addressText: string) {
+      const res = await request("coverage-requests", {
+        sessionId, addressText, consent: true, customerName: "Тест", customerPhone: "+70000000001", idempotencyKey: "coverage-form",
+      }, sessionToken);
+      return (await res.json() as { coverageRequest: { id: string } }).coverageRequest;
+    },
     async say(message: string) {
       return (await chat(message)).state;
     },
@@ -38,6 +45,79 @@ async function session(db = createApiTestDb()) {
     },
   };
 }
+
+test("Покрытие известного дома и уточнение после вопроса о тарифе зависят от корпуса в D1", async () => {
+  for (const [response, id, coverage] of [
+    ["первый", "address-02", "demo_confirmed"], ["Вернёмся к дому, второй", "address-03", "unknown"],
+  ]) {
+    const p = await session();
+    const area = await p.chat("Вы сможете интернет у нас провести?");
+    assert.equal(area.actionRequired, "clarify_address");
+    const addr = await p.chat("Петербург, Демо-улица д.20");
+    assert.match(addr.reply, /корпус[а-я]* 1, 2/iu);
+    const price = await p.chat("Сколько за Т-100?");
+    assert.match(price.reply, /850/);
+    assert.match(price.reply, /корпус/iu);
+    assert.doesNotMatch(price.reply, /напишите город/iu);
+    const finished = await p.chat(response);
+    assert.equal(finished.state.resolvedAddress?.address?.id, id);
+    assert.equal(finished.state.resolvedAddress?.coverageStatus, coverage);
+    assert.equal(finished.state.needs.usersCount, null);
+    const recall = await p.chat("По этому адресу есть интернет?");
+    if (coverage === "demo_confirmed") {
+      assert.match(recall.reply, /подтверждено.*20.*1/iu);
+    } else assert.equal(recall.actionRequired, "open_coverage_form");
+  }
+});
+
+test("Неизвестная улица из открытого чата доходит до формы без повторного ввода и записи в сессию", async () => {
+  const db = createApiTestDb();
+  const p = await session(db);
+  const street = await p.chat("Питер, наб. Мартовских Снегов");
+  assert.match(street.reply, /не наш[её]л.*номер дома/iu);
+  assert.ok(street.addressDraft);
+  assert.equal(street.state.addressInput?.street, null);
+  assert.doesNotMatch((await p.persisted())!, /мартовских/iu);
+  const household = await p.chat("Дом сорок, корпуса нет", street.addressDraft);
+  assert.equal(household.actionRequired, "open_coverage_form");
+  assert.match(household.addressDraft!.formattedAddress, /Санкт-Петербург.*набережная мартовских снегов.*40.*без корпуса/iu);
+  assert.doesNotMatch((await p.persisted())!, /мартовских/iu);
+  const receipt = await p.submitCoverage(household.addressDraft!.formattedAddress);
+  const submitted = await db.prepare("SELECT address_text FROM coverage_requests WHERE id=?").bind(receipt.id).first<string>("address_text");
+  assert.equal(submitted, household.addressDraft!.formattedAddress);
+});
+
+test("Исправленный, чужой и устаревший браузерный черновик не восстанавливает адрес", async () => {
+  const db = createApiTestDb();
+  const p = await session(db), other = await session(db);
+  const unknown = await p.chat("СПб, б-р Семи Колодцев");
+  assert.ok(unknown.addressDraft);
+  const modified = structuredClone(unknown.addressDraft);
+  modified.input.street = "Демо-улица";
+  const cross = await other.chat("дом 10", unknown.addressDraft);
+  assert.equal(cross.state.addressInput?.street, null);
+  const forged = await p.chat("дом 10", modified);
+  assert.notEqual(forged.state.resolvedAddress?.coverageStatus, "demo_confirmed");
+  const known = await p.chat("СПб, Демо-улица 10");
+  assert.equal(known.addressDraft, null);
+  const stale = await p.chat("По этому адресу есть интернет?", unknown.addressDraft);
+  assert.equal(stale.state.resolvedAddress?.address?.id, "address-01");
+  assert.equal(stale.addressDraft, null);
+});
+
+test("Отдельный номер переживает уточнение улицы, а повтор номера в другом адресе не наследует прежний дом", async () => {
+  const p = await session();
+  await p.chat("Дом 10");
+  await p.resume();
+  const full = await p.chat("СПб, ул.Липовых Аллей");
+  assert.equal(full.state.resolvedAddress?.address?.id, "address-film-10");
+  for (const other of ["А какой тариф на Невском, дом 10?", "А в доме 10 на Строительной, тариф какой?", "А в доме 10 в Омске?",
+    "А с покрытием на Вишнёвой 10 как?", "А по адресу Омск, улица Липовых Аллей, дом 10?", "СПб, пр. Липовых Аллей, д.10"]) {
+    await p.chat("СПб, ул.Липовых Аллей, 10");
+    const changed = await p.chat(other);
+    assert.notEqual(changed.state.resolvedAddress?.coverageStatus, "demo_confirmed", other);
+  }
+});
 
 test("После слова «улица» Скай уточняет адрес и отвечает на отдельный вопрос о покрытии", async () => {
   const person = await session();

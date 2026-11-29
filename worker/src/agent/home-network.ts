@@ -1,9 +1,10 @@
 import type { CatalogDiscussion, ChatSourceRef, Env, RouterRecord, SessionState } from "../types.ts";
-import { getRouterSpecs } from "../domain/routers.ts";
+import { getRouterOffers, getRouterSpecs } from "../domain/routers.ts";
 import { getTariffById } from "../domain/tariffs.ts";
 import { catalogFacts, equipmentFact } from "../rag/catalog-facts.ts";
-import { productFactAnswer } from "./product-facts.ts";
-import { equipmentQuestionText, readDeviceRevision, readRouterModel } from "./router-model.ts";
+import { deviceMentions } from "./commercial-intents.ts";
+import { productFactAnswer, routerDiscussion } from "./product-facts.ts";
+import { asksAboutProviderDevice, currentDeviceStatement, equipmentQuestionText, readDeviceRevision, readRouterModel } from "./router-model.ts";
 
 type EquipmentAnswer = { reply: string; sources: ChatSourceRef[]; discussion?: CatalogDiscussion };
 const wifi = /wi[\s‑-]?fi|вай[ -]?фа[йюе]|беспровод|по воздуху/iu;
@@ -12,7 +13,7 @@ const optical = /(?<![a-zа-я])(?:g?pon|xgs-pon|ont|onu|онт|пон)(?![a-zа
 const cablePorts = /\b(?:wan|lan|ethernet)\b|по (?:кабелю|проводу)|проводн[а-я]* (?:порт|соединени)|(?:вход|выход|порт)[а-я]* (?:для |у |на )?(?:компьютер|ноутбук|роутер)/u;
 const hardwareNoun = /роутер|маршрутизатор|точк[ауеи] доступ|сетев[а-я ]*(?:карт|адаптер)/u;
 const technical = /потянет|тянет|хватит|вытянет|подойдет|провер[ьи]|проверь|выдержит|совместим|справится|характеристик|поддержива|стандарт|порт[а-я]*|огранич|пропускн|какую скорость|сколько (?:выдаст|даст)|скорост[а-я]* (?:выдаст|даст)|гигабит|\d\s*(?:мбит|мегабит|гбит|[mg]bps)|прошивк/u;
-const question = /\?|потянет|хватит|совместим|справится|стоит ли|можно ли|како[йеяюв]|каки[ех]|какова|что (?:нужно|делать|проверить)|проверь|сравни|объясни|подскаж|помог|расскаж|почему|хочу узнать/u;
+const question = /\?|потянет|хватит|совместим|справится|стоит ли|можно ли|како[йеяюв]|каки[ех]|какова|что (?:нужно|делать|проверить)|проверь|сравни|объясни|подскаж|помог|расскаж|почему|хочу узнать|посоветуй|порекомендуй|подберите/u;
 const buyingTerms = /(?:сколько|во сколько).{0,16}сто[ия]|стоимост|цен[ауые]|доставк|аренд|рассрочк|гаранти|за сколько|в наличии|как заказать|на складе|доплат/u;
 const chosenAction = /(?:^|[\s,])(?:оформи(?:те)?|добав(?:ьте|ь)|замени(?:те)?|беру|выбираю|покупаю)\s/u;
 const own = /(?:сво[ийеюя]|мо[йяе]|моего|моем|наш(?:его|ем)?)[а-я]*\s+(?:роутер|модел|маршрутизатор)|у меня|у нас/u;
@@ -30,8 +31,9 @@ function mbps(text: string): number | null {
 }
 
 function portLimit(text: string, name: "wan" | "lan"): number | null {
-  const match = new RegExp("\\b" + name + "\\b[- :а-я]{0,18}(\\d+(?:[.,]\\d+)?\\s*(?:[гм]бит|[мг]егабит|гигабит|[mg]bps))", "u").exec(text);
-  return match ? mbps(match[1]) : null;
+  const match = new RegExp("\\b" + name + "\\b[- :а-я]{0,18}(\\d+(?:[.,]\\d+)?\\s*(?:[гм]бит|мегабит|гигабит|[mg]bps))", "u").exec(text);
+  if (match) return mbps(match[1]);
+  return new RegExp("\\b" + name + "\\b[\\s:—-]*(?:до |на )?гигабит", "u").test(text) ? 1000 : null;
 }
 
 function computerAdapter(text: string): string | null {
@@ -39,15 +41,28 @@ function computerAdapter(text: string): string | null {
   if (!adapter || !question.test(text) && !technical.test(text)) return null;
   const rate = /^[: (а-я-]{0,25}(\d+(?:[.,]\d+)?\s*(?:мбит|мегабит|гбит|гигабит|[mg]bps))/u.exec(text.slice(adapter.index + adapter[0].length));
   const limit = rate && mbps(rate[1]);
-  return limit ? "Сетевая карта этого компьютера допускает до " + limit + " Мбит/с по кабелю. Другие устройства делят оставшуюся пропускную способность линии. Скорость компьютера зависит также от кабеля и порта LAN."
+  return limit ? "Сетевая карта этого компьютера допускает до " + limit + " Мбит/с по кабелю. Более быстрый тариф может пригодиться другим устройствам. Скорость компьютера зависит также от кабеля и порта LAN."
     : "Скорость компьютера по кабелю ограничивают его сетевая карта, кабель и порт LAN роутера. Какую скорость соединения показывает компьютер?";
 }
 
 function wifiAdvice(text: string): string {
   const placement = room.test(text) || /располож|размест|поставить|покрыт/u.test(text);
-  return (placement ? "Поставьте роутер открыто, ближе к центру квартиры. Стены и перекрытия ослабляют сигнал. " : "Скорость Wi-Fi зависит от устройства, диапазона, расстояния и помех. ") +
+  return (placement ? "Поставьте роутер открыто, ближе к комнатам, где пользуетесь Wi-Fi. Стены и перекрытия ослабляют сигнал. " : "Скорость Wi-Fi зависит от устройства, диапазона, расстояния и помех. ") +
     "Сравните замер по кабелю с Wi-Fi рядом с роутером и в нужной комнате." +
     (placement ? " Если связь ухудшается только в дальней комнате, туда можно провести кабель и подключить дополнительную точку доступа или узел Mesh." : "");
+}
+
+function compareMeasurements(text: string): string | null {
+  if (!wifi.test(text) || !/(?:по |через |на )?(?:кабел|провод|ethernet)/u.test(text)) return null;
+  const wifiRate = /(?:wi[ -]?fi|вай[ -]?фай)[^,.;!?\d]{0,20}(\d+(?:[.,]\d+)?)(?:\s*(мбит|мегабит|mbps|гбит|гигабит|gbps))?/u.exec(text);
+  const cableRate = /(?:кабел[а-я]*|провод[а-я]*|ethernet)[^,.;!?\d]{0,20}(\d+(?:[.,]\d+)?)(?:\s*(мбит|мегабит|mbps|гбит|гигабит|gbps))?/u.exec(text);
+  if (!wifiRate || !cableRate || !/замер|спидтест|показ|получ|да[её]т|выда[её]т|на (?:телефоне|компьютере)|по (?:кабелю|проводу|wi[ -]?fi|вай[ -]?фай)/u.test(text)) return null;
+  if (!wifiRate[2] && /^(?:4|5|6|7)$/u.test(wifiRate[1])) return null;
+  const radio = mbps(wifiRate[1] + " " + (wifiRate[2] ?? "мбит"));
+  const cable = mbps(cableRate[1] + " " + (cableRate[2] ?? "мбит"));
+  if (!radio || !cable || radio >= cable) return null;
+  return "По вашим замерам по кабелю выходит " + cable + " Мбит/с, а по Wi-Fi — " + radio +
+    " Мбит/с. Линия уже передаёт больше, чем сейчас получает это устройство по Wi-Fi. Увеличение скорости тарифа само по себе эту разницу не устранит. " + wifiAdvice(text);
 }
 
 /** General answers remain useful without an address, a confirmed router model or a tariff. */
@@ -55,6 +70,8 @@ export function adviceForHomeNetwork(text: string, state: SessionState): string 
   if (buyingTerms.test(text) || chosenAction.test(text)) return null;
   const adapter = computerAdapter(text);
   if (adapter) return adapter;
+  const measurements = compareMeasurements(text);
+  if (measurements) return measurements;
   const wlan = wifi.test(text);
   if (!question.test(text) && !technical.test(text) && !(wlan && room.test(text))) return null;
   if (/точк[аиуе] доступ/u.test(text) && !room.test(text))
@@ -62,7 +79,10 @@ export function adviceForHomeNetwork(text: string, state: SessionState): string 
   if (optical.test(text)) {
     if (/ntu[ -]?1l(?![a-z0-9-])/u.test(text))
       return "Eltex NTU-1L принимает оптоволокно и имеет один гигабитный выход Ethernet. Встроенного Wi-Fi у этой модели нет. Подключите выход терминала к WAN своего Wi-Fi роутера.";
-    return "Для PON оптоволокно входит в оптический терминал ONT. Если на нём только Ethernet, подключите этот выход к WAN своего Wi-Fi роутера. У некоторых ONT уже есть роутер и Wi-Fi. Какая модель указана на вашем терминале?";
+    const previousProvider = /(?:другого|старого|прежнего) (?:оператора|провайдера)|перенести терминал/u.test(text);
+    return "Для PON оптоволокно входит в оптический терминал ONT. Если на нём только Ethernet, подключите этот выход к WAN своего Wi-Fi роутера. У некоторых ONT уже есть роутер и Wi-Fi. " +
+      (previousProvider ? "Возможность использовать терминал другого оператора на этой линии нужно подтвердить у SkyNet. " : "") +
+      "Какая модель указана на вашем терминале?";
   }
   const wan = portLimit(text, "wan"), lan = portLimit(text, "lan");
   if (wan || lan) {
@@ -86,12 +106,23 @@ function portDescription(router: RouterRecord): string {
     ", выход LAN для компьютера " + (lan ? "до " + lan + " Мбит/с" : "не подтверждён") + ".";
 }
 
+async function candidateForSpeed(env: Env, speed: number): Promise<EquipmentAnswer> {
+  const [router] = await getRouterOffers(env.DB, speed);
+  if (!router) return { reply: "Для одного компьютера на скорости " + speed +
+    " Мбит/с нужны и WAN, и LAN не ниже этой скорости. В каталоге SkyNet я не нашёл модели, удовлетворяющей обоим условиям.", sources: [] };
+  const product = await equipmentFact(env, router.id);
+  return { reply: "Для " + speed + " Мбит/с по кабелю можно рассмотреть " + router.model + ". " + portDescription(router) +
+    " По Wi-Fi результат зависит от устройства, расстояния и стен. На оптической линии потребуется ещё и выход Ethernet от ONT.",
+    sources: product ? [product.source] : [], discussion: routerDiscussion(router) };
+}
+
 export async function answerEquipmentQuestion(env: Env, state: SessionState, message: string): Promise<EquipmentAnswer | null> {
   const text = equipmentQuestionText(message);
   if (buyingTerms.test(text) || chosenAction.test(text) || /оставлю (?:свой|старый)|оставляем (?:свой|старый)|без проверки|пропус(?:к|т)/u.test(text)) return null;
   const named = readRouterModel(text);
-  const explicitlyOwn = own.test(text);
-  const contextual = devicePronoun.test(text) || cablePorts.test(text) || wifi.test(text) || technical.test(text);
+  const explicitlyOwn = own.test(currentDeviceStatement(text)) || !named && own.test(text);
+  const contextual = devicePronoun.test(text) || hardwareNoun.test(text) || cablePorts.test(text) || wifi.test(text) ||
+    /порт|потянет|подойдет|прошивк|совместим|антенн|(?:оперативн|флеш)[а-я ]*памят/u.test(text);
   const recent = lastRouter(state);
   const hardware = named || hardwareNoun.test(text) || optical.test(text) || wifi.test(text) || cablePorts.test(text) ||
     (recent || state.clientRouter?.model) && contextual;
@@ -103,29 +134,64 @@ export async function answerEquipmentQuestion(env: Env, state: SessionState, mes
   if (!question.test(text) && !technical.test(text) && !assertedOwn && !(wifi.test(text) && room.test(text))) return null;
   const specific = await productFactAnswer(env, state, text);
   if (specific) return specific;
+  const recommend = /(?:какой|что|помогите|посоветуйте|посоветуй|порекомендуйте|подберите|нужен новый).{0,30}(?:купить|взять|выбрать|роутер|маршрутизатор)|(?:роутер|маршрутизатор).{0,22}(?:посоветуете|взять|порекомендуете|выбрать)/u.test(text);
+  if (!named && recommend && !explicitlyOwn && !/обязател|придется|нужно ли|надо ли/u.test(text)) {
+    const speed = mbps(text) ?? (text.includes("гигабит") ? 1000 : null) ??
+      (state.selectedTariffId ? (await getTariffById(env.DB, state.selectedTariffId))?.download_mbps : null);
+    if (speed) return candidateForSpeed(env, speed);
+    if (room.test(text)) return { reply: wifiAdvice(text), sources: [] };
+    return { reply: "Какую скорость хотите получить и где будете пользоваться интернетом — по кабелю на компьютере или по Wi-Fi в нескольких комнатах? По этим данным сверю модели из каталога.", sources: [] };
+  }
+  if (/(?:или|сравни|отлич|лучше|между|мощнее)/u.test(text)) {
+    const mentions = deviceMentions(text).filter(m => !/^(?:ax|ac|be)\d{3,5}$/u.test(m.value));
+    if (mentions.length > 1) {
+      const specs = await Promise.all(mentions.map((m, i) => {
+        const clause = text.slice(m.start, mentions[i + 1]?.start);
+        return getRouterSpecs(env.DB, readRouterModel(clause) ?? m.value, readDeviceRevision(clause));
+      }));
+      if (specs.some(router => !router)) return {
+        reply: "Для сравнения нужны подтверждённые характеристики обеих моделей. " + labelRequest, sources: [],
+        discussion: { kind: "routers", features: [], shownIds: [] },
+      };
+      const routers = specs.filter((r): r is RouterRecord => !!r);
+      const facts = await Promise.all(routers.map(r => equipmentFact(env, r.id)));
+      return { reply: routers.map(router => portDescription(router) + (router.wifi_standard ? " " + router.wifi_standard + "." : "")).join("\n") +
+        "\nСопоставьте вход WAN со скоростью линии, а LAN — с нужной скоростью компьютера. Скорость Wi-Fi в помещении зависит также от расстояния, стен и клиентского устройства.",
+        sources: facts.flatMap(f => f ? [f.source] : []), discussion: { kind: "routers", features: [], shownIds: routers.map(r => r.id) } };
+    }
+  }
   const adapter = computerAdapter(text);
   if (adapter) return { reply: adapter, sources: [] };
+  const measurements = compareMeasurements(text);
+  if (measurements) return { reply: measurements, sources: [] };
   if (/(?:обязател|нужно|придется|заставят|можно|разреш).{0,35}(?:покупать|выкупать|купить|использовать свой|со своим|оставить свой)|(?:свои[мй]|моим|собственным) роутером/u.test(text) &&
       !named && !technical.test(text)) {
     const fact = (await catalogFacts(env, "Параметр", "Совместимый роутер абонента")).find(row => row.source.path === "PRODUCT_RAG.md");
     return { reply: "Можно подключиться со своим совместимым роутером. SkyNet указывает, что настроит его бесплатно. Чтобы сверить скорость портов с тарифом, напишите модель с наклейки.", sources: fact ? [fact.source] : [] };
   }
-  const usePrevious = explicitlyOwn ? state.clientRouter?.model : recent ?? state.clientRouter?.model;
+  const provider = asksAboutProviderDevice(text);
+  const usePrevious = provider || !explicitlyOwn && state.catalogDiscussion?.kind === "routers" ? recent : state.clientRouter?.model;
   const model = named ?? (contextual && !optical.test(text) ? usePrevious : undefined);
   if (!model) {
+    if (provider && !optical.test(text)) return { reply: "Какую модель из каталога SkyNet вы рассматриваете? У роутеров различаются порты и Wi-Fi.", sources: [] };
+    if (!named && !explicitlyOwn && devicePronoun.test(text) && state.catalogDiscussion?.kind === "routers" && !recent)
+      return { reply: "О какой модели вы спрашиваете? " + labelRequest, sources: [] };
     const reply = adviceForHomeNetwork(text, state) ??
       (hardwareNoun.test(text) && technical.test(text) ? "Для предварительной проверки нужны скорости входа WAN и выхода LAN. " + labelRequest : null);
     if (!reply) return null;
     const fact = /ntu[ -]?1l(?![a-z0-9-])/u.test(text) ? await equipmentFact(env, "eltex-ntu-1l") : undefined;
     return { reply, sources: fact ? [fact.source] : [] };
   }
-  const revision = readDeviceRevision(text) ?? (model === state.clientRouter?.model ? state.clientRouter.hardware_revision : null);
+  const revision = readDeviceRevision(text) ?? (model === state.clientRouter?.model ? state.clientRouter.hardware_revision : null) ??
+    (!named && !explicitlyOwn && model === recent ? state.catalogDiscussion?.hardwareRevision : null);
   const router = await getRouterSpecs(env.DB, model, revision);
+  if (!named && provider && router && !router.offer)
+    return { reply: "Какую модель из каталога SkyNet вы рассматриваете? Могу сверить её порты и Wi-Fi со скоростью вашего тарифа.", sources: [] };
   if (!router) return { reply: "Для этой модели или ревизии у меня нет подтверждённых характеристик. " + labelRequest, sources: [],
     discussion: { kind: "routers", features: [], shownIds: [] } };
   const product = await equipmentFact(env, router.id);
   const sources = product ? [product.source] : [];
-  const discussion: CatalogDiscussion = { kind: "routers", features: [], shownIds: [router.id] };
+  const discussion = routerDiscussion(router);
   if (router.device_role === "ont") return { reply: adviceForHomeNetwork("у " + router.model.toLowerCase() + " есть wi-fi?", state)!, sources, discussion };
   let speed = /(?:тариф|интернет|линия|подключение)[^.,?!]{0,12}\d/u.test(text)
     ? mbps(text.slice(text.search(/(?:тариф|интернет|линия|подключение)[^.,?!]{0,12}\d/u))) : mbps(text);
@@ -137,7 +203,9 @@ export async function answerEquipmentQuestion(env: Env, state: SessionState, mes
     if (speed > ceiling) {
       parts.push("При тарифе до " + speed + " Мбит/с один компьютер по кабелю получит максимум " + ceiling + " Мбит/с по номиналу портов.");
       if (speed > router.wan_port_mbps) parts.push("Вход WAN также ограничит суммарную скорость интернета по Wi-Fi до " + router.wan_port_mbps + " Мбит/с.");
-      if (explicitlyOwn || !named && model === state.clientRouter?.model) parts.push("Если этого хватает, свой роутер можно оставить.");
+      if (explicitlyOwn || !named && model === state.clientRouter?.model) {
+        parts.push("Если этого хватает, свой роутер можно оставить. Чтобы получить больше по кабелю, нужны WAN и LAN со скоростью не ниже скорости тарифа.");
+      }
     } else parts.push("Для " + speed + " Мбит/с номинала этих портов достаточно. Фактическая скорость по кабелю зависит также от тарифа, кабеля и сетевой карты.");
   }
   if (optical.test(text) || state.resolvedAddress?.technology === "PON")

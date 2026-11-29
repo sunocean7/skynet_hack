@@ -20,7 +20,8 @@ import type { ChatClientAction, ChatTurnResult, Env, SessionState } from "../typ
 import { takeQuota } from "./quota.ts";
 
 type Body = Record<string, unknown>;
-type Session = { id: string; state: SessionState };
+type Session = { id: string; state: SessionState; addressDraftHash?: string };
+type AddressDraft = { input: NonNullable<SessionState["addressInput"]>; formattedAddress: string };
 
 class HttpError extends Error {
   status: number;
@@ -124,6 +125,7 @@ async function resumableState(
     const safeNumber = (value: string | null | undefined) => {
       if (!value) return null;
       const number = value.trim();
+      if (number === "без корпуса") return number;
       if (/^(?:(?:стр(?:оение)?\.?|корп(?:ус)?\.?)\s*)?\d{1,4}(?:[/-]\d{1,3})?[а-яa-z]?$/iu.test(number)) return number;
       if (/^(?:\d{1,4}\s+)?лит(?:ера|ер)?\.?\s*[а-яa-z]$/iu.test(number)) return number;
       return "Требует уточнения";
@@ -133,8 +135,8 @@ async function resumableState(
       locality: catalog?.locality ?? (input.locality ? unknownCity : null),
       municipal_area: catalog?.municipal_area ?? (input.municipal_area ? unknownArea : null),
       street: catalog?.street ?? null,
-      house: catalog?.street ? safeNumber(input.house) : null,
-      building: catalog?.street ? safeNumber(input.building) : null,
+      house: catalog?.street || !input.street ? safeNumber(input.house) : null,
+      building: catalog?.street || !input.street ? safeNumber(input.building) : null,
       property_type: input.property_type,
       urban_showcase_confirmed: input.urban_showcase_confirmed,
     };
@@ -162,8 +164,8 @@ async function authorize(
   if (!row) throw new HttpError("Сессия не найдена.", 404);
   if ((await digest(token)) !== row.session_token_hash)
     throw new HttpError("Ключ сессии не подходит.", 403);
-  const { addressVersion, chatWriteId: _writeId, ...stored } = JSON.parse(row.state_json) as
-    SessionState & { addressVersion?: number; chatWriteId?: string };
+  const { addressVersion, addressDraftHash, chatWriteId: _writeId, ...stored } = JSON.parse(row.state_json) as
+    SessionState & { addressVersion?: number; addressDraftHash?: string; chatWriteId?: string };
   const previous = stored.resolvedAddress;
   if (addressVersion !== addressStorageVersion && stored.addressInput && previous && !previous.address) {
     // Old rows sometimes contain the first indexed city or omit a building qualifier.
@@ -177,7 +179,7 @@ async function authorize(
           street: first.street, house: first.house, building: null, property_type: first.property_type }
       : { locality: unknownCity, property_type: stored.addressInput.property_type };
   }
-  return { id, state: await resumableState(db, stored) };
+  return { id, state: await resumableState(db, stored), addressDraftHash };
 }
 
 async function saveChatTurn(
@@ -186,6 +188,7 @@ async function saveChatTurn(
   owner: string,
   state: SessionState,
   turn: ChatTurnResult,
+  addressDraftHash?: string,
 ) {
   const update = db
     .prepare(
@@ -194,7 +197,7 @@ async function saveChatTurn(
     AND ${holdsSessionLease}
   `,
     )
-    .bind(JSON.stringify({ ...state, addressVersion: addressStorageVersion, chatWriteId: owner }), new Date().toISOString(), id, id, owner);
+    .bind(JSON.stringify({ ...state, addressDraftHash, addressVersion: addressStorageVersion, chatWriteId: owner }), new Date().toISOString(), id, id, owner);
   // A late turn cannot emit business events. A failed event rolls back the turn too.
   const [result] = await db.batch([update, ...chatMetricWrites(db, id, owner, turn)]);
   if (result.meta.changes !== 1)
@@ -351,7 +354,11 @@ function ticketView(row: TicketRow) {
 export async function handleHealth(env: Env) {
   try {
     const ready = await env.DB.prepare(
-      "SELECT EXISTS(SELECT 1 FROM tariffs) AND EXISTS(SELECT 1 FROM rag_chunks) AND (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN ('operator_tickets','session_write_leases','request_buckets','funnel_stages','blocked_counts'))=5 AS ready",
+      `SELECT EXISTS(SELECT 1 FROM tariffs) AND EXISTS(SELECT 1 FROM addresses)
+        AND EXISTS(SELECT 1 FROM routers) AND EXISTS(SELECT 1 FROM rag_chunks)
+        AND (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN
+          ('sessions','applications','coverage_requests','operator_tickets','session_write_leases',
+           'request_buckets','funnel_stages','blocked_counts','model_usage')) = 9 AS ready`,
     ).first<{ ready: number }>();
     return jsonResponse({ ok: !!ready?.ready }, ready?.ready ? 200 : 503);
   } catch {
@@ -446,7 +453,16 @@ export async function handleApiRequest(
         req,
         env,
         body,
-        async ({ id, state }, owner) => {
+        async ({ id, state, addressDraftHash }, owner) => {
+          // The open tab may return the previous address. Only recover the exact draft
+          // issued to this session and still associated with its latest turn.
+          const draftFingerprint = (draft: unknown) => digest(JSON.stringify([req.headers.get("X-Session-Token"), draft]));
+          if (state.resolvedAddress && addressDraftHash && body.addressDraft &&
+              await draftFingerprint(body.addressDraft) === addressDraftHash) {
+            const draft = body.addressDraft as AddressDraft;
+            state.addressInput = draft.input;
+            state.resolvedAddress.formattedAddress = draft.formattedAddress;
+          }
           const turn = await runChatTurn({
             env,
             state,
@@ -469,7 +485,14 @@ export async function handleApiRequest(
             }
           }
           const next = await resumableState(env.DB, turn.state);
-          await saveChatTurn(env.DB, id, owner, next, turn);
+          const input = turn.state.addressInput;
+          const safe = next.addressInput;
+          const needsDraft = input && safe && (
+            input.street && !safe.street || input.locality && safe.locality === unknownCity && input.locality !== unknownCity
+          );
+          const addressDraft: AddressDraft | null = needsDraft && turn.state.resolvedAddress
+            ? { input, formattedAddress: turn.state.resolvedAddress.formattedAddress } : null;
+          await saveChatTurn(env.DB, id, owner, next, turn, addressDraft ? await draftFingerprint(addressDraft) : undefined);
           if (turn.modelDecision) {
             try {
               await countModelDecision(env.DB, turn.modelDecision);
@@ -481,6 +504,7 @@ export async function handleApiRequest(
             sessionId: id,
             reply: turn.reply,
             state: next,
+            addressDraft,
             cards: turn.cards,
             sources: turn.sources,
             degraded: turn.degraded === true,

@@ -296,6 +296,7 @@ export interface ChatMessageRecord {
 }
 
 export interface ChatApiResponse {
+  addressDraft?: { input: Record<string, unknown>; formattedAddress: string } | null;
   degraded?: boolean;
   sessionId: string;
   reply: string;

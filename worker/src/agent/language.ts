@@ -57,6 +57,9 @@ const PEOPLE_WORDS: Record<string, number> = {
   шесть: 6,
   семеро: 7,
   семь: 7,
+  восемь: 8,
+  девять: 9,
+  десять: 10,
 };
 
 function readCount(text: string, awaiting: boolean): number | undefined {
@@ -136,7 +139,7 @@ export function readProfile(
 export function readWorkload(text: string, state: SessionState): Partial<SessionState["needs"]> {
   const out: Partial<SessionState["needs"]> = {};
   const callCount = text.match(
-    /(\d{1,2}|два|три|четыре)\s+(?:одновременн[а-я]*\s+)?(?:созвона|созвонов|видеозвонка|видеозвонков)/,
+    /(\d{1,2}|два|три|четыре|пять|шесть|семь|восемь|девять|десять)\s+(?:одновременн[а-я]*\s+)?(?:созвона|созвонов|видеозвонка|видеозвонков)/,
   );
   if (callCount)
     out.simultaneousCallsCount =
@@ -160,9 +163,9 @@ export function readWorkload(text: string, state: SessionState): Partial<Session
       const after = clause.slice(match.index + match[0].length);
       // A game or a film mentioned as the file being downloaded describes one activity.
       if ((key === "gaming" || key === "highResVideo") && topics.largeDownloads.test(before)) continue;
-      const deniedBefore = /(?:^|\s)(?:без|никаких|ни|нет|перестал[аи]?|не(?:\s+(?:смотр[июяа][а-я]*|обожаю|люб[а-я]*|интересу[а-я]*|нуж[а-я]*|бывает|буд[а-я]*|планиру[а-я]*|использу[а-я]*))?)\s*(?:(?:больших|крупных|тяжелых|онлайн)\s+)?$/u.test(before) ||
+      const deniedBefore = /(?:^|\s)(?:без|никаких|ни|нет|перестал[аи]?|не(?:\s+(?:смотр[июяа][а-я]*|обожаю|люб[а-я]*|интересу[а-я]*|нуж[а-я]*|бывает|буд[а-я]*|планиру[а-я]*|использу[а-я]*))?)\s*(?:(?:больш[а-я]*|крупн[а-я]*|тяжел[а-я]*|онлайн)\s+)?$/u.test(before) ||
         /^\s*(?:без|никаких|ни)\s/u.test(clause);
-      const deniedAfter = /^[а-яa-z]*\s+(?:(?:пока|больше|у нас|вообще|почти|мне|много|тоже)\s+)*(?:нет|никогда не|не\s+(?:нуж|планир|смотр|скачи|кача|игра|быва|использ|буд))/u.test(after);
+      const deniedAfter = /^[а-яa-z]*\s+(?:(?:больш[а-я]*|крупн[а-я]*|тяжел[а-я]*|файл[а-я]*|игр[а-я]*|пока|больше|у нас|вообще|почти|мне|много|тоже)\s+)*(?:нет|никогда не|не\s+(?:нуж|интересу|планир|смотр|скачи|кача|игра|быва|использ|буд))/u.test(after);
       if (key === "largeDownloads") {
         // A chat attachment, the occasional spreadsheet and a 90 GB game are different workloads.
         const modest = /(?:ничего|ничто) (?:тяжел|больш|крупн)|(?:без|никаких|нет) (?:больш|тяжел|крупн)|(?:файлы|архивы|игры|обновления).{0,20}(?:не загружа|не скачи|не кача)|(?:редко|изредка|пару (?:фото|раз)|небольш|маленьк|почти не|документ|табличк|текстов[а-я]* файл)/u.test(clause);
@@ -174,7 +177,7 @@ export function readWorkload(text: string, state: SessionState): Partial<Session
     }
   }
   const exclusive = /(?<!не )только|исключительно/u.test(text);
-  const lightUse = /почт(?![а-я]*\s+[^\s,;]*@)|новост|соцсет|мессендж|форум|браузер|читать сайт|чита[юет]+ (?:в интернете|статьи)|заказыват[а-я]* (?:товары|продукты)/u.test(text);
+  const lightUse = /почт[ауыеой](?![а-я]*\s+[^\s,;]*@)|новост|соцсет|мессендж|форум|браузер|читать сайт|чита[юет]+ (?:в интернете|статьи)|заказыват[а-я]* (?:товары|продукты)/u.test(text);
   if (lightUse || exclusive && Object.keys(out).length) {
     for (const key of Object.keys(topics) as (keyof typeof topics)[]) {
       if (!(key in out) && (exclusive || state.needs[key] == null)) out[key] = false;

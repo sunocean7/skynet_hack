@@ -1,4 +1,4 @@
-import type { Topic } from "./topics.ts";
+import type { IntentHint, Topic } from "./topics.ts";
 
 // Public consultation intents. Match locally so free-form Russian, misspellings and
 // addresses never have to be uploaded for semantic routing. The model may choose
@@ -61,4 +61,19 @@ export function relatedTopics(text: string): Topic[] {
   const ranked = [...best].sort((a, b) => b[1] - a[1]);
   if (ranked[0][1] < 0.24) return [];
   return ranked.filter(([, score]) => score >= Math.max(0.2, ranked[0][1] * 0.65)).slice(0, 3).map(([topic]) => topic);
+}
+
+// On a provider outage, a specific customer concern takes precedence over
+// generic words such as "стоимость" that occur in several kinds of question.
+const concernByHint: Partial<Record<IntentHint, Topic>> = {
+  status_question: "receipt", existing_account: "subscriber", scheduling: "visit",
+  after_promotion: "promotion", slow_connection: "equipment",
+  lower_cost: "price", premium_cost: "price", new_equipment: "equipment",
+};
+
+export function localTopic(text: string, candidates: Topic[], hints: IntentHint[]): Topic {
+  for (const [hint, topic] of Object.entries(concernByHint)) {
+    if (hints.includes(hint as IntentHint) && candidates.includes(topic)) return topic;
+  }
+  return relatedTopics(text).find(topic => candidates.includes(topic)) ?? candidates[0];
 }

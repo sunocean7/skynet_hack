@@ -32,6 +32,7 @@ export function OrderForm({
   mode,
   creds,
   state,
+  coverageAddress,
   snapshot,
   quoteVersion,
   refreshQuote,
@@ -42,6 +43,7 @@ export function OrderForm({
   mode: "application" | "coverage";
   creds: StoredSessionCreds;
   state: SessionState;
+  coverageAddress?: string;
   snapshot: ApplicationSnapshot | null;
   quoteVersion: string | null;
   refreshQuote: () => Promise<void>;
@@ -52,7 +54,7 @@ export function OrderForm({
   const [customerName, setCustomerName] = useState("");
   const [customerPhone, setCustomerPhone] = useState("");
   const [addressOverride, setAddressOverride] = useState(
-    state.resolvedAddress?.formattedAddress ?? ""
+    coverageAddress ?? state.resolvedAddress?.formattedAddress ?? ""
   );
   const [stale, setStale] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -205,7 +207,8 @@ export function OrderForm({
                 .join(", ")}
             </div>
           )}
-          <div><strong>К оплате при подключении · {formatRub(snapshot.totalDueNowRub)}</strong></div>
+          <div><strong>{snapshot.tariff.connectionFeeRub == null ? "Сумма выбранных услуг" : "К оплате при подключении"} · {formatRub(snapshot.totalDueNowRub)}</strong></div>
+          {snapshot.tariff.connectionFeeRub == null && <div>Отдельная стоимость подключения в справочнике не указана.</div>}
           {snapshot.totalEquipmentMonthlyRub > 0 && <div>Аренда оборудования · {formatRub(snapshot.totalEquipmentMonthlyRub)}/мес</div>}
           {snapshot.tariff.promotion?.after_promo_price_rub != null && (
             <div>После акции · {formatRub(snapshot.tariff.promotion.after_promo_price_rub)}/мес</div>

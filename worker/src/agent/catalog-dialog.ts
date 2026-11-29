@@ -4,15 +4,17 @@ import { evaluateTariffForAddress, featureNames, fitsMonthlyBudget, getConnectio
 import type {
   CatalogDiscussion, CatalogFeature, ChatSourceRef, Env, PeriodDays, SessionState, TariffRecord, ZoneRecord,
 } from "../types.ts";
-import { billingIntent, deviceMentions } from "./commercial-intents.ts";
+import { billingIntent, deviceMentions, namedTariffs, normalizeTariff, selectsTariff } from "./commercial-intents.ts";
 import { readAddress, readTariffBudget } from "./language.ts";
+import { addressQuestion, nextAddressField } from "./address-parser.ts";
 import { interpretUtterance, type Utterance } from "./utterance.ts";
-import { tvCatalogAnswer } from "./tv-catalog.ts";
+import { planTvAnswer, tvCatalogAnswer } from "./tv-catalog.ts";
+import { separateTvPreference, tvContinuationIds, tvIntent, tvTerritory } from "./tv-intent.ts";
 import { productFactAnswer } from "./product-facts.ts";
 import { equipmentFact } from "../rag/catalog-facts.ts";
 import { serviceCatalogAnswer } from "./service-catalog.ts";
 
-type CatalogAnswer = { reply: string; sources: ChatSourceRef[]; discussion: CatalogDiscussion };
+type CatalogAnswer = { reply: string; sources: ChatSourceRef[]; discussion: CatalogDiscussion; asksForAddress?: boolean };
 
 const features: Record<CatalogFeature, RegExp> = {
   tv: /(?<![а-яa-z])(?:тв|tv|iptv)(?![а-яa-z])|телевидени|телеканал|(?<!радио)канал(?:ы|ов|ами|а)?(?![а-я])/u,
@@ -33,7 +35,6 @@ const catalogList = /(?:каки[еех]|какой|назовите|переч�
 const equipmentList = /(?:каки[еех]|какой|покаж[иате]*|список|каталог|цен[аы]|стоимост|сколько сто[яи]т|продаете).{0,28}(?:роутер|маршрутизатор)|(?:роутер|маршрутизатор)[а-я\s]{0,24}(?:у вас есть|продаете|предлагаете|в продаже|в каталоге)/u;
 const refersBack = /(?:^|\s)(?:из них|для них|у них|на них|он|она|они|его|него|них|эти|этих|там|такой|таких|этот|этом|другие|остальн[а-я]+|еще|перв[а-я]+|втор[а-я]+|трет[а-я]+|последн[а-я]+)(?=$|[\s.,?!])|а сколько|что входит|какая цена|какая скорость|подробнее|что дешевле/u;
 const infoRequest = /\?|(?:^|\s)(?:есть ли|входит|включ[еа]н|сколько|каки[еех]|какой|какая|нужен|нужны|хочу|интересу[а-я]+|можно ли|покаж[а-я]*|расскаж[а-я]*|подскаж[а-я]*|доступен|доступна)(?:\s|$)/u;
-const nameToken = /(?<![a-zа-я0-9])(?:[tтmм][\s-]*\d{2,4}(?:\s*(?:pro|про))?|хочу\s+скай\s*н[еэ]т\s+\d{2,4}|промо\s+кантри\s+\d{2,4}|кантри(?:\s+(?:pro|про))?)(?![a-zа-я0-9])/gu;
 
 function featurePreferences(text: string): Map<CatalogFeature, boolean> {
   const changes = new Map<CatalogFeature, boolean>();
@@ -54,6 +55,7 @@ function featurePreferences(text: string): Map<CatalogFeature, boolean> {
 /** A catalogue inquiry is read-only. Store a requirement only when the customer expresses a firm preference. */
 export function withCatalogRequirements(state: SessionState, utterance: string | Utterance): SessionState {
   const { statements: text } = typeof utterance === "string" ? interpretUtterance(utterance) : utterance;
+  if (separateTvPreference(text)) return state;
   const namedBudget = readTariffBudget(text);
   if (namedBudget === undefined && !featureKeys.some(key => features[key].test(text))) return state;
   const old = state.needs.requiredFeatures ?? [];
@@ -69,10 +71,7 @@ export function withCatalogRequirements(state: SessionState, utterance: string |
     confirmed: false, displayedOffers: undefined };
 }
 
-function normalizeTariff(value: string): string {
-  return value.toLowerCase().replace(/^т/u, "t").replace(/^м/u, "m").replace(/\sпро$/u, " pro")
-    .replace(/скай\s*н[еэ]т/u, "скайнет").replace(/[\s-]/gu, "");
-}
+
 
 function positionInList(text: string): number | "last" | undefined {
   const word = text.match(/(?:^|\s)(перв|втор|трет|последн)[а-я]*(?=$|[\s.,?!])/u)?.[1];
@@ -140,7 +139,7 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
   const previous = state.catalogDiscussion;
   const otherSubject = /сто[ия]т подключение|цен[ауы] подключени|стоимость подключени|(?:оплат|платеж).{0,16}(?:карт|списа)|как оформ|мастер|заявк|растор|отключ|оператор/u.test(text);
   const follow = Boolean(previous && !otherSubject && refersBack.test(text) && (infoRequest.test(text) || text.split(" ").length <= 6));
-  if (purchase.test(text) || /(?<![а-я])(?:дом|корпус|д\.)\s*\d|(?:живу|переехал[аи]?) (?:по|на|в) /u.test(text)) return null;
+  if (selectsTariff(text) || purchase.test(text) || /(?<![а-я])(?:дом|корпус|д\.)\s*\d|(?:живу|переехал[аи]?) (?:по|на|в) /u.test(text)) return null;
   const destination = readAddress(text, { ...state, addressInput: null });
   if (destination?.street && destination.house) return null;
   if (/(?:wi-?fi|вай-?фай|роутер).{0,20}канал|канал.{0,20}(?:wi-?fi|вай-?фай|роутер)/u.test(text)) return null;
@@ -170,7 +169,8 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
   }
 
   const requested = featureKeys.filter(key => features[key].test(text));
-  const preferences = requested.length ? featurePreferences(interpretUtterance(text).statements) : new Map<CatalogFeature, boolean>();
+  const tv = tvIntent(text, state);
+  const preferences = requested.length && !tv.separate ? featurePreferences(interpretUtterance(text).statements) : new Map<CatalogFeature, boolean>();
   if (preferences.size && [...preferences.values()].every(include => !include)) {
     const withdrawn = [...preferences.keys()].map(key => featureNames[key]).join(" и ");
     return { reply: withdrawn + " больше не является обязательным условием подбора. Могу подобрать тариф по скорости и цене.",
@@ -180,19 +180,23 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
   const personal = /по (?:нашему|моему) адресу|для (?:нашего|моего) дома|у меня дома/u.test(text);
   const wantsFeatures = requested.length > 0 && (infoRequest.test(text) || list ||
     text.split(" ").length <= 5 || /тариф|пакет|включ|вход/u.test(text));
-  const named = [...text.matchAll(nameToken)].map(match => normalizeTariff(match[0]));
-  const bundle = /интернет|вместе с |в одном|комплект|тариф[а-я]* (?:с |включа)|сразу с|хочу скай|кантри|(?:что|услуг[аи]) вход[ия]т в тариф/u.test(text) || named.length > 0 ||
-    Boolean(previous?.askedBundleChoice && /^(?:вместе|второе|общий тариф)[.! ]*$/u.test(text));
+  const named = namedTariffs(text);
+  const givesTvPlanName = previous?.awaitingTvTariffName && named.length > 0 && !/сколько|цен[уаы]|плат[еиж]|сравн|перейти|подключ|оформ/u.test(text);
+  if (givesTvPlanName) {
+    const zoneIds = requestedTerritories(text, state);
+    const records = (await publicTariffs(env)).filter(p => zoneIds.includes(p.zone_id) && named.includes(normalizeTariff(p.name)));
+    if (records.length) return planTvAnswer(env, records.map(p => p.id), previous.features.map(key => featureNames[key].toLowerCase()).join(" и "));
+  }
+  const bundle = tv.internet || named.length > 0;
   // Detailed promotion terms use the existing per-tariff handler (activation, post-promo payment, expiration).
   if (!requested.length && /хочу\s+скай\s*н[еэ]т\s+\d/u.test(text)) return null;
-  const nextTv = previous?.kind === "tv" && !otherSubject && (follow || list || /пакет|медиа|подписк/u.test(text));
-  const tvService = requested.some(key => key === "tv" || key === "ivi") || /хочу\s*тв\s*hd|пакет[а-я]* (?:[«"]?медиа|[«"]?детск)|тариф[а-я]* [«"]?медиа/u.test(text);
-  if (!bundle && !personal && (nextTv || tvService && (infoRequest.test(text) || list || text.split(" ").length < 5))
-    && !(previous?.kind === "tariffs" && follow) && !requested.includes("external_ip")) {
-    const scopedIds = nextTv && !list && positionInList(text) !== undefined
-      ? referencedIds(previous!, text) : undefined;
-    return tvCatalogAnswer(env, text, { scopedIds, list: list || !!nextTv,
+  if (tv.personalPlan && !requested.includes("external_ip")) return planTvAnswer(env, state.selectedTariffId ? [state.selectedTariffId] : [], text);
+  const nextTv = previous?.kind === "tv" && !otherSubject && (follow || tv.follow || list);
+  if (!bundle && (tv.subscription || nextTv && !tv.direct) && (!personal || tv.separate) && !requested.includes("external_ip")) {
+    const scopedIds = nextTv ? tvContinuationIds(text, previous!, referencedIds(previous!, text)) : undefined;
+    return tvCatalogAnswer(env, text, { scopedIds, list: list || !!nextTv || /пакеты|подписки|варианты|сравни|разниц|отлич/u.test(text),
       wantsIvi: requested.includes("ivi") || !!nextTv && previous!.features.includes("ivi"),
+      territory: tvTerritory(text, state),
       ambiguousBundle: !!nextTv && list && !requested.length && !/тв|телев|пакет/u.test(text),
       previouslyAsked: nextTv ? previous?.askedBundleChoice : false });
   }
@@ -228,6 +232,11 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
     });
   }
   const featureLabel = filters.map(f => featureNames[f]).join(" и ");
+  if (pool.length && named.length && requested.includes("tv") && requested.includes("ivi") && requested.length === 2 &&
+      pool.every(plan => tariffIncludesFeature(plan, "tv") && !tariffIncludesFeature(plan, "ivi")) &&
+      /вход[яи]т|включ[еа]н|в состав|есть ли|(?:есть|будет) (?:ли )?(?:тв|иви|ivi)|сколько.{0,14}канал/u.test(text) &&
+      !/цен[ауые]|руб|сто[ия]т|плат|дороже|дешевле|подобрать|подберите|сколько(?![^?]{0,15}канал)|\d+\s*(?:дней|дня|мес)/u.test(text))
+    return planTvAnswer(env, pool.map(plan => plan.id), text);
   if (/без (?:телевидения|тв|иви|ivi|внешнего ip)|(?:тв|телевидение|иви).{0,9}не нуж/u.test(text))
     return { reply: "Отдельная скидка за отказ от ТВ или Иви в каталоге не указана. Можно подобрать интернет по скорости и цене.",
       sources: [], discussion: { kind: "tariffs", features: [], shownIds: [] } };
@@ -265,7 +274,8 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
     const code = selected.some(plan => plan.promotion?.promo_code_required);
     lines.push("Для акции нужно проверить условия подключения." + (code ? " Для «Промо Кантри 250» нужен промокод." : ""));
   }
-  if (!covered) lines.push("Для проверки по вашему дому напишите город, улицу и номер дома.");
+  const asksForAddress = !covered && (!state.resolvedAddress || !!nextAddressField(state.resolvedAddress));
+  if (asksForAddress) lines.push(state.resolvedAddress ? addressQuestion(state) : "Для проверки по вашему дому напишите город, улицу и номер дома.");
   if (filters.includes("external_ip") && /статическ/u.test(text)) lines.push("Каталог подтверждает внешний IP. Условие о постоянном адресе нужно уточнить отдельно.");
-  return { reply: lines.join("\n"), sources: selected.flatMap(plan => plan.source ? [plan.source] : []), discussion };
+  return { reply: lines.join("\n"), sources: selected.flatMap(plan => plan.source ? [plan.source] : []), discussion, asksForAddress };
 }

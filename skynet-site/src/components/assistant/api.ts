@@ -157,6 +157,7 @@ export async function sendChatMessage(params: {
   creds: StoredSessionCreds;
   message?: string;
   clientAction?: ChatClientAction;
+  addressDraft?: ChatApiResponse["addressDraft"];
 }): Promise<ChatApiResponse> {
   let res: Response;
   try {
@@ -170,6 +171,7 @@ export async function sendChatMessage(params: {
         sessionId: params.creds.sessionId,
         message: params.message ?? "",
         clientAction: params.clientAction,
+        addressDraft: params.addressDraft,
       }),
     });
   } catch {

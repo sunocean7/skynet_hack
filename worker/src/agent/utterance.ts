@@ -17,14 +17,14 @@ export function interpretUtterance(text: string): Utterance {
   for (const sentence of text.split(/(?<=[?!;])\s*|(?<=\.)\s+(?!\d)/u)) {
     // A comma can delimit an address or a workload list. Keep its contents in
     // the same scope until a question, a condition, or a changed subject appears.
-    const parts = sentence.split(/,\s*(?!\d)|\s+(?=(?:а|но|зато|если)\s)/u).map(s => s.trim()).filter(Boolean);
+    const parts = sentence.split(/,\s*(?!\d)|\s+(?=(?:а|но|зато)\s)|(?<!(?:^|\s)а)\s+(?=если\s)/u).map(s => s.trim()).filter(Boolean);
     const last = parts.at(-1);
     const interrogative = last?.endsWith("?");
     const opensEnquiry = (clause: string) => startsEnquiry.test(clause) || questionParticle.test(clause) || (interrogative && polarQuestion.test(clause));
     let enquiry = !!interrogative && !parts.some(opensEnquiry);
     for (const clause of parts) {
       if (opensEnquiry(clause)) enquiry = true;
-      else if (backToCustomer.test(clause)) enquiry = false;
+      else if (!clause.endsWith("?") && backToCustomer.test(clause)) enquiry = false;
       else if (otherSubject.test(clause)) enquiry = true;
       (enquiry ? enquiries : statements).push(clause);
     }

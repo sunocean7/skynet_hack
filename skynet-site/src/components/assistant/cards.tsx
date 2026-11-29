@@ -347,7 +347,7 @@ export function AssistantCards({
                       {card.snapshot.tariff.periodDays} дн.
                     </div>
                   )}
-                  <div><strong>К оплате при подключении · {formatMoney(card.snapshot.totalDueNowRub)}</strong></div>
+                  <div><strong>{card.snapshot.tariff.connectionFeeRub == null ? "Сумма выбранных услуг" : "К оплате при подключении"} · {formatMoney(card.snapshot.totalDueNowRub)}</strong></div>
                   {card.snapshot.equipment.length > 0 && (
                     <div>
                       <span>Оборудование:</span>{" "}

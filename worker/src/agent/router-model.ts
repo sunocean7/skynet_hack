@@ -6,7 +6,8 @@ export function deviceVariant(textAfterModel: string, forOrder = false): string 
   const pack = /^\s*\(?\s*(\d{1,3})[- ]pack\b/i.exec(textAfterModel);
   if (pack) return " (" + pack[1] + "-Pack)";
   // A catalogue sale covers a specific SKU. A request for an exact revision must be verified.
-  if (forOrder && /^\s*[, (]*\s*(?:v(?:er(?:sion)?)?|rev(?:ision)?|h\/?w|верс(?:ия|ии)|ревиз(?:ия|ии))\.?\s*[:=]?\s*\d/i.test(textAfterModel))
+  if (forOrder && (/^\s*[, (]*\s*(?:v(?:er(?:sion)?)?|rev(?:ision)?|h\/?w|верс(?:ия|ии)|ревиз(?:ия|ии))\.?\s*[:=]?\s*\d/i.test(textAfterModel) ||
+      /^\s+\d+\.\d+(?:[\s,.;?!)]|$)/u.test(textAfterModel) && !/^\s+\d+\.\d+\s*(?:гбит|мбит|ghz|gbps|mbps|ггц)/iu.test(textAfterModel)))
     return " (конкретная ревизия)";
   const match = textAfterModel.match(suffixPattern);
   if (!match) return "";
@@ -35,9 +36,13 @@ export function equipmentQuestionText(text: string): string {
   return text;
 }
 
+export function asksAboutProviderDevice(text: string): boolean {
+  return /(?<![а-я])ваш[а-я]*\s+(?:(?:нов[а-я]*|оптическ[а-я]*|домашн[а-я]*)\s+)?(?:роутер|маршрутизатор|модел|оборудован|терминал)|(?:роутер|модел|маршрутизатор|оборудован)[а-я]*\s+(?:оператора|провайдера|skynet|скайнет)/u.test(text);
+}
+
 export function readDeviceRevision(text: string): string | undefined {
-  const explicit = /(?<![а-яa-z0-9])(?:rev(?:ision)?|ver(?:sion)?|ревизи[яию]|верс[ия][яию]|h\/?w|v)\.?\s*[:=]?\s*([0-9]+(?:\.[a-z0-9]+)*[a-z0-9-]*)/iu.exec(text);
-  return explicit?.[1] ?? /(?:wr3000|tl[- ]?wr740n)\s+(\d+\.\d+)(?=[\s,.?!;)]|$)/iu.exec(text)?.[1];
+  const explicit = /(?<![а-яa-z0-9])(?:rev(?:ision)?|ver(?:sion)?|ревизи[яию]|верси[яию]|h\/?w|v)\.?\s*[:=]?\s*([0-9]+(?:\.[a-z0-9]+)*[a-z0-9-]*)/iu.exec(text);
+  return explicit?.[1] ?? /(?:wr3000|tl[- ]?wr740n)\s+(\d+\.\d+)(?=[\s,.?!;)]|$)(?!\s*(?:гбит|мбит|ghz|gbps|mbps|ггц))/iu.exec(text)?.[1];
 }
 
 /** Full model and revision suffix, never guessed from a brand or photograph alone. */
