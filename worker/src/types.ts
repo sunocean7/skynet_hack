@@ -285,6 +285,8 @@ export interface ClientRouterInfo {
   reported_wan_mbps?: number | null;
   reported_lan_mbps?: number | null;
   reported_port_mbps?: number | null;
+  reported_lan_ports?: number | null;
+  reported_free_lan_ports?: number | null;
   reported_wifi?: string | null;
   no_router?: boolean;
   skipped: boolean;
@@ -303,6 +305,18 @@ export interface CatalogDiscussion {
   askedBundleChoice?: boolean;
   awaitingTvTariffName?: boolean;
   awaitingServiceTariffName?: boolean;
+  estimate?: CatalogEstimate;
+}
+
+export interface CatalogEstimate {
+  tariffIds: string[];
+  serviceIds: string[];
+  tariffPeriod: PeriodDays;
+  servicePeriod: PeriodDays;
+  standaloneIvi?: boolean;
+  awaitingTariff?: boolean;
+  awaitingService?: boolean;
+  active?: boolean;
 }
 
 export interface SessionState {
@@ -314,6 +328,7 @@ export interface SessionState {
   catalogDiscussion?: CatalogDiscussion;
   equipmentChangePending?: boolean;
   requiresTariffConfirmation?: boolean;
+  offeredCoverageForm?: boolean;
   /** Explicit router purchase, retained while choosing the internet tariff. Only a catalogue ID is stored. */
   chosenRouterPurchaseId?: string;
   pendingFormForOnt?: boolean;

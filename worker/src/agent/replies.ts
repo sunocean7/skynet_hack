@@ -1,9 +1,10 @@
 import type { ChatCard, ChatSourceRef, Env, SessionState } from "../types.ts";
 import { searchKnowledge } from "../rag/search.ts";
 import { catalogFacts, catalogParagraphs } from "../rag/catalog-facts.ts";
-import { evaluateTariffForAddress, featureNames, getTariffById } from "../domain/tariffs.ts";
+import { evaluateTariffForAddress, featureNames, getAvailableOffers, getTariffById } from "../domain/tariffs.ts";
 import { getCurrentDateIso, isPromoExpired } from "../domain/date.ts";
 import { intentHints, type Topic } from "./topics.ts";
+import { addressQuestion } from "./address-parser.ts";
 
 type TariffCard = Extract<ChatCard, { type: "tariff" }>;
 
@@ -14,7 +15,9 @@ export function offerReply(cards: ChatCard[], state: SessionState): string {
   );
   const primary = tariffs.find((card) => card.recommended) ?? tariffs[0];
   if (!primary)
-    return state.needs.requiredFeatures?.length
+    return state.needs.monthlyBudgetRub != null
+      ? "По вашим условиям я не нашёл доступного тарифа в пределах " + state.needs.monthlyBudgetRub + " ₽ в месяц. Какой платёж вы готовы рассмотреть, если недорогих вариантов для этого дома нет?"
+      : state.needs.requiredFeatures?.length
       ? "Среди тарифов для этого дома не нашёл предложения, которое можно оформить с выбранными условиями и услугами: " +
         state.needs.requiredFeatures.map(f => featureNames[f]).join(", ") + ". Могу проверить другие условия."
       : "Подходящего предложения с этими условиями не нашёл. Можем изменить пожелания или передать вопрос оператору.";
@@ -29,7 +32,11 @@ export function offerReply(cards: ChatCard[], state: SessionState): string {
         : "стоимость нужно уточнить";
   const needs = state.needs;
   let motivation = "Для переписки и просмотра сайтов такой скорости обычно достаточно.";
-  if (needs.largeDownloads) {
+  if ([needs.largeDownloads, needs.simultaneousCalls, needs.highResVideo, needs.gaming].every(value => value == null)) {
+    motivation = needs.monthlyBudgetRub != null
+      ? "По стоимости вариант укладывается в ваш бюджет. Что будете делать чаще всего — смотреть видео, созваниваться или скачивать большие файлы?"
+      : "Вариант подобран по выбранным услугам. Для какой нагрузки дома нужна связь?";
+  } else if (needs.largeDownloads) {
     motivation = "Большие игры и рабочие файлы скачаются быстрее, если сервер и домашняя сеть поддерживают такую скорость.";
   } else if (needs.simultaneousCalls && needs.highResVideo) {
     motivation = "Можно созваниваться по работе, пока дома смотрят кино. Один звонок сам по себе редко требует более быстрого тарифа.";
@@ -162,6 +169,43 @@ export async function faqAnswer(
   if (topic === "subscriber")
     return { reply: "Баланс и сведения по договору можно проверить в личном кабинете SkyNet. Если войти не получается, вверху чата есть кнопка «Оператор». Пароль и коды в чат вводить не нужно.", sources: [] };
   const hints = intentHints(text);
+  const home = state?.resolvedAddress;
+  if (state && home && topic === "coverage") {
+    if (home.address && home.coverageStatus === "demo_confirmed")
+      return { reply: "Ваш дом уже проверен: " + home.formattedAddress + ". Подключение доступно." +
+        (home.technology ? " Технология линии — " + home.technology + "." : ""), sources: [] };
+    if (home.missingFields.length) return { reply: addressQuestion(state), sources: [] };
+    if (home.coverageStatus === "unknown" || home.coverageStatus === "unavailable")
+      return { reply: "По адресу «" + home.formattedAddress + "» подключение не подтверждено. Можно запросить проверку дома.", sources: [] };
+  }
+  if (state && home?.coverageStatus === "demo_confirmed" && home.zoneId && (topic === "price" || topic === "plans")) {
+    const days = state.selectedPeriodDays ?? 30;
+    const offers = await getAvailableOffers({ db: env.DB, resolution: home, zoneId: home.zoneId,
+      currentDateIso: getCurrentDateIso(env), needs: state.needs, periodDays: days });
+    const selected = state.selectedTariffId ? offers.availableTariffs.find(item => item.tariff.id === state.selectedTariffId) : null;
+    if (state.selectedTariffId && !selected?.canOrderDirectly)
+      return { reply: "Текущий выбор по этому дому нужно пересчитать. Могу показать доступные условия для вашего адреса.", sources: [] };
+    if (selected?.tariff.promotion) {
+      const promo = selected.tariff.promotion;
+      return { reply: "Вы выбрали «" + selected.tariff.name + "». Акционная цена — " + promo.monthly_price_rub +
+        " ₽/мес., для активации нужно пополнить счёт на " + promo.activation_topup_rub + " ₽. " +
+        (promo.after_promo_price_rub == null ? "Цена после акции пока не опубликована." : "После акции — " + promo.after_promo_price_rub + " ₽/мес."), sources: [] };
+    }
+    const shown = state.displayedOffers?.addressId === home.address?.id ? state.displayedOffers?.tariffIds ?? [] : [];
+    const relevantIds = [...new Set([state.selectedTariffId, ...shown, offers.recommendedPrimary?.tariff.id].filter(Boolean))];
+    const choices = relevantIds.map(id => offers.availableTariffs.find(row => row.tariff.id === id && row.canOrderDirectly &&
+      row.tariff.type === "standard" && row.selectedPaymentRub != null)).filter(row => row != null).slice(0, 2);
+    if (choices.length) {
+      let answer = choices.map(row => "«" + row.tariff.name + "» — " + row.selectedPaymentRub + " ₽ за " + days +
+        " дней, до " + row.tariff.download_mbps + " Мбит/с.").join(" ");
+      if (choices.length === 2) {
+        const gap = Math.abs(choices[0].selectedPaymentRub! - choices[1].selectedPaymentRub!);
+        if (gap) answer += " Разница за этот срок — " + gap + " ₽.";
+      }
+      if (topic === "price" && /сумм|итог|всего|доплат/u.test(text)) answer += " Это оплата интернета. Оборудование и подключение считаются отдельно.";
+      return { reply: answer, sources: [] };
+    }
+  }
   if (topic === "promotion" && hints.includes("after_promotion")) {
     const conditions = await searchKnowledge(
       { DB: env.DB },
@@ -196,7 +240,8 @@ export async function faqAnswer(
     );
     return {
       reply:
-        "Проверьте скорость рядом с роутером и затем по кабелю. Если по кабелю быстрее, стоит проверить размещение роутера и Wi-Fi. Напишите модель с наклейки — сверю её порты с тарифом.",
+        "Проверьте скорость рядом с роутером и затем по кабелю. Если по кабелю быстрее, стоит проверить размещение роутера и Wi-Fi. " +
+        (state?.routerCheck?.explanation ?? (state?.clientRouter?.model ? "Вы уже указали модель " + state.clientRouter.model + ". Можно сверить скорость её портов с тарифом." : "Напишите модель с наклейки — сверю её порты с тарифом.")),
       sources: spec
         ? [
             {

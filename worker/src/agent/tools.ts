@@ -83,6 +83,8 @@ export const AGENT_TOOLS: ToolDefinition[] = [
           routerReportedWanMbps: { type: "number", description: "Указанный клиентом номинал входа WAN, Мбит/с" },
           routerReportedLanMbps: { type: "number", description: "Указанный клиентом номинал LAN, Мбит/с" },
           routerReportedPortMbps: { type: "number", description: "Указанный клиентом номинал проводных портов роутера, когда их роль неизвестна, Мбит/с" },
+          routerReportedLanPorts: {type: "integer", description: "Сообщённое клиентом общее количество разъёмов LAN роутера"},
+          routerReportedFreeLanPorts: {type: "integer", description: "Указанное клиентом количество свободных разъёмов LAN роутера"},
           routerReportedWifi: { type: "string", description: "Стандарт/диапазоны Wi-Fi со слов клиента (например Wi-Fi 5, 2.4 ГГц)" },
           noRouter: { type: "boolean", description: "true, если у клиента нет роутера" },
           routerSkipped: { type: "boolean", description: "true, если клиент просит подобрать тариф без проверки роутера" },
@@ -279,7 +281,7 @@ export function getProfileMissingFields(state: SessionState): {
     state.needs.largeDownloads !== null ||
     state.needs.gaming !== null;
 
-  if (!hasWorkloadSignal) {
+  if (!hasWorkloadSignal && state.needs.monthlyBudgetRub == null && !state.needs.requiredFeatures?.length) {
     missing.push("workload");
   }
 
@@ -362,7 +364,11 @@ export async function executeToolCall(
       };
 
       const resolution = await resolveAddress(env.DB, { ...input, infer_unique_locality: rawArgs.infer_unique_locality === true });
-      const checkedInput = !input.locality && resolution.address ? { ...input, locality: resolution.address.locality } : input;
+      const candidateCity = resolution.candidates[0]?.locality;
+      const inferCity = rawArgs.infer_unique_locality === true && candidateCity &&
+        resolution.status === "ambiguous_building" && resolution.candidates.every(row => row.locality === candidateCity);
+      const checkedCity = resolution.address?.locality ?? (inferCity ? candidateCity : null);
+      const checkedInput = !input.locality && checkedCity ? { ...input, locality: checkedCity } : input;
       const nextState = applyAddressToSessionState(state, checkedInput, resolution);
       const actionRequired =
         resolution.status === "ambiguous_building" ||
@@ -420,6 +426,8 @@ export async function executeToolCall(
       const routerReportedWanMbps = asOptionalNum(rawArgs.routerReportedWanMbps);
       const routerReportedLanMbps = asOptionalNum(rawArgs.routerReportedLanMbps);
       const routerReportedPortMbps = asOptionalNum(rawArgs.routerReportedPortMbps);
+      const routerReportedLanPorts = asOptionalNum(rawArgs.routerReportedLanPorts);
+      const routerReportedFreeLanPorts = asOptionalNum(rawArgs.routerReportedFreeLanPorts);
       const routerReportedWifi = asOptionalStr(rawArgs.routerReportedWifi, 80);
       const noRouterArg = asOptionalBool(rawArgs.noRouter);
       const routerSkippedArg = asOptionalBool(rawArgs.routerSkipped);
@@ -432,6 +440,8 @@ export async function executeToolCall(
         routerReportedWanMbps !== null ||
         routerReportedLanMbps !== null ||
         routerReportedPortMbps !== null ||
+        routerReportedLanPorts !== null ||
+        routerReportedFreeLanPorts !== null ||
         routerReportedWifi !== null ||
         noRouterArg !== null ||
         routerSkippedArg !== null;
@@ -478,6 +488,8 @@ export async function executeToolCall(
             reported_wan_mbps: routerReportedWanMbps,
             reported_lan_mbps: routerReportedLanMbps,
             reported_port_mbps: routerReportedPortMbps,
+            reported_lan_ports: routerReportedLanPorts,
+            reported_free_lan_ports: routerReportedFreeLanPorts,
             reported_wifi: routerReportedWifi,
             no_router: false,
             skipped: false,
@@ -491,6 +503,8 @@ export async function executeToolCall(
               routerReportedWanMbps ?? state.clientRouter?.reported_wan_mbps ?? null,
             reported_lan_mbps: routerReportedLanMbps ?? state.clientRouter?.reported_lan_mbps ?? null,
             reported_port_mbps: routerReportedPortMbps ?? state.clientRouter?.reported_port_mbps ?? null,
+            reported_lan_ports: routerReportedLanPorts ?? state.clientRouter?.reported_lan_ports ?? null,
+            reported_free_lan_ports: routerReportedFreeLanPorts ?? state.clientRouter?.reported_free_lan_ports ?? null,
             reported_wifi: routerReportedWifi ?? state.clientRouter?.reported_wifi ?? null,
             no_router: noRouterArg === false ? false : Boolean(state.clientRouter?.no_router),
             skipped: routerSkippedArg === false ? false : Boolean(state.clientRouter?.skipped),
@@ -755,6 +769,8 @@ export async function executeToolCall(
           reported_wan_mbps: reportedWanMbps,
           reported_lan_mbps: reportedLanMbps,
           reported_port_mbps: reportedPortMbps,
+          reported_lan_ports: switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_lan_ports,
+          reported_free_lan_ports: switchedModel || noRouter || skipped ? null : state.clientRouter?.reported_free_lan_ports,
           reported_wifi: reportedWifi,
           no_router: noRouter,
           skipped,

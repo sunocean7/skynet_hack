@@ -2,7 +2,7 @@ import { getCurrentDateIso, isPromoExpired } from "../domain/date.ts";
 import { getRouterOffers, getRouterSpecs } from "../domain/routers.ts";
 import { evaluateTariffForAddress, featureNames, fitsMonthlyBudget, getConnectionFeeRub, getPaymentForPeriod, tariffIncludesFeature } from "../domain/tariffs.ts";
 import type {
-  CatalogDiscussion, CatalogFeature, ChatSourceRef, Env, SessionState, TariffRecord, ZoneRecord,
+  CatalogDiscussion, CatalogEstimate, CatalogFeature, ChatSourceRef, Env, SessionState, TariffRecord, ZoneRecord,
 } from "../types.ts";
 import { billingIntent, deviceMentions, namedTariffs, normalizeTariff, selectsTariff } from "./commercial-intents.ts";
 import { readAddress, readTariffBudget } from "./language.ts";
@@ -13,6 +13,7 @@ import { separateTvPreference, tvContinuationIds, tvIntent, tvTerritory } from "
 import { productFactAnswer } from "./product-facts.ts";
 import { catalogFacts, equipmentFact } from "../rag/catalog-facts.ts";
 import { serviceCatalogAnswer } from "./service-catalog.ts";
+import { asksServiceEstimate, serviceEstimateAnswer } from "./quote-question.ts";
 import { ambiguousDistrict, asksConnectionFee, compareTariffs, connectionFeeAnswer, featureDetail, placeReply, promotionTerms, requestedTerritories,
   tariffLine, territories, type PublicTariff } from "./tariff-consultation.ts";
 
@@ -106,6 +107,70 @@ function samplePlans(plans: PublicTariff[], limit: number): PublicTariff[] {
 }
 
 export async function answerCatalogQuestion(env: Env, state: SessionState, text: string): Promise<CatalogAnswer | null> {
+  const last = state.catalogDiscussion;
+  const previous = last?.estimate;
+  const estimate: CatalogEstimate = previous ? {...previous} : {
+    tariffIds: state.selectedTariffId ? [state.selectedTariffId] : last?.kind === "tariffs" ? last.shownIds : [],
+    serviceIds: last?.kind === "tv" || last?.kind === "services" ? last.shownIds : [],
+    tariffPeriod: state.selectedPeriodDays ?? 30, servicePeriod: 30,
+  };
+  const named = namedTariffs(text);
+  const periods = billingIntent(text).periods;
+  const justIvi = /иви|ivi/u.test(text) && !/медиа|пакет|телевидени|телеканал|(?<![а-я])тв(?![а-я])/u.test(text);
+  if (asksServiceEstimate(text, state)) {
+    const zones = requestedTerritories(text, state);
+    const plans = (await publicTariffs(env)).filter(p => zones.includes(p.zone_id) && p.status === "published" &&
+      !isPromoExpired(p.promotion?.connect_by, getCurrentDateIso(env)) &&
+      (named.length ? named.includes(normalizeTariff(p.name)) : estimate.tariffIds.includes(p.id)));
+    estimate.tariffIds = plans.map(p => p.id);
+    const facts = (await catalogFacts(env, "service_id", "", true)).filter(r => {
+      const name = r.data["Название"] ?? r.data["Подписка"] ?? r.data["Тариф"] ?? r.data["Дополнительный пакет ТВ"];
+      return typeof name === "string" && text.includes(name.toLowerCase()) && !String(r.data.service_id).startsWith("business");
+    });
+    if (facts.length) {
+      estimate.serviceIds = facts.map(r => String(r.data.service_id));
+      estimate.standaloneIvi = false;
+    } else if (justIvi) {
+      estimate.standaloneIvi = true;
+      estimate.serviceIds = [];
+    }
+    if (state.catalogDiscussion?.estimate?.awaitingTariff && named.length)
+      estimate.tariffPeriod = periods[0] ?? estimate.tariffPeriod;
+    const termRequest = /(?:за|на) (?:\d+ (?:дн|ден|месяц)|год|квартал|полгода)/u;
+    if (termRequest.test(text) && !previous?.awaitingTariff) {
+      const serviceNames = facts.map(r => String(r.data["Название"] ?? r.data["Подписка"] ?? r.data["Тариф"] ?? r.data["Дополнительный пакет ТВ"]).toLowerCase());
+      for (const part of text.split(/[,;+]|\s+(?:и|плюс|а)\s+/u)) {
+        if (!termRequest.test(part)) continue;
+        const term = billingIntent(part).periods[0];
+        if (!term) continue;
+        const serviceTerm = /пакет|подписк|антивирус|телефони/u.test(part) || serviceNames.some(n => part.includes(n));
+        const internetTerm = namedTariffs(part).length > 0 || /интернет(?:[ау]?)(?=\s|$)/u.test(part);
+        if (internetTerm || !serviceTerm) estimate.tariffPeriod = term;
+        if (serviceTerm || !internetTerm) estimate.servicePeriod = term;
+      }
+    }
+    return serviceEstimateAnswer(env, estimate, plans);
+  }
+  const answer = await answerCatalogItem(env, state, text);
+  if (!answer || answer.discussion.kind === "routers") return answer;
+  const discussion = answer.discussion;
+  if (discussion.kind === "tariffs" && discussion.shownIds.length) {
+    estimate.tariffPeriod = periods[0] ?? (discussion.shownIds.some(id => estimate.tariffIds.includes(id)) ? estimate.tariffPeriod : state.selectedPeriodDays ?? 30);
+    estimate.tariffIds = discussion.shownIds;
+    if (justIvi && !estimate.serviceIds.length) estimate.standaloneIvi = true;
+  } else if (discussion.kind === "tv" || discussion.kind === "services") {
+    estimate.servicePeriod = periods[0] ?? (discussion.shownIds.some(id => estimate.serviceIds.includes(id)) ? estimate.servicePeriod : 30);
+    estimate.standaloneIvi = justIvi;
+    estimate.serviceIds = estimate.standaloneIvi ? [] : discussion.shownIds;
+    if (named.length) estimate.tariffIds = (await publicTariffs(env)).filter(p => named.includes(normalizeTariff(p.name)) && requestedTerritories(text, state).includes(p.zone_id)).map(p => p.id);
+  }
+  estimate.active = false;
+  estimate.awaitingService = false;
+  estimate.awaitingTariff = false;
+  return {...answer, discussion: {...discussion, estimate}};
+}
+
+async function answerCatalogItem(env: Env, state: SessionState, text: string): Promise<CatalogAnswer | null> {
   const previous = state.catalogDiscussion;
   const otherSubject = /сто[ия]т подключение|цен[ауы] подключени|стоимость подключени|(?:оплат|платеж).{0,16}(?:карт|списа)|как оформ|мастер|заявк|растор|отключ|оператор/u.test(text);
   const place = placeReply(text, previous);
@@ -298,6 +363,16 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
   }
   if (named.some(name => !displayOrder.some(p => normalizeTariff(p.name) === name)))
     lines.push("В этом списке подтверждена только часть названных тарифов. Для полного сравнения нужна карточка каждого варианта.");
+  if (zones.includes("vyborg-private") && zones.includes("vyborg-apartment") && /малоэтаж|частн[а-я]* дом/u.test(text) && named.length &&
+      displayOrder.every(p => p.zone_id === "vyborg-apartment")) {
+    const local = catalog.find(p => p.zone_id === "vyborg-private" && p.type === "standard");
+    if (local) {
+      lines.push("Если это квартира в малоэтажном многоквартирном доме, её проверяют по квартирной линейке. Для отдельного частного дома в Выборгском районе действует линейка «Кантри». Например, " + tariffLine(local, period) + ".");
+      const fee = getConnectionFeeRub(local.zone, period);
+      if (fee != null) lines.push("Разово за подключение частного дома — " + fee + " ₽ сверх тарифа.");
+      if (local.source) sources.push(local.source);
+    }
+  }
   if (comparing) lines.push(...compareTariffs(displayOrder, period));
   lines.push(...promotionTerms(displayOrder, text, today));
   if (asksSnapshot) {

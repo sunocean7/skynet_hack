@@ -26,7 +26,28 @@ export function selectsTariff(statement: string): boolean {
     /(?:^|[\s,])(?:хочу|хотим)\s+(?:тариф\s+)?[«"]?$/u.test(statement.slice(0, match.index)) &&
     !/не\s+(?:хочу|хотим)\s+(?:тариф\s+)?[«"]?$/u.test(statement.slice(0, match.index)));
   if (directWish) return true;
-  return /(?:^|[\s,])(?:беру|бер[её]м|возьму|возьм[её]м|выбира[юе]м?|выберу|выберем|оформляю|оформ(?:и|ите|ляем|им)|заказываю|заказываем|подключи(?:те)?|останов(?:люсь|имся) на|останавливаюсь на|(?:хочу|давайте) (?:взять|оформить|подключить)|давайте(?: тариф)?)\s/u.test(statement);
+  return /(?:^|[\s,])(?:беру|бер[её]м|возьму|возьм[её]м|выбира(?:ю|ем)|выберу|выберем|оформляю|оформ(?:и|ите|ляем|им)|заказываю|заказываем|подключи(?:те)?|останов(?:люсь|имся) на|останавливаюсь на|(?:хочу|давайте) (?:взять|оформить|подключить)|давайте(?: тариф)?)\s/u.test(statement);
+}
+
+/** Resolve a correction only when the positive and the discarded options have distinct roles. */
+export function replacementTariff(statement: string): string | null {
+  if (!statement || /(?:^|\s)(?:если|или|либо)(?:\s|$)|сравн|что будет|можно ли|не (?:меня|замен|перевод|переключ)/u.test(statement)) return null;
+  const mentions = [...statement.matchAll(nameToken)];
+  const names = namedTariffs(statement);
+  if (mentions.length !== 2 || names.length !== 2) return null;
+  const [first, second] = mentions;
+  const before = statement.slice(0, first.index);
+  const between = statement.slice(first.index + first[0].length, second.index);
+  const prefer = (part: string) => selectsTariff(part + " тариф") ||
+    /(?:^|\s)(?:пере[йх][а-я]*|переключ[а-я]*|перевед[а-я]*|замен[а-я]*|меня[а-я]*)\s/u.test(part);
+  if (/вместо\s*(?:тарифа\s*)?$/u.test(between) && prefer(before)) return names[0];
+  if (/вместо\s*(?:тарифа\s*)?$/u.test(before) && prefer(between)) return names[1];
+  if (/(?:не|отказыва[а-я]* от|откажусь от)\s+(?:тарифа?\s+)?$/u.test(before) &&
+      /^(?:\s*[,;-]?\s*а\s+(?:тариф\s+)?|.*(?:выбираю|бер[уеё]м?|возьм[а-я]*|оформите)\s+(?:тариф\s+)?)$/u.test(between))
+    return names[1];
+  if (prefer(before) && /^\s*(?:[,;-]\s*)?(?:лучше\s+)?на\s+(?:тариф\s+)?$/u.test(between))
+    return names[1];
+  return null;
 }
 
 /** An amount tied to a plan, distinct from a router price, a budget and a billing period. */

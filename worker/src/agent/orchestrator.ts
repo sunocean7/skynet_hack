@@ -1,4 +1,4 @@
-import { currentDeviceStatement, readDeviceRevision } from "./router-model.ts";
+import { installedDeviceEvidence, readDeviceRevision } from "./router-model.ts";
 import { consultationQuestions, interpretUtterance } from "./utterance.ts";
 import { addressQuestion, asksAboutHouseCoverage, nextAddressField, serviceAddressUpdate } from "./address-parser.ts";
 import {
@@ -55,6 +55,7 @@ import {
   comparePrepayment,
   namedTariffs,
   quotedTariffPrice,
+  replacementTariff,
   normalizeTariff,
   selectsTariff,
   replacementModel,
@@ -62,14 +63,15 @@ import {
   uncertainDevice,
 } from "./commercial-intents.ts";
 import { adviceForHomeNetwork, answerEquipmentQuestion, followsDeviceStatement } from "./home-network.ts";
-import { applyRouterOrder, requestsOrderForm, routerOrder } from "./equipment-order.ts";
+import { asksClientConnections } from "./client-connections.ts";
+import { applyRouterOrder, keepsOwnRouter, requestsOrderForm, routerOrder } from "./equipment-order.ts";
 import { addTariffRouterWarning } from "./tariff-router-warning.ts";
 import { answerTotalQuestion } from "./quote-question.ts";
 import { speedAdvice } from "./speed-advice.ts";
 import { answerCatalogQuestion, withCatalogRequirements } from "./catalog-dialog.ts";
 import { asksConnectionFee, tariffCatalogText } from "./tariff-consultation.ts";
 import { tvCatalogText } from "./tv-intent.ts";
-import { chosenOffer, clarifyUnrecognizedTurn, displayedOffers, explanationForQuestion, generalAdvice, wantsAdviceWithoutAddress } from "./conversation-help.ts";
+import { chosenOffer, clarifyUnrecognizedTurn, displayedOffers, explanationForQuestion, generalAdvice, wantsAdviceWithoutAddress, wantsCoverageForm } from "./conversation-help.ts";
 
 const SAFE_OUT_OF_SCOPE_REPLY =
   "Я консультант SkyNet и помогаю только с проверкой адреса, подбором домашнего тарифа, проверкой роутера и оформлением заявки. Подскажите ваш адрес или вопрос по подключению.";
@@ -525,20 +527,31 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     analyticsEvents: [],
     reply: "",
   };
-  const finish = async (reply: string) => {
-    const turn = await addTariffRouterWarning(env, {
+  const finish = async (reply: string, equipmentConsultation = false) => {
+    const draft = {
       ...result,
-      state: { ...result.state, pendingAddressField: result.actionRequired === "clarify_address"
+      state: { ...result.state, offeredCoverageForm: result.actionRequired === "open_coverage_form", pendingAddressField: result.actionRequired === "clarify_address"
         ? nextAddressField(result.state.resolvedAddress) ?? "street" : null },
       reply: [reply, routerOrderNote].filter(Boolean).join(" "),
-    });
+    };
+    const turn = equipmentConsultation ? draft : await addTariffRouterWarning(env, draft);
     // Ordinals and follow-up questions refer to the cards the visitor actually
     // saw, including any change after accounting for the router's port speed.
     const shown = displayedOffers(turn.state, turn.cards);
+    const addressChanged = turn.state.resolvedAddress?.address?.id !== params.state.resolvedAddress?.address?.id ||
+      JSON.stringify(turn.state.addressInput) !== JSON.stringify(params.state.addressInput);
+    const previousEstimate = addressChanged ? undefined : turn.state.catalogDiscussion?.estimate ?? params.state.catalogDiscussion?.estimate;
     if (shown) {
       turn.state = { ...turn.state, displayedOffers: shown, catalogDiscussion: { kind: "tariffs",
         features: turn.state.needs.requiredFeatures ?? [], shownIds: shown.tariffIds,
+        estimate: previousEstimate ? {...previousEstimate, tariffIds: turn.state.selectedTariffId ? [turn.state.selectedTariffId] : shown.tariffIds,
+          tariffPeriod: turn.state.selectedPeriodDays ?? shown.period, awaitingTariff: false} : undefined,
         territoryIds: turn.state.resolvedAddress?.zoneId ? [turn.state.resolvedAddress.zoneId] : undefined } };
+    } else if (addressChanged && turn.state.catalogDiscussion === params.state.catalogDiscussion) {
+      turn.state = {...turn.state, catalogDiscussion: undefined};
+    } else if (previousEstimate && !turn.state.catalogDiscussion && turn.state.selectedTariffId && turn.state.selectedTariffId !== params.state.selectedTariffId) {
+      turn.state = {...turn.state, catalogDiscussion: {kind: "tariffs", features: [], shownIds: [turn.state.selectedTariffId],
+        estimate: {...previousEstimate, tariffIds: [turn.state.selectedTariffId], tariffPeriod: turn.state.selectedPeriodDays ?? 30, awaitingTariff: false}}};
     }
     return turn;
   };
@@ -574,8 +587,14 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   if (clientAction) return finish(await act(clientAction));
   const speech = interpretUtterance(text);
   result.state = withCatalogRequirements(result.state, speech);
-  // A withdrawal also takes effect when the same message asks for an operator or defers checkout.
-  const replacementAddress = serviceAddressUpdate(text) !== undefined ? readAddress(text, result.state) : null;
+  // Apply an explicit move or correction before answering another question or acting on an old quote.
+  const suppliedAddress = readAddress(text, result.state);
+  const previousAddress = result.state.addressInput;
+  const correctedNumber = previousAddress?.house && suppliedAddress?.house && previousAddress.street &&
+    suppliedAddress.street === previousAddress.street && suppliedAddress.locality === previousAddress.locality &&
+    (suppliedAddress.house !== previousAddress.house || (suppliedAddress.building ?? null) !== (previousAddress.building ?? null)) &&
+    !/у сосед|по сосед|(?:а что |а |что )?если|вдруг/u.test(text);
+  const replacementAddress = serviceAddressUpdate(text) !== undefined || correctedNumber ? suppliedAddress : null;
   const locationChanged = replacementAddress !== null && result.state.addressInput !== null;
   if (locationChanged) await run("resolve_address", { ...replacementAddress });
   const choice = chosenOffer(text, result.state);
@@ -601,23 +620,35 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     );
   const state = result.state;
   const asking = !!speech.enquiry;
-  const names = namedTariffs(text);
+  const correctedTariff = replacementTariff(speech.statements);
+  const names = correctedTariff ? [correctedTariff] : namedTariffs(text);
   const hardwareRole = routerOrder(text, state);
+  const wantsKeep = keepsOwnRouter(speech.statements) && hardwareRole.order?.kind !== "purchase" &&
+    hardwareRole.order?.kind !== "unclear";
+  const keepRouter = async () => {
+    if (!result.state.clientRouter || result.state.clientRouter.no_router || result.state.clientRouter.skipped)
+      await run("update_needs", {noRouter: false, routerSkipped: false});
+    return await act({ type: "keep_current_router" });
+  };
   let order = hardwareRole.order;
   if (state.equipmentChangePending && state.chosenRouterPurchaseId && /^(?:да[, ]+)?(?:подтверждаю|согласен|согласна|беру|покупаю)[^?!]{0,25}?(\d[\d ]*)\s*(?:₽|руб)/u.test(text) && !order) {
     const amount = text.match(/(\d[\d ]*)\s*(?:₽|руб)/u)![1];
     order = { kind: "purchase", model: state.chosenRouterPurchaseId, price: Number(amount.replace(/ /g, "")) };
   }
-  const commit = (selectsTariff(speech.statements) || order?.kind === "purchase" && requestsOrderForm(text)) && names.length <= 1;
+  const commit = (correctedTariff !== null || selectsTariff(speech.statements) || order?.kind === "purchase" && requestsOrderForm(text)) && names.length <= 1;
+  if (names.length > 1 && !asking && requestsOrderForm(text)) {
+    result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
+    return finish("Вы назвали несколько тарифов. Какой один указать в заявке? Можно написать название или нажать его карточку.");
+  }
   const replacement = order?.kind === "enquiry" ? undefined : replacementModel(text, Boolean(state.equipmentChangePending));
   const cancelEquipmentChange = state.equipmentChangePending &&
     /остав[а-я]* (?:вс[её] )?как было|отмен[а-я]* замен[уы]|не (?:надо )?менять роутер/u.test(speech.statements);
   const uncertain = uncertainDevice(speech.statements);
   const profile = readProfile(speech, state, Number(today.slice(0, 4)));
-  const addr = replacementAddress ?? readAddress(text, state);
+  const addr = suppliedAddress;
   if (addr && (nextAddressField(state.resolvedAddress) === "house" || nextAddressField(state.resolvedAddress) === "building") &&
       !/человек|жител|живут|семь[еяи]|пользовател/u.test(text)) delete profile.usersCount;
-  const ownerStatement = currentDeviceStatement(speech.statements);
+  const ownerStatement = installedDeviceEvidence(speech.statements);
   if (order || replacement !== undefined || uncertain) {
     delete profile.routerModel;
     if (hardwareRole.owner && !uncertain) profile.routerModel = hardwareRole.owner;
@@ -647,6 +678,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const total = commercialRouter ? null : await answerTotalQuestion(env, result.state, text, today);
   if (total) return finish(total);
   const consultSpeed = async () => {
+    if (asksClientConnections(text)) return null;
     const advice = await speedAdvice(env, result.state, text, today);
     if (!advice) return null;
     result.cards = mergeCards(result.cards, advice.cards);
@@ -660,14 +692,25 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const covered = state.resolvedAddress?.coverageStatus === "demo_confirmed";
   const ownRouterUpdate = profile.routerModel || profile.routerPurchaseYear || profile.routerReportedWanMbps ||
     profile.routerReportedLanMbps || profile.routerReportedPortMbps || revision;
-  if (!commercialRouter && (replacement === undefined || replacement === false) && !uncertain && !commit &&
+  const asksHowToConnectDevices = asking && !names.length && asksClientConnections(text) && !requestsOrderForm(text);
+  if (!commercialRouter && (replacement === undefined || replacement === false) && !uncertain && (!commit || asksHowToConnectDevices) &&
       (asking || !covered && profile.routerModel) && !addr &&
       (!covered || !ownRouterUpdate || followsDeviceStatement(speech.enquiry))) {
     const equipment = await answerEquipmentQuestion(env, result.state, text);
     if (equipment) {
+      if (ownRouterUpdate && result.state.selectedTariffId && !result.state.clientRouter?.no_router &&
+          result.state.resolvedAddress?.coverageStatus === "demo_confirmed") {
+        const check = await executeToolCall(env, result.state, "check_router_compatibility", {hardwareRevision: revision}, today);
+        result.state = check.state;
+        // A consultation can mention both an installed router and an alternative from the shop.
+        // Persist the installed check for checkout and only display its card when it is the subject.
+        if (!equipment.discussion?.shownIds.length || equipment.discussion.shownIds.includes(check.state.routerCheck?.router?.id ?? ""))
+          result.cards = mergeCards(result.cards, check.cards.filter(c => c.type === "router_check"));
+        if (check.analyticsEvent) result.analyticsEvents.push(check.analyticsEvent);
+      }
       result.sources = equipment.sources;
       if (equipment.discussion) result.state = { ...result.state, catalogDiscussion: equipment.discussion };
-      return finish(equipment.reply);
+      return finish(equipment.reply, true);
     }
   }
   const catalogText = asking && speech.statements && !addr ? tariffCatalogText(text, tvCatalogText(text, speech.enquiry)) : text;
@@ -764,6 +807,10 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     if (applied.blocked && !(tariffName && commit)) return finish("");
   }
   const resolution = result.state.resolvedAddress;
+  if (!addr && !locationChanged && wantsCoverageForm(text, result.state)) {
+    result.actionRequired = "open_coverage_form";
+    return finish("Для адреса «" + resolution!.formattedAddress + "» можно запросить проверку. Нажмите «Оформить запрос проверки покрытия» и укажите контакт для ответа.");
+  }
   const orderFormRequested = requestsOrderForm(text);
   const statedPayment = quotedTariffPrice(speech.statements);
   if ((commit || orderFormRequested) && statedPayment !== null && resolution?.coverageStatus === "demo_confirmed" && resolution.zoneId) {
@@ -926,9 +973,10 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       result.actionRequired = "open_coverage_form";
       return finish("Можно передать запрос на проверку адреса через форму.");
     }
+    if (wantsKeep) routerOrderNote = await keepRouter();
     return finish(await act({ type: "prepare_application" }));
   }
-  if (commercialRouter && !tariffName && !addr && !/остав[а-я]* (?:свой|старый|текущий)|обойдусь своим/u.test(text))
+  if (commercialRouter && !tariffName && !addr && !wantsKeep)
     return finish(result.state.selectedTariffId ? "" : result.state.resolvedAddress?.coverageStatus === "demo_confirmed"
       ? "Теперь выберите интернет-тариф для вашего дома." : "Для проверки доступных тарифов напишите город, улицу и дом.");
   const asksPlans =
@@ -1073,6 +1121,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       const replies = [chosen];
       const hardware = requestedHardware(text);
       if (result.state.selectedTariffId === tariff.tariff.id) {
+        if (wantsKeep) routerOrderNote = await keepRouter();
         if (result.state.chosenRouterPurchaseId && !result.state.equipmentChangePending &&
             result.state.selectedEquipmentIds.includes(result.state.chosenRouterPurchaseId)) routerOrderNote = "";
         if (hardware.terminal)
@@ -1138,8 +1187,6 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       "routerReportedLanMbps" in profile ||
       "routerReportedPortMbps" in profile ||
       "noRouter" in profile);
-  const wantsKeep =
-    /остав[а-я]* (?:свой|старый|текущий)|обойдусь своим/.test(text) && !asking;
   const needs = getProfileMissingFields(result.state).missingFields;
   if (asking && !commit && !asksPlans && !tariffName) {
     const scenario = readWorkload(speech.enquiry, state);
@@ -1185,7 +1232,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       : null;
   if (advice) return finish(advice);
   if (wantsKeep) {
-    const kept = await act({ type: "keep_current_router" });
+    const kept = await keepRouter();
     return finish(
       wantOffers ? offerReply(result.cards, result.state) + " " + kept : kept,
     );
@@ -1253,7 +1300,10 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
         });
       }
     }
-    result.state = { ...result.state, catalogDiscussion: undefined };
+    const last = result.state.catalogDiscussion;
+    result.state = { ...result.state, catalogDiscussion: last?.estimate ? {
+      kind: "tariffs", features: [], shownIds: [], territoryIds: last.territoryIds, estimate: last.estimate,
+    } : undefined };
     const answer = await faqAnswer(env, topic, text, result.state);
     result.sources = answer.sources;
     return finish(answer.reply);

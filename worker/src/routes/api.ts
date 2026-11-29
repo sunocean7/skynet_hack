@@ -571,7 +571,8 @@ export async function handleApiRequest(
           }
           const linked = state.resolvedAddress;
           const originalText = field(body, "originalAddressText", 250, false);
-          const parseFormLocation = (value: string) => readAddress(normalizePhrase(value), createInitialSessionState());
+          const parseFormLocation = (value: string) => value === linked?.formattedAddress && state.addressInput?.street && state.addressInput.house
+            ? { ...state.addressInput } : readAddress(normalizePhrase(value), createInitialSessionState());
           const entered = parseFormLocation(addressText);
           const baseline = originalText ? parseFormLocation(originalText) : entered;
           const original = baseline?.street && baseline.house ? baseline : entered;

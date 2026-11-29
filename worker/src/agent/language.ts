@@ -1,4 +1,4 @@
-import { currentDeviceStatement, readRouterModel } from "./router-model.ts";
+import { installedDeviceEvidence, readRouterModel } from "./router-model.ts";
 import { readReportedPorts } from "./router-ports.ts";
 import { interpretUtterance, type Utterance } from "./utterance.ts";
 import type { SessionState } from "../types.ts";
@@ -18,7 +18,7 @@ export { readAddress } from "./address-parser.ts";
 
 /** A hardware purchase, installation fee or total yearly payment is not a monthly internet budget. */
 export function readTariffBudget(text: string): number | null | undefined {
-  for (const clause of text.split(/[;!?]|,\s*(?:а |но |зато )|\.\s+/u)) {
+  for (const clause of text.split(/[;!?]|,\s*(?:а |но |зато )|,\s*(?=(?:мой |наш |общий )?(?:бюджет|лимит|кошелек)(?:\s|:))|\.\s+/u)) {
     if (/роутер|маршрутизатор|оборудован|терминал|монтаж|за подключение|за (?:год|квартал|полгода|\d+ дн)/u.test(clause) &&
         !/(?:тариф|интернет)[^,;]{0,28}(?:бюджет|не дороже|до \d)|(?:бюджет|рубл[а-я]*|₽).{0,12}(?:на тариф|за интернет|на интернет)/u.test(clause)) continue;
     if (/(?:сними[а-я]*|убери[а-я]*|снимаю) (?:ограничение по |лимит )?бюджет|без ограничени[яй] (?:по |в )?бюджет|бюджет (?:больше )?не ограничен/u.test(clause)) return null;
@@ -107,7 +107,7 @@ export function readProfile(
     /хочу акци|интересу[а-я]* акци|хочу скидк|без акци|не хочу акци/.test(text)
   )
     out.wantsPromo = !/без акци|не хочу акци/.test(text);
-  const deviceStatement = currentDeviceStatement(text);
+  const deviceStatement = installedDeviceEvidence(text);
   const model = readRouterModel(deviceStatement);
   if (model) out.routerModel = model;
   const deviceContext = /роутер|маршрутизатор|коробочк|аппарат|купил|куплен|покупали|покупал/u.test(text) || state.stage === "router" || state.awaitingRouterAge;
@@ -145,7 +145,7 @@ export function readWorkload(text: string, state: SessionState): Partial<Session
       PEOPLE_WORDS[callCount[1]] ?? Number(callCount[1]);
   const topics = {
     simultaneousCalls:
-      /созвон|зум|zoom|видеозвон|видеосвяз|конференц|работ[а-я]* (?:иногда |часто )?(?:из дом|(?:на )?удален)|удаленк|трансляц/,
+      /созвон|созванива|зум|zoom|видеозвон|видеосвяз|конференц|работ[а-я]* (?:иногда |часто )?(?:из дом|дома|на дому|(?:на )?удален)|удаленк|трансляц/,
     highResVideo: /4[кk]|кино|фильм|сериал|стрим|видео(?!звон|связ|конфер|монтаж|редактор|материал|камер|наблюден|домофон)|телевиз|ютуб|youtube/,
     largeDownloads:
       /скач(?:ива|ать|аю|аем)|кача|загру[зж]|выгру[зж]|файл[а-я]* (?:по|весом)|гигабайт|торрент|(?:архив|файл|исходник)[^.!?]{0,30}\d\s*(?:гб|gb|тб|tb)/,

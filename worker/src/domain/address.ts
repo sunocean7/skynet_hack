@@ -324,10 +324,12 @@ export async function resolveAddress(
     return streetQuery.name === candidate.name && (!streetQuery.type || streetQuery.type === candidate.type);
   });
   // Only an initial, fully identifiable directory house may supply the city.
-  // A shared street always needs the customer to distinguish its localities.
+  // If the street and house number occur in several towns, ask for the town
+  // before using the property type or a building to narrow the result.
+  const sameNumber = sameStreet.filter(row => normalizeHouse(row.house) === houseQuery);
   const inferCity = input.infer_unique_locality && !input.locality && !input.region && houseQuery &&
-    new Set(sameStreet.map(row => row.locality)).size === 1 && sameStreet.some(row => normalizeHouse(row.house) === houseQuery);
-  const { region, locality, municipalArea } = inferRegionAndLocality(inferCity ? { ...input, locality: sameStreet[0].locality } : input);
+    new Set(sameNumber.map(row => row.locality)).size === 1;
+  const { region, locality, municipalArea } = inferRegionAndLocality(inferCity ? { ...input, locality: sameNumber[0].locality } : input);
   const missingBase: string[] = [];
   if (!locality && region !== "Санкт-Петербург") missingBase.push("locality");
   if (!streetQuery.name) missingBase.push("street");
@@ -336,8 +338,7 @@ export async function resolveAddress(
   // Filter candidate matches in addresses DB when street + house are given
   const matched =
     streetQuery.name && houseQuery
-      ? sameStreet.filter((addr) => {
-          if (normalizeHouse(addr.house) !== houseQuery) return false;
+      ? sameNumber.filter((addr) => {
           if (locality && normalizeText(addr.locality) !== normalizeText(locality)) {
             return false;
           }

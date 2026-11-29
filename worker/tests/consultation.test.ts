@@ -5,6 +5,7 @@ import { readProfile } from "../src/agent/language.ts";
 import { withCatalogRequirements } from "../src/agent/catalog-dialog.ts";
 import { asksForUnlistedPeriod, billingIntent, requestedHardware } from "../src/agent/commercial-intents.ts";
 import { runChatTurn } from "../src/agent/orchestrator.ts";
+import { faqAnswer } from "../src/agent/replies.ts";
 import { createInitialSessionState } from "../src/domain/applications.ts";
 import { checkRouterCompatibility } from "../src/domain/routers.ts";
 import { createApiTestDb } from "./sqlite-d1.ts";
@@ -32,6 +33,35 @@ test("Time to receive or send work files uses the right direction and declared u
   const sent = await outbound("Сколько времени потребуется загрузить папку на сервер? Объём 2 ТБ, тариф 400 Мбит/с.");
   assert.match(sent.reply, /уточнить скорость отдачи/u);
   assert.doesNotMatch(sent.reply, /расчётное время/u);
+  const guaranteed = await outbound("Какая минимальная исходящая скорость гарантируется?");
+  assert.match(guaranteed.reply, /гарантированная скорость отдачи не опубликована/u);
+  assert.doesNotMatch(guaranteed.reply, /кино|\d+ Мбит/u);
+});
+
+test("A visitor can accept a coverage check in a later message without selecting a tariff", async () => {
+  const say = conversation();
+  const house = await say("Санкт-Петербург, Демо-улица 20, корпус 2");
+  assert.equal(house.actionRequired, "open_coverage_form");
+  const ask = await say("Раз нет уверенности, прошу проверку возможности подключения по этому дому.");
+  assert.equal(ask.actionRequired, "open_coverage_form");
+  assert.equal(ask.state.selectedTariffId, null);
+  const confirm = await say("Да, согласна.");
+  assert.equal(confirm.actionRequired, "open_coverage_form");
+  assert.equal(confirm.state.lastCoverageRequestId, null);
+  const different = await say("Как проверить мой роутер?");
+  assert.notEqual(different.actionRequired, "open_coverage_form");
+});
+
+test("The fallback consults the current home and selected tariff before asking for their details", async () => {
+  const env = { DB: createApiTestDb(), DEMO_DATE_OVERRIDE: "2026-11-29" };
+  const facts = await runChatTurn({ env, state: createInitialSessionState(), history: [],
+    userMessage: "Санкт-Петербург, улица Липовых Аллей, дом 10. Живу один и смотрю кино." });
+  const chosen = await runChatTurn({ env, state: facts.state, history: [], clientAction: { type: "select_tariff", tariffId: "spb-t100", periodDays: 90 } });
+  const amount = await faqAnswer(env, "price", "подскажите цену", chosen.state);
+  assert.match(amount.reply, /T-100.*2400 ₽ за 90/iu);
+  assert.doesNotMatch(amount.reply, /уточните тариф|напишите адрес/u);
+  const coverage = await faqAnswer(env, "coverage", "напомните про мой дом", chosen.state);
+  assert.match(coverage.reply, /Липовых Аллей.*10/u);
 });
 
 test("Visitor still choosing a home gets useful speed advice without receiving a quote", async () => {

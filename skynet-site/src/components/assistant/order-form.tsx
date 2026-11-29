@@ -239,7 +239,11 @@ export function OrderForm({
             id="skynet-cov-address"
             type="text"
             value={addressOverride}
-            onChange={(e) => setAddressOverride(e.target.value)}
+            disabled={submitting}
+            onChange={(e) => {
+              setAddressOverride(e.target.value);
+              setConfirmed(false);
+            }}
             placeholder="Населённый пункт, улица, дом, корпус"
             required
           />
@@ -252,6 +256,7 @@ export function OrderForm({
           id="skynet-order-name"
           type="text"
           value={customerName}
+          disabled={submitting}
           onChange={(e) => setCustomerName(e.target.value)}
           placeholder="Как к вам обращаться"
           autoComplete="off" maxLength={80}
@@ -265,6 +270,7 @@ export function OrderForm({
           id="skynet-order-phone"
           type="tel"
           value={customerPhone}
+          disabled={submitting}
           onChange={(e) => setCustomerPhone(e.target.value)}
           placeholder="+7 (000) 123-45-67"
           autoComplete="off" maxLength={24}
@@ -276,6 +282,7 @@ export function OrderForm({
         <input
           type="checkbox"
           checked={confirmed}
+          disabled={submitting}
           onChange={(e) => setConfirmed(e.target.checked)}
         />
         <span>

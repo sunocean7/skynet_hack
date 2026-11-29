@@ -26,6 +26,14 @@ export function currentDeviceStatement(text: string): string {
   return question ? text.slice(0, question.index) : text;
 }
 
+/** A model suggested by a salesperson or seen on a shelf is not evidence of ownership. */
+export function installedDeviceEvidence(text: string): string {
+  return currentDeviceStatement(text).split(/(?<=[.!?;])[\s,]+|,\s*(?=(?:а |но )?(?:у меня|дома|с моей|переписал|на моей))/u)
+    .filter(part => !/(?:в|из) магазин[еа]|на витрине|у продавца|продавец|предложили|советуют купить|у (?:коллеги|соседа|друга)/u.test(part) ||
+      /у меня (?:уже |дома )?(?:есть|стоит)|на мо[еий]|с моей (?:коробки|наклейки)|уже купил/u.test(part))
+    .join(", ");
+}
+
 /** A named device in a later question takes precedence over a statement about one's own router. */
 export function equipmentQuestionText(text: string): string {
   const owned = currentDeviceStatement(text);

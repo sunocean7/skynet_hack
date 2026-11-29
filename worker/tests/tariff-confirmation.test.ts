@@ -2,8 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runChatTurn } from "../src/agent/orchestrator.ts";
 import { prepareApplication, createInitialSessionState } from "../src/domain/applications.ts";
-import { quotedTariffPrice, selectsTariff } from "../src/agent/commercial-intents.ts";
-import { billingIntent } from "../src/agent/commercial-intents.ts";
+import { billingIntent, quotedTariffPrice, replacementTariff, selectsTariff } from "../src/agent/commercial-intents.ts";
 import type { ChatClientAction } from "../src/types.ts";
 import { createApiTestDb } from "./sqlite-d1.ts";
 
@@ -66,4 +65,32 @@ test("Declining an advance payment never selects that period or consumes the hou
   assert.equal(offer.paymentRub, 850);
   assert.deepEqual(billingIntent("не могу платить сразу за 365 дней").rejected, [365]);
   assert.deepEqual(billingIntent("сравните оплату за год и за квартал").rejected, []);
+});
+
+test("A replacement has one target, while an unresolved choice keeps checkout closed", async () => {
+  assert.equal(replacementTariff("беру t-100 вместо t-400"), "t100");
+  assert.equal(replacementTariff("вместо т-400 выбираю т-100"), "t100");
+  assert.equal(replacementTariff("переключите меня с t-400 на t-800 ultra"), "t800ultra");
+  assert.equal(replacementTariff("не меняйте т-400 на т-800"), null);
+  const chat = conversation();
+  await chat.turn("Санкт-Петербург, улица Липовых Аллей, дом 10. У нас свой Cudy WR3000.");
+  await chat.turn({ type: "select_tariff", tariffId: "spb-t400" });
+  const changed = await chat.turn("Вместо T-400 выбираю T-100");
+  assert.equal(changed.state.selectedTariffId, "spb-t100");
+  const unclear = await chat.turn("Откройте форму на T-100 или T-800");
+  assert.equal(unclear.state.requiresTariffConfirmation, true);
+  assert.equal((await chat.prepare()).ready, false);
+});
+
+test("An internet spending limit applies when the same message names the router", async () => {
+  const chat = conversation();
+  const start = await chat.turn("Санкт-Петербург, улица Липовых Аллей, дом 10. Работаем дома. Наш роутер Cudy WR3000. Бюджет до 300 рублей в месяц.");
+  assert.equal(start.state.needs.monthlyBudgetRub, 300);
+  assert.equal(start.cards.some(card => card.type === "tariff" && card.recommended), false);
+  const denied = await chat.turn({ type: "select_tariff", tariffId: "spb-t100", periodDays: 30 });
+  assert.equal(denied.state.selectedTariffId, null);
+  assert.match(denied.reply, /300 ₽/u);
+  const updated = await chat.turn("Могу увеличить бюджет до 850 рублей в месяц. Подберите тариф.");
+  assert.equal(updated.state.needs.monthlyBudgetRub, 850);
+  assert.ok(updated.cards.some(card => card.type === "tariff" && card.recommended && card.paymentRub === 850));
 });

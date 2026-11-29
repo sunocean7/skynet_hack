@@ -22,14 +22,17 @@ export function interpretUtterance(text: string): Utterance {
     const interrogative = last?.endsWith("?");
     const opensEnquiry = (clause: string) => startsEnquiry.test(clause) || questionParticle.test(clause) || (interrogative && polarQuestion.test(clause));
     let enquiry = !!interrogative && !parts.some(opensEnquiry);
+    const assertionsHere: string[] = [], questionsHere: string[] = [];
     for (const clause of parts) {
       if (opensEnquiry(clause)) enquiry = true;
       else if (!clause.endsWith("?") && backToCustomer.test(clause)) enquiry = false;
       else if (otherSubject.test(clause)) enquiry = true;
-      (enquiry ? enquiries : statements).push(clause);
+      (enquiry ? questionsHere : assertionsHere).push(clause);
     }
+    if (assertionsHere.length) statements.push(assertionsHere.join(", "));
+    if (questionsHere.length) enquiries.push(questionsHere.join(", "));
   }
-  return { statements: statements.join(", "), enquiry: enquiries.join(", ") };
+  return { statements: statements.join(" "), enquiry: enquiries.join(" ") };
 }
 
 /** Keep related sentences together unless each is a separate, explicitly informational question. */

@@ -98,3 +98,75 @@ test("the hardware revision of a discussed model remains available without claim
   assert.equal(turn.sources[0]?.id, "PRODUCT_RAG.md::product_id:cudy-wr3000:1.0");
   assert.equal(turn.state.clientRouter, null);
 });
+
+test("the WAN bounds all clients, while a slow wired endpoint only bounds its own path", async () => {
+  const say = conversation();
+  await say("У меня роутер TP-Link, WAN 1 Гбит/с и LAN 100 Мбит/с.");
+  const result = await say("Какую скорость получат ноутбук по кабелю и телефон по Wi-Fi при тарифе 600 Мбит/с?");
+  assert.match(result.reply, /По кабелю \(ноутбук\).*?до 100 Мбит\/с/u);
+  assert.match(result.reply, /По Wi-Fi \(телефон\).*?до 600 Мбит\/с на всех/u);
+  assert.match(result.reply, /радиомодуля|расстояния/u);
+  const alternate = await say("А если купить Cudy M3000 для линии 2,5 Гбит/с: сколько получат компьютер по проводу и планшет по Wi-Fi?");
+  assert.match(alternate.reply, /LAN 1000 Мбит\/с/u);
+  assert.match(alternate.reply, /по проводу|По кабелю \(компьютер\).*?до 1000 Мбит\/с/u);
+  assert.match(alternate.reply, /По Wi-Fi \(планшет\).*?до 2500 Мбит\/с на всех/u);
+  assert.doesNotMatch(alternate.reply, /до 100 Мбит\/с/u);
+  assert.deepEqual(alternate.state.selectedEquipmentIds, []);
+  assert.equal(alternate.state.clientRouter?.reported_lan_mbps, 100);
+});
+
+test("a device count consumes LAN sockets and a switch uplink, keeping WAN separate", async () => {
+  const say = conversation();
+  const result = await say("Можно ли к Cudy WR3000 подключить четыре компьютера по кабелю напрямую?");
+  assert.match(result.reply, /подключить 3 устройства/u);
+  assert.match(result.reply, /коммутатор/u);
+  assert.ok(result.sources.some(s => s.path === "PRODUCT_RAG.md"));
+  const smaller = await say("А к Cudy M3000 получится подключить два ноутбука по проводу одновременно?");
+  assert.match(smaller.reply, /подключить 1 устройство/u);
+  assert.match(smaller.reply, /коммутатор/u);
+  assert.equal(smaller.sources[0]?.id, "PRODUCT_PEOPLE.md::product_id:cudy-m3000");
+  const unknown = await say("А у роутера Fubot AX955 хватит портов для пяти компьютеров по кабелю?");
+  assert.match(unknown.reply, /[Кк]оличество LAN уточните/u);
+  assert.deepEqual(unknown.state.selectedEquipmentIds, []);
+});
+
+test("a slow WAN caps the wired and wireless clients together, even on a faster selected plan", async () => {
+  const say = conversation();
+  await say("Санкт-Петербург, Демо-улица, дом 10. Мой роутер Archer C54.");
+  await say("Беру Т-800");
+  const check = await say("Почему на приставке по кабелю и телефоне по Wi-Fi общая скорость будет меньше?");
+  assert.match(check.reply, /всех устройств вместе ограничена 100 Мбит\/с/u);
+  assert.match(check.reply, /По кабелю \(приставка\).*?до 100 Мбит\/с/u);
+  assert.match(check.reply, /По Wi-Fi \(телефон\).*?до 100 Мбит\/с на всех/u);
+  const enquiry = await say("Если оставлю свой роутер, можно открыть форму?");
+  assert.equal(enquiry.state.keepCurrentRouter, false);
+  const keep = await say("Сохраняю свой роутер и хочу форму");
+  assert.equal(keep.actionRequired, "open_application_form");
+  assert.equal(keep.state.keepCurrentRouter, true);
+  const quote = keep.cards.find(c => c.type === "application_summary");
+  assert.equal(quote?.snapshot?.router.keepCurrentRouter, true);
+  assert.equal(quote?.snapshot?.totalEquipmentPurchaseRub, 0);
+  assert.equal(quote?.snapshot?.router.cableLimitMbps, 100);
+});
+
+test("a list of wired devices and a declared number of free sockets work without a product purchase", async () => {
+  const say = conversation();
+  await say("Мой роутер Cudy WR3000");
+  const list = await say("Хочу подключить по кабелю компьютер, телевизор, приставку и NAS. Хватит гнезд?");
+  assert.match(list.reply, /подключить 3 устройства/u);
+  assert.match(list.reply, /всех 4 по кабелю понадобится/u);
+  await say("У меня роутер Fubot AX955, два свободных LAN порта.");
+  const free = await say("Подключу ли 3 компьютера по кабелю к своему роутеру?");
+  assert.match(free.reply, /подключить 2 устройства/u);
+  assert.equal(free.sources.length, 0);
+  assert.deepEqual(free.state.selectedEquipmentIds, []);
+});
+
+test("a negotiated endpoint link does not restrict the other wired client", async () => {
+  const say = conversation();
+  await say("Мой роутер Cudy WR3000.");
+  const turn = await say("Ноутбук по кабелю согласовал 100 Мбит/с, компьютер по кабелю и телефон по Wi-Fi. При тарифе 800 Мбит/с что получит каждый?");
+  assert.match(turn.reply, /По кабелю \(ноутбук\)[^.]*до 100 Мбит/u);
+  assert.match(turn.reply, /По кабелю \(компьютер\)[^.]*до 800 Мбит/u);
+  assert.match(turn.reply, /По Wi-Fi \(телефон\)[^.]*до 800 Мбит/u);
+});

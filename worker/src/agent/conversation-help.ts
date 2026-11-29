@@ -1,5 +1,16 @@
 import type { ChatCard, SessionState } from "../types.ts";
 
+export function wantsCoverageForm(text: string, state: SessionState): boolean {
+  const address = state.resolvedAddress;
+  if (!address || state.lastCoverageRequestId ||
+      !["unknown", "unavailable"].includes(address.coverageStatus) ||
+      ["needs_clarification", "ambiguous_building", "multiple_matches"].includes(address.status) ||
+      !state.addressInput?.house || /роутер|модем|оборудован|гаранти|как (?:провер|оформ)|не (?:хочу |надо |нужно )?(?:проверять|отправлять|оформлять)/u.test(text)) return false;
+  if (state.offeredCoverageForm && /^(?:да|давайте|соглас(?:ен|на|ны)|подтверждаю|хорошо)(?:[,.!]|$)/u.test(text) &&
+      !/\?|(?:^|\s)но(?:\s|$)|(?:год|дом|корпус|номер) \d/u.test(text)) return true;
+  return /(?:хочу|прошу|соглас[а-я]*|нужна|нужно|готов[а-я]*|давайте|оформ[а-я]*|откр[а-я]*|переда[а-я]*|закаж[а-я]*).{0,32}(?:техпровер|проверк[ау]|проверить (?:возможность|покрытие|подключение))|(?:адрес|дом) на (?:техническую )?проверку/u.test(text);
+}
+
 export function displayedOffers(state: SessionState, cards: ChatCard[]): SessionState["displayedOffers"] {
   const address = state.resolvedAddress?.address;
   if (!address || state.resolvedAddress?.coverageStatus !== "demo_confirmed") return undefined;

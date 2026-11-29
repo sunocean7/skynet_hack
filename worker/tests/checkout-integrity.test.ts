@@ -21,10 +21,11 @@ async function openChat() {
     }), env);
   }
   return {
+    db: env.DB,
     async say(message: string | ChatClientAction) {
       const res = await post("chat", typeof message === "string" ? { message } : { clientAction: message });
       assert.ok(res.ok);
-      return await res.json() as { state: SessionState; cards: ChatCard[]; reply: string };
+      return await res.json() as { state: SessionState; cards: ChatCard[]; reply: string; actionRequired: string };
     },
     async quote() {
       const res = await post("chat", { clientAction: { type: "prepare_application" } });
@@ -36,6 +37,66 @@ async function openChat() {
     post,
   };
 }
+
+test("Исправленный номер сохраняется в снимке техпроверки, формы от двух прежних домов отклоняются", async () => {
+  const c = await openChat();
+  await c.say("Санкт-Петербург, Демо-улица, дом 10.");
+  await c.say({ type: "select_tariff", tariffId: "spb-t100" });
+  const previousQuote = await c.quote();
+  assert.ok(previousQuote.ready);
+  const contact = { consent: true, customerName: "Гость", customerPhone: "+70000000005" };
+  const eleven = await c.say("Сверил договор: дом 11, не 10. На той же улице.");
+  assert.equal(eleven.state.addressInput?.street, "Демо-улица");
+  assert.equal(eleven.state.addressInput?.house, "11");
+  assert.equal(eleven.actionRequired, "open_coverage_form");
+  const oldOrder = await c.post("applications", { ...contact, quoteVersion: previousQuote.quoteVersion, idempotencyKey: "old-order" });
+  assert.equal(oldOrder.status, 409);
+  const fourteen = await c.say("Ошибся с номером дома: не 11, а 14. Улица та же.");
+  assert.equal(fourteen.state.addressInput?.house, "14");
+  assert.equal(fourteen.state.addressInput?.street, "Демо-улица");
+  const stale = await c.post("coverage-requests", { ...contact, idempotencyKey: "old-house", addressText: eleven.state.resolvedAddress!.formattedAddress });
+  assert.equal(stale.status, 409);
+  assert.equal(await c.db.prepare("SELECT COUNT(*) AS n FROM coverage_requests").first("n"), 0);
+  const fresh = await c.post("coverage-requests", { ...contact, idempotencyKey: "current-house", addressText: fourteen.state.resolvedAddress!.formattedAddress });
+  assert.equal(fresh.status, 201);
+  const snapshot = await c.db.prepare("SELECT snapshot_json FROM coverage_requests").first<string>("snapshot_json");
+  assert.deepEqual(JSON.parse(snapshot!).location, { locality: "Санкт-Петербург", street: "Демо-улица", house: "14", building: null });
+});
+
+test("Исправление только корпуса сохраняет город и дом и исключает отправку техформы предыдущего корпуса", async () => {
+  const c = await openChat();
+  const unknown = await c.say("СПб, Демо-улица, дом 20, корпус 2.");
+  assert.equal(unknown.actionRequired, "open_coverage_form");
+  const corrected = await c.say("Сверился с договором, уточняю: корпус 1. Номер дома прежний.");
+  assert.equal(corrected.state.resolvedAddress?.address?.id, "address-02");
+  const contact = { consent: true, customerName: "Гость", customerPhone: "+70000000005" };
+  const oldForm = await c.post("coverage-requests", { ...contact, addressText: unknown.state.resolvedAddress!.formattedAddress, idempotencyKey: "wrong-building" });
+  assert.equal(oldForm.status, 409);
+  await c.say({ type: "select_tariff", tariffId: "spb-t500" });
+  await c.say({ type: "set_ont_mode", ontMode: "client_has_ont" });
+  const quote = await c.quote();
+  assert.equal(quote.snapshot?.address.id, "address-02");
+  assert.match(quote.snapshot?.address.text ?? "", /20.*корп\. 1/u);
+  assert.ok(quote.ready);
+  const order = await c.post("applications", { ...contact, quoteVersion: quote.quoteVersion, idempotencyKey: "corrected-building" });
+  assert.equal(order.status, 201);
+  const snapshot = await c.db.prepare("SELECT snapshot_json FROM applications").first<string>("snapshot_json");
+  assert.equal(JSON.parse(snapshot!).address.id, "address-02");
+});
+
+test("Одинаковый дом в двух населённых пунктах ожидает город и сохраняет остальные адресные поля", async () => {
+  const c = await openChat();
+  const partial = await c.say("Нужен интернет, дом 1 на Демо-улице.");
+  assert.equal(partial.actionRequired, "clarify_address");
+  assert.match(partial.reply, /город|насел[её]нный пункт/iu);
+  assert.equal(partial.state.addressInput?.locality, null);
+  assert.equal(partial.state.resolvedAddress?.address, null);
+  const complete = await c.say("В Выборге, квартира.");
+  assert.equal(complete.state.resolvedAddress?.address?.id, "address-04");
+  const receipt = await c.post("coverage-requests", { consent: true, idempotencyKey: "identified-town", customerName: "Гость",
+    customerPhone: "+70000000005", addressText: complete.state.resolvedAddress!.formattedAddress });
+  assert.equal(receipt.status, 201);
+});
 
 test("После выявленного ограничения по кабелю нужно явное решение по роутеру", async () => {
   const c = await openChat();

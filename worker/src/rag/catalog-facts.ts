@@ -1,14 +1,15 @@
 import type { ChatSourceRef, Env } from "../types.ts";
 
-export interface CatalogFact { data: Record<string, unknown>; source: ChatSourceRef }
+export interface CatalogFact { data: Record<string, unknown>; source: ChatSourceRef; text: string }
 
 /** Facts about a specific product or property must come from its own row. */
 export async function catalogFacts(env: Env, field: string, value: string, prefix = false): Promise<CatalogFact[]> {
-  const sql = "SELECT id, source_path AS path, headings_json, line_start, line_end, snapshot_date, data_json " +
+  const sql = "SELECT id, source_path AS path, headings_json, line_start, line_end, snapshot_date, data_json, text " +
     "FROM rag_chunks WHERE json_extract(data_json, ?) " + (prefix ? "LIKE ?" : "= ?") + " ORDER BY source_path, line_start";
   const rows = await env.DB.prepare(sql).bind('$."' + field + '"', prefix ? value + "%" : value)
-    .all<Omit<ChatSourceRef, "headings"> & { headings_json: string; data_json: string }>();
-  return rows.results.map(({ data_json, headings_json, ...source }) => ({
+    .all<Omit<ChatSourceRef, "headings"> & { headings_json: string; data_json: string; text: string }>();
+  return rows.results.map(({ data_json, headings_json, text, ...source }) => ({
+    text,
     data: JSON.parse(data_json) as Record<string, unknown>,
     source: { ...source, headings: JSON.parse(headings_json) as string[] },
   }));

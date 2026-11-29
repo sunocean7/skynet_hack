@@ -1,0 +1,68 @@
+{
+  "revision": "5660f13f5d7fcfd904d259a1ce6b99d9d06a5259",
+  "total": {
+    "PASS": 49,
+    "PARTIAL": 29,
+    "FAIL": 22,
+    "BLOCKED": 0
+  },
+  "groups": {
+    "needs": {
+      "PASS": 8,
+      "PARTIAL": 6,
+      "FAIL": 4,
+      "BLOCKED": 0
+    },
+    "address": {
+      "PASS": 9,
+      "PARTIAL": 4,
+      "FAIL": 3,
+      "BLOCKED": 0
+    },
+    "price": {
+      "PASS": 10,
+      "PARTIAL": 2,
+      "FAIL": 6,
+      "BLOCKED": 0
+    },
+    "hardware": {
+      "PASS": 11,
+      "PARTIAL": 6,
+      "FAIL": 7,
+      "BLOCKED": 0
+    },
+    "journey": {
+      "PASS": 7,
+      "PARTIAL": 5,
+      "FAIL": 0,
+      "BLOCKED": 0
+    },
+    "mixed": {
+      "PASS": 4,
+      "PARTIAL": 6,
+      "FAIL": 2,
+      "BLOCKED": 0
+    }
+  },
+  "multiTurn": 21,
+  "chatMessages": 123,
+  "clicks": 5,
+  "statuses": {
+    "200": 128
+  },
+  "impacts": {
+    "location-risk": [
+      "033"
+    ],
+    "missing-customer-fact": [
+      "078",
+      "083"
+    ]
+  },
+  "externalAttempts": 0,
+  "changedPublicSources": [
+    "METRICS.md"
+  ],
+  "transcriptSha256": "7f34fc59f20b9859f7b134f23d9ccc3972f379772af4c5a3c9dc8af38b1d38d5",
+  "verdictsSha256": "c57521f6c172ed47e1f0d711cd8961799e6358b2976355c95955cada9f04dcd8"
+}

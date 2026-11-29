@@ -4,6 +4,17 @@ import { handleApiRequest } from "../src/routes/api.ts";
 import type { ChatTurnResult, Env, SessionState } from "../src/types.ts";
 import { createApiTestDb } from "./sqlite-d1.ts";
 
+test("Correcting the building after a confirmed house cancels confirmed coverage at the old entrance", async () => {
+  const client = await session();
+  const start = await client.chat("Санкт-Петербург, Демо-улица 20, корпус 1");
+  assert.equal(start.state.resolvedAddress?.coverageStatus, "demo_confirmed");
+  const moved = await client.chat("Я ошиблась с корпусом. Дом остался прежний, корпус 2.");
+  assert.equal(moved.state.addressInput?.house, "20");
+  assert.equal(moved.state.addressInput?.building, "2");
+  assert.equal(moved.state.resolvedAddress?.coverageStatus, "unknown");
+  assert.equal(moved.state.selectedTariffId, null);
+});
+
 async function session(db = createApiTestDb()) {
   const env: Env = { DB: db };
   async function request(route: string, body: unknown, token = "") {

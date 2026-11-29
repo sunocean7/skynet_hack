@@ -55,6 +55,7 @@ async function submit(kind) {
   assert.match(validation, /телефон/iu);
   assert.doesNotMatch(validation, trainingCopy);
   await phone.fill("+7 (000) 000-12-34");
+  let originalAddress;
   if (kind === "applications") {
     const path = "**/api/applications";
     for (const code of ["session_busy", "quote_changed"]) {
@@ -73,10 +74,24 @@ async function submit(kind) {
         assert.equal(await send.isEnabled(), true);
       }
     }
+  } else {
+    const address = form.getByLabel("Адрес для проверки");
+    originalAddress = await address.inputValue();
+    assert.match(originalAddress, /99$/);
+    await address.fill(originalAddress.replace(/99$/, "98"));
+    assert.equal(await form.getByRole("checkbox").isChecked(), false);
+    assert.equal(await send.isEnabled(), false);
+    await form.getByRole("checkbox").check();
   }
   const saved = page.waitForResponse(r => r.url().endsWith("/api/" + kind));
   await send.click();
   const response = await saved;
+  if (originalAddress) {
+    const request = response.request().postDataJSON();
+    assert.equal(request.originalAddressText, originalAddress);
+    assert.equal(request.addressText, originalAddress.replace(/99$/, "98"));
+    assert.equal(request.consent, true);
+  }
   const body = await response.json();
   assert.ok(response.ok(), JSON.stringify(body));
   const id = (body.application || body.coverageRequest).id;

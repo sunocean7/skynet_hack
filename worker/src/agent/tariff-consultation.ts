@@ -21,7 +21,8 @@ const flat = /квартир/u;
 export function requestedTerritories(text: string, state: SessionState): string[] {
   const except = excludeVyborg.test(text);
   const inVyborg = /выборг/u.test(text) && !except;
-  const property = house.test(text) ? "private" : flat.test(text) ? "apartment" : null;
+  const mixedHousing = /малоэтаж/u.test(text) || house.test(text) && flat.test(text);
+  const property = mixedHousing ? null : house.test(text) ? "private" : flat.test(text) ? "apartment" : null;
   const previous = state.catalogDiscussion;
   const districtReply = previous?.placeQuestion?.endsWith("district") && oblast.test(text);
   const statedLocality = /(?:город(?:е)?|посел(?:ке|ок)|деревн[ея])\s+([а-я][а-я-]{2,})/u.exec(text)?.[1];
@@ -64,6 +65,7 @@ export function asksConnectionFee(text: string): boolean {
 // A sentence introducing the product or territory can precede the actual catalogue question.
 export function tariffCatalogText(full: string, enquiry: string): string {
   if (!enquiry || full === enquiry) return full;
+  if (/вместе|за (?:оба|все)|с интернетом/u.test(full) && /сколько|плат|стоимост|обойд|выйдет/u.test(full)) return full;
   const relevant = /тариф|скорост|мбит|подключени|монтаж|входит|включ|состав|сколько|сравни|переплач|доплат|дешев|обоих/u.test(enquiry);
   if (!relevant) return enquiry;
   return namedTariffs(full).length || city.test(full) || oblast.test(full) || /выборг/u.test(full) || house.test(full) ||

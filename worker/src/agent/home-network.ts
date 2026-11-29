@@ -4,6 +4,7 @@ import { getTariffById } from "../domain/tariffs.ts";
 import { catalogFacts, equipmentFact } from "../rag/catalog-facts.ts";
 import { deviceMentions } from "./commercial-intents.ts";
 import { productFactAnswer, routerDiscussion } from "./product-facts.ts";
+import { asksClientConnections, answerClientConnections } from "./client-connections.ts";
 import { asksAboutProviderDevice, currentDeviceStatement, equipmentQuestionText, readDeviceRevision, readRouterModel } from "./router-model.ts";
 
 type EquipmentAnswer = { reply: string; sources: ChatSourceRef[]; discussion?: CatalogDiscussion };
@@ -127,11 +128,12 @@ export async function answerEquipmentQuestion(env: Env, state: SessionState, mes
   const text = equipmentQuestionText(message);
   if (buyingTerms.test(text) || chosenAction.test(text) || /оставлю (?:свой|старый)|оставляем (?:свой|старый)|без проверки|пропус(?:к|т)/u.test(text)) return null;
   const named = readRouterModel(text);
+  const clientConnections = asksClientConnections(text);
   const explicitlyOwn = own.test(currentDeviceStatement(text)) || !named && own.test(text);
-  const contextual = devicePronoun.test(text) || hardwareNoun.test(text) || cablePorts.test(text) || wifi.test(text) ||
+  const contextual = clientConnections || devicePronoun.test(text) || hardwareNoun.test(text) || cablePorts.test(text) || wifi.test(text) ||
     /порт|потянет|подойдет|прошивк|совместим|антенн|(?:оперативн|флеш)[а-я ]*памят/u.test(text);
   const recent = lastRouter(state);
-  const hardware = named || hardwareNoun.test(text) || optical.test(text) || wifi.test(text) || cablePorts.test(text) ||
+  const hardware = clientConnections || named || hardwareNoun.test(text) || optical.test(text) || wifi.test(text) || cablePorts.test(text) ||
     (recent || state.clientRouter?.model) && contextual;
   if (!hardware) return null;
   // Leave unknown-age/photo, catalogue lists and transactional turns to their respective flows.
@@ -139,7 +141,7 @@ export async function answerEquipmentQuestion(env: Env, state: SessionState, mes
       /(?:какие|покаж[а-я]*|каталог).{0,24}(?:роутеры|маршрутизаторы)|(?:роутеры|маршрутизаторы).{0,16}(?:продаете|есть у вас)/u.test(text)) return null;
   const assertedOwn = !!named && explicitlyOwn && !state.resolvedAddress?.address && !state.selectedTariffId;
   if (!question.test(text) && !technical.test(text) && !assertedOwn && !(wifi.test(text) && room.test(text))) return null;
-  const specific = await productFactAnswer(env, state, text);
+  const specific = !clientConnections && await productFactAnswer(env, state, text);
   if (specific) return specific;
   const recommend = /(?:какой|что|помогите|посоветуйте|посоветуй|порекомендуйте|подберите|нужен новый).{0,30}(?:купить|взять|выбрать|роутер|маршрутизатор)|(?:роутер|маршрутизатор).{0,22}(?:посоветуете|взять|порекомендуете|выбрать)/u.test(text);
   if (!named && recommend && !explicitlyOwn && !/обязател|придется|нужно ли|надо ли/u.test(text)) {
@@ -167,18 +169,28 @@ export async function answerEquipmentQuestion(env: Env, state: SessionState, mes
         sources: facts.flatMap(f => f ? [f.source] : []), discussion: { kind: "routers", features: [], shownIds: routers.map(r => r.id) } };
     }
   }
-  const adapter = computerAdapter(text);
-  if (adapter) return { reply: adapter, sources: [] };
   const measurements = compareMeasurements(text);
   if (measurements) return { reply: measurements, sources: [] };
+  const adapter = !clientConnections && computerAdapter(text);
+  if (adapter) return { reply: adapter, sources: [] };
   if (/(?:обязател|нужно|придется|заставят|можно|разреш).{0,35}(?:покупать|выкупать|купить|использовать свой|со своим|оставить свой)|(?:свои[мй]|моим|собственным) роутером/u.test(text) &&
       !named && !technical.test(text)) {
     const fact = (await catalogFacts(env, "Параметр", "Совместимый роутер абонента")).find(row => row.source.path === "PRODUCT_RAG.md");
     return { reply: "Можно подключиться со своим совместимым роутером. SkyNet указывает, что настроит его бесплатно. Чтобы сверить скорость портов с тарифом, напишите модель с наклейки.", sources: fact ? [fact.source] : [] };
   }
   const provider = asksAboutProviderDevice(text);
-  const usePrevious = provider || !explicitlyOwn && state.catalogDiscussion?.kind === "routers" ? recent : state.clientRouter?.model;
+  const catalogSubject = !explicitlyOwn && state.catalogDiscussion?.kind === "routers" &&
+    (recent || !clientConnections || devicePronoun.test(text));
+  const usePrevious = provider || catalogSubject ? recent : state.clientRouter?.model;
   const model = named ?? (contextual && !optical.test(text) ? usePrevious : undefined);
+  const revision = readDeviceRevision(text) ?? (model && model === state.clientRouter?.model ? state.clientRouter.hardware_revision : null) ??
+    (!named && !explicitlyOwn && model === recent ? state.catalogDiscussion?.hardwareRevision : null);
+  const router = model ? await getRouterSpecs(env.DB, model, revision) : null;
+  if (clientConnections && (!router || router.device_role === "router") && (!provider || !!model && !!router?.offer) &&
+      !(!model && catalogSubject && !recent)) {
+    const usesOwn = !provider && (model ? model === state.clientRouter?.model : !named && !recent);
+    return await answerClientConnections(env, state, text, router, usesOwn);
+  }
   if (!model) {
     if (provider && !optical.test(text)) return { reply: "Какую модель из каталога SkyNet вы рассматриваете? У роутеров различаются порты и Wi-Fi.", sources: [] };
     if (!named && !explicitlyOwn && devicePronoun.test(text) && state.catalogDiscussion?.kind === "routers" && !recent)
@@ -189,9 +201,6 @@ export async function answerEquipmentQuestion(env: Env, state: SessionState, mes
     const fact = /ntu[ -]?1l(?![a-z0-9-])/u.test(text) ? await equipmentFact(env, "eltex-ntu-1l") : undefined;
     return { reply, sources: fact ? [fact.source] : [] };
   }
-  const revision = readDeviceRevision(text) ?? (model === state.clientRouter?.model ? state.clientRouter.hardware_revision : null) ??
-    (!named && !explicitlyOwn && model === recent ? state.catalogDiscussion?.hardwareRevision : null);
-  const router = await getRouterSpecs(env.DB, model, revision);
   if (!named && provider && router && !router.offer)
     return { reply: "Какую модель из каталога SkyNet вы рассматриваете? Могу сверить её порты и Wi-Fi со скоростью вашего тарифа.", sources: [] };
   if (!router) return { reply: "Для этой модели или ревизии у меня нет подтверждённых характеристик. " + labelRequest, sources: [],

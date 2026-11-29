@@ -75,3 +75,31 @@ test("a router property is distinct from a wired endpoint, a tariff speed or a h
   assert.equal(facts.routerReportedWanMbps, 1000);
   assert.equal(facts.routerReportedLanMbps, 1000);
 });
+
+test("a label reported by the owner refreshes the quote's compatibility through the chat API", async () => {
+  for (const [tariff, message, model] of [
+    ["Т-400", "Продавец обещал 1200. Переписала с моей коробки: TP-Link Archer C50, AC1200. Какую скорость даст кабель?", "tp-link-archer-c50"],
+    ["Т-800", "Дома TP-Link TL-WR740N, версия 5. Ставили родителям. Проверите?", "tp-link-tl-wr740n"],
+  ]) {
+    const say = await chat();
+    await say("Санкт-Петербург, Демо-улица, дом 10.");
+    const before = await say("Беру " + tariff);
+    const checked = await say(message);
+    assert.equal(checked.state.resolvedAddress?.address?.id, "address-01");
+    assert.equal(checked.state.selectedTariffId, before.state.selectedTariffId);
+    assert.equal(checked.state.routerCheck?.router?.id, model);
+    assert.equal(checked.state.routerCheck?.cableLimitMbps, 100);
+    assert.ok(checked.cards.some(c => c.type === "router_check" && c.cableLimitMbps === 100));
+    for (const hypothetical of ["Продавец рекомендовал Cudy WR3000. Какую скорость даст кабель?", "У коллеги Cudy M3000, что получит компьютер по кабелю?"]) {
+      const shopping = await say(hypothetical);
+      assert.equal(shopping.state.routerCheck?.router?.id, model);
+      assert.equal(shopping.state.clientRouter?.model, checked.state.clientRouter?.model);
+      assert.deepEqual(shopping.state.selectedEquipmentIds, []);
+    }
+    const prep = await say("Сохраняю свой роутер, хочу форму.");
+    assert.equal(prep.actionRequired, "open_application_form");
+    const summary = prep.cards.find(c => c.type === "application_summary");
+    assert.equal(summary?.snapshot?.router.clientModel, checked.state.clientRouter?.model);
+    assert.equal(summary?.snapshot?.router.cableLimitMbps, 100);
+  }
+});
