@@ -63,12 +63,57 @@ export function quotedTariffPrice(statement: string): number | null {
 
 type Mention<T> = { value: T; start: number; end: number };
 
+const speedValue = "(?:(?:\\d{1,3}(?: \\d{3})+|\\d{1,5})(?:[.,]\\d{1,2})?(?:\\s*(?:мбит|мегабит[а-я]*|mbps|гбит|гигабит[а-я]*|gbps)(?:/с)?)?|(?:один\\s+)?гигабит(?:ный|ную|а)?|полгигабита|тысяч[ауи]?|сот(?:ку|ню|ня)|(?:двести|триста|четыреста|пятьсот|шестьсот|семьсот|восемьсот|девятьсот)(?:\\s+пятьдесят)?|пятьдесят|сто)";
+const speedAtStart = new RegExp("^(" + speedValue + ")(?![0-9а-яa-z])", "u");
+const differentUnit = /^\s*(?:₽|руб[а-я]*|р\.|тыс[.\s]|дн[а-я]*|ден[а-я]*|сут[а-я]*|недел[а-я]*|месяц[а-я]*|год[а-я]*|лет|час[а-я]*|минут[а-я]*|устройств[а-я]*|роутер[а-я]*|терминал[а-я]*|комплект[а-я]*|штук[а-я]*|порт[а-я]*|канал[а-я]*|гигабайт[а-я]*|мегабайт[а-я]*|гб|gb|мб)(?=$|[\s,.!?])/u;
+function readingInMbps(value: string): number {
+  if (/^(?:один\s+)?гигабит|^тысяч/u.test(value)) return 1000;
+  if (/^сот/u.test(value)) return 100;
+  const number = value.match(/^[\d ]+(?:[.,]\d+)?/u)?.[0];
+  if (number) return Number(number.replaceAll(" ", "").replace(",", ".")) * (/гбит|гигабит|gbps/u.test(value) ? 1000 : 1);
+  if (value === "полгигабита") return 500;
+  return value.split(/\s+/u).reduce((n, word) => n + quantityWords[word], 0);
+}
+
+/** Only a number serving as the target of a customer's order can replace the selected plan. */
+export function speedSelection(statements: string): {speeds: number[]; tentative: boolean; ambiguous: boolean} | undefined {
+  const speeds = new Set<number>();
+  let tentative = false;
+  let ambiguous = false;
+  const commands = /(?<![а-я])(?:меня[юе]м?|сменим|сменю|смените|замените|поменяйте|поменяем|поменяю|переходим|перехожу|перейдем|перейду|перейти|переключи(?:те)?|переключа(?:емся|юсь)|переведи(?:те)?|переводим|перевести|увеличьте|повысьте|снизьте|выбира(?:ю|ем)|выберите|беру|берем|возьм(?:у|ем)|подключи(?:те)?|оформи(?:те)?|оформляйте)(?![а-я])/gu;
+  for (const sentence of statements.split(/[;!?]|\.(?=\s|$)/u)) {
+    for (const command of sentence.matchAll(commands)) {
+      const before = sentence.slice(0, command.index);
+      if (/не\s+(?:стоит |хочу |надо |нужно |будем |буду )?$/u.test(before)) continue;
+      let tail = sentence.slice(command.index + command[0].length).trimStart();
+      tail = tail.replace(/^(?:(?:нас|меня|нам|мне|скорость|скорости|интернет|тариф|вариант|план|подключение|пожалуйста)\s+)*/u, "");
+      tail = tail.replace(new RegExp("^с\\s+" + speedValue + "\\s+на\\s+", "u"), "").replace(/^(?:на |до )?(?:тариф |вариант |скорость )?(?:на |до )?/u, "");
+      const target = speedAtStart.exec(tail);
+      if (!target) continue;
+      const rest = tail.slice(target[0].length);
+      if (differentUnit.test(rest) || /^(?:\s+за)?\s*(?:[×хx*]|\/(?!\s*\d))|^\s+(?:в месяц|ежемесячно|за (?:один |каждый )?(?:роутер|устройств|терминал))/u.test(rest)) continue;
+      // An unqualified “беру 3” could be a quantity or a payment period.
+      if (/^\d{1,2}$|^(?:180|365)$/u.test(target[1])) continue;
+      if (/рассматрива|раздумыва|прикидыва|может быть|может,|наверное|пока (?:дума|смотр)|(?:^|\s)(?:думаю|если|допустим|сравни[а-я]*|возможно|интересно)(?=$|[\s,])/u.test(before)) tentative = true;
+      speeds.add(readingInMbps(target[1]));
+      const other = /^\s*(?:(?:,?\s*или|либо|,?\s*а\s+может)\s+|[-/]\s*(?=\d|[а-я]))(?:на |до )?/u.exec(rest);
+      if (other) {
+        ambiguous = true;
+        const option = speedAtStart.exec(rest.slice(other[0].length));
+        if (option && !differentUnit.test(rest.slice(other[0].length + option[0].length))) speeds.add(readingInMbps(option[1]));
+      }
+    }
+  }
+  return speeds.size ? { speeds: [...speeds], tentative, ambiguous } : undefined;
+}
+
 function periodMentions(text: string): Mention<PeriodDays>[] {
   // "Т-400", currency amounts and the age of a router are not billing periods.
   const tokens =
     /(?<![а-яa-z0-9])(?:(30|90|180|365)\s*(?:дн[а-я.]*|ден[а-я]*|сут[а-я]*)|(?:по|на|за)\s+(30|90|180|365)(?![\dа-я]|[\s-]*(?:₽|руб|мбит))|(1|3|6|12|один|три|шесть|двенадцать)\s+месяц[а-я]*|(?:раз в |еже)?квартал[а-я]*|пол(?:года|угод[а-я]*)|(?:еже)?год(?:овой|овая|овых|овую)?(?![а-я])|(?:еже)?месячн[а-я]*|месяц(?![а-я]))/gu;
   const months: Record<string, PeriodDays> = { "1": 30, один: 30, "3": 90, три: 90, "6": 180, шесть: 180, "12": 365, двенадцать: 365 };
-  return [...text.matchAll(tokens)].map(m => {
+  const quantities = periodQuantities(text);
+  const simple = [...text.matchAll(tokens)].filter(m => !quantities.some(q => m.index + m[0].length > q.start && m.index < q.end)).map(m => {
     let value: PeriodDays = 30;
     if (m[1] || m[2]) value = Number(m[1] || m[2]) as PeriodDays;
     else if (m[3]) value = months[m[3]];
@@ -77,17 +122,40 @@ function periodMentions(text: string): Mention<PeriodDays>[] {
     else if (m[0].includes("год")) value = 365;
     return { value, start: m.index + (m[2] ? m[0].lastIndexOf(m[2]) : 0), end: m.index + m[0].length };
   });
+  return [...simple, ...quantities.flatMap(q => q.value ? [{...q, value: q.value}] : [])].sort((a,b) => a.start - b.start);
+}
+
+const quantityWords: Record<string, number> = {
+  один: 1, одна: 1, одну: 1, два: 2, две: 2, три: 3, четыре: 4, пять: 5, шесть: 6, семь: 7, восемь: 8, девять: 9,
+  десять: 10, одиннадцать: 11, двенадцать: 12, тринадцать: 13, четырнадцать: 14, пятнадцать: 15, шестнадцать: 16,
+  семнадцать: 17, восемнадцать: 18, девятнадцать: 19, двадцать: 20, тридцать: 30, сорок: 40, пятьдесят: 50,
+  шестьдесят: 60, семьдесят: 70, восемьдесят: 80, девяносто: 90, сто: 100, двести: 200, триста: 300, четыреста: 400,
+  пятьсот: 500, шестьсот: 600, семьсот: 700, восемьсот: 800, девятьсот: 900,
+};
+const quantityWord = "(?:" + Object.keys(quantityWords).sort((a,b) => b.length - a.length).join("|") + ")";
+const quantityPeriod = new RegExp("(?<![а-яa-z0-9])(?:на|за|вперед за|раз в|оплатить)\\s+(\\d{1,4}(?:[.,]\\d{1,2})?|полтора|" + quantityWord +
+  "(?:\\s+" + quantityWord + "){0,2})\\s*(месяц[а-я]*|день|дней|дня|дн\\.?|сут[а-я]*|недел[а-я]*|год[а-я]*|лет)(?![а-я])", "gu");
+const periodRange = new RegExp("(?:на|за)\\s+(?:\\d+|" + quantityWord + ")\\s*(?:-|или|либо)\\s*(?:\\d+|" + quantityWord +
+  ")\\s*(?:месяц|дн|ден|сут|недел|год|лет)", "u");
+function periodQuantities(text: string): Mention<PeriodDays | null>[] {
+  return [...text.matchAll(quantityPeriod)].map(match => {
+    const parts = match[1].split(/\s+/u).map(word => quantityWords[word]);
+    const place = (n: number) => n >= 100 ? 3 : n >= 20 ? 2 : 1;
+    const formed = parts.every((n,i) => n !== undefined && (!i || place(n) < place(parts[i-1])));
+    const count = /^\d/u.test(match[1]) ? Number(match[1].replace(",", ".")) : formed ? parts.reduce((a,b) => a+b,0) : 0;
+    let days = count;
+    if (match[2].startsWith("месяц")) days = ({1:30, 3:90, 6:180, 12:365} as Record<number, number>)[count] ?? 0;
+    else if (/год|лет/u.test(match[2])) days = count === 1 ? 365 : 0;
+    else if (match[2].startsWith("недел")) days = 0;
+    const value = [30,90,180,365].includes(days) ? days as PeriodDays : null;
+    return {value, start: match.index + match[0].indexOf(match[1]), end: match.index + match[0].length};
+  });
 }
 
 export function asksForUnlistedPeriod(text: string): boolean {
-  if (!/сколько|тариф|оплат|предоплат|плат[иеяж]|цен[ау]|стоимост|оформ|подключ/u.test(text)) return false;
-  for (const match of text.matchAll(/(?:на|за|сразу за|раз в|оплатить)\s+(\d{1,3}|два|четыре|пять|семь|восемь|девять|десять|одиннадцать)\s*(месяц|дн|сут|недел|год[а-я]*)/gu)) {
-    const amount = Number(match[1]);
-    if (match[2] === "месяц" && ![1, 3, 6, 12].includes(amount)) return true;
-    if ((match[2] === "дн" || match[2] === "сут") && ![30, 90, 180, 365].includes(amount)) return true;
-    if (match[2].startsWith("год") && amount !== 1 || match[2] === "недел") return true;
-  }
-  return false;
+  return (periodQuantities(text).some(q => q.value === null) || periodRange.test(text)) &&
+    (namedTariffs(text).length > 0 || selectsTariff(text) || !!speedSelection(text) ||
+      /сколько|тариф|срок|меня[юе]|поменя|смен[ияи]|переход|оплат|предоплат|плат[иеяж]|цен[ау]|стоимост|оформ|подключ|^(?:на|за)\s/u.test(text));
 }
 
 export function billingIntent(text: string) {

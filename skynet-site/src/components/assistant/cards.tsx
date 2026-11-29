@@ -2,6 +2,7 @@
 
 import { AlertTriangle, CheckCircle2, FileText, Router, ShieldAlert, Wifi } from "lucide-react";
 import { officialPages } from "./official-pages";
+import { QuoteEquipment } from "./quote-equipment";
 import type {
   ChatCard,
   ChatClientAction,
@@ -339,13 +340,8 @@ export function AssistantCards({
                       {card.snapshot.tariff.periodDays} дн.
                     </div>
                   )}
+                  <QuoteEquipment snapshot={card.snapshot} />
                   <div><strong>{card.snapshot.tariff.connectionFeeRub == null ? "Сумма выбранных услуг" : "К оплате при подключении"} · {formatMoney(card.snapshot.totalDueNowRub)}</strong></div>
-                  {card.snapshot.equipment.length > 0 && (
-                    <div>
-                      <span>Оборудование:</span>{" "}
-                      {card.snapshot.equipment.map((e) => e.model).join(", ")}
-                    </div>
-                  )}
                 </div>
               )}
               {card.missingFields.includes("ont_mode") && ontChoices(card.ontOffer)}

@@ -41,11 +41,13 @@ import {
   isStreetPlaceholder,
   readAddress,
   readProfile,
+  fileUpload,
   readWorkload,
   profileQuestion,
   ROUTER_QUESTION,
 } from "./language.ts";
 import { faqAnswer, offerReply, promotionAnswer } from "./replies.ts";
+import { workloadReason } from "../domain/workload.ts";
 import { CLASSIFIER_PROMPT, intentHints, topicSignals } from "./topics.ts";
 import { localTopic, relatedTopics } from "./faq-router.ts";
 import { reserveModelCall } from "../routes/quota.ts";
@@ -58,6 +60,7 @@ import {
   replacementTariff,
   normalizeTariff,
   selectsTariff,
+  speedSelection,
   replacementModel,
   uncertainDevice,
 } from "./commercial-intents.ts";
@@ -65,12 +68,12 @@ import { adviceForHomeNetwork, answerEquipmentQuestion, followsDeviceStatement }
 import { asksClientConnections } from "./client-connections.ts";
 import { applyRouterOrder, applyTerminalOrder, keepsOwnRouter, requestsOrderForm, routerOrder, terminalOrder } from "./equipment-order.ts";
 import { addTariffRouterWarning } from "./tariff-router-warning.ts";
-import { answerTotalQuestion } from "./quote-question.ts";
+import { answerTotalQuestion, asksBasketTotal, asksServiceEstimate, basketBillingText, basketPaymentAnswer } from "./quote-question.ts";
 import { speedAdvice } from "./speed-advice.ts";
 import { answerCatalogQuestion, withCatalogRequirements } from "./catalog-dialog.ts";
 import { answerPromotionInquiry, changesPromotionSubject, hasPromotionInquiry, promotionSubscriber } from "./promotion-consultation.ts";
 import { resolveAddress } from "../domain/address.ts";
-import { asksConnectionFee, tariffCatalogText } from "./tariff-consultation.ts";
+import { asksConnectionFee, plannedConnectionDate, tariffCatalogText } from "./tariff-consultation.ts";
 import { tvCatalogText } from "./tv-intent.ts";
 import { chosenOffer, clarifyUnrecognizedTurn, displayedOffers, explanationForQuestion, generalAdvice, wantsAdviceWithoutAddress, wantsCoverageForm } from "./conversation-help.ts";
 
@@ -622,9 +625,9 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   )
     return finish(SAFE_OUT_OF_SCOPE_REPLY);
   if (
-    /отлож|подумаю|все обдумать|пока (?:просто )?смотрю|не (?:надо |хочу )?отправл|вернусь (?:вечером|позже)/.test(
-      text,
-    )
+    /отлож|подумаю|все обдумать|пока (?:просто )?смотрю|вернусь (?:вечером|позже)/.test(text) ||
+    text.split(/[.!?;]/u).some(clause => /не (?:надо |хочу )?отправл/u.test(clause) &&
+      (!fileUpload.test(clause) || /заявк|заказ|форму|обращени/u.test(clause)))
   ) {
     return finish("Хорошо. Можно вернуться к подбору здесь, когда вам удобно.");
   }
@@ -636,6 +639,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const asking = !!speech.enquiry;
   const correctedTariff = replacementTariff(speech.statements);
   const names = correctedTariff ? [correctedTariff] : namedTariffs(text);
+  const speedOrder = speedSelection(speech.statements);
+  if (speedOrder?.tentative) return finish("Оставил текущие условия. Когда определитесь со скоростью, назовите выбранный вариант.");
   const hardwareRole = routerOrder(text, state);
   const terminal = terminalOrder(text);
   const wantsKeep = keepsOwnRouter(speech.statements) && hardwareRole.order?.kind !== "purchase" &&
@@ -650,7 +655,22 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     const amount = text.match(/(\d[\d ]*)\s*(?:₽|руб)/u)![1];
     order = { kind: "purchase", model: state.chosenRouterPurchaseId, price: Number(amount.replace(/ /g, "")) };
   }
-  const commit = (correctedTariff !== null || selectsTariff(speech.statements) || order?.kind === "purchase" && requestsOrderForm(text)) && names.length <= 1;
+  const commercialRouter = Boolean(order && order.kind !== "enquiry" || terminal);
+  const basketQuestion = asksBasketTotal(text) && (commercialRouter || !asksServiceEstimate(text, state));
+  const declaredBasket = basketQuestion && commercialRouter && names.length === 1 &&
+    namedTariffs(speech.statements).includes(names[0]) && billingIntent(speech.statements).periods.length === 1 &&
+    !/если|сравн|вместо|(?:^|\s)(?:не|или|либо)\s/u.test(speech.statements);
+  const commit = (correctedTariff !== null || !!speedOrder || selectsTariff(speech.statements) || declaredBasket || order?.kind === "purchase" && requestsOrderForm(text)) && names.length <= 1;
+  const billing = billingIntent(basketQuestion ? basketBillingText((commit || commercialRouter) && speech.statements ? speech.statements : text) : text);
+  const finishBasket = async (quoteState = result.state, hypothetical = false, conditionalPromo = false) => {
+    const summary = await basketPaymentAnswer(env, quoteState, today, conditionalPromo);
+    if (!quoteState.equipmentChangePending && !quoteState.pendingTerminalOrder && quoteState.selectedTariffId) {
+      routerOrderNote = "";
+      terminalOrderNote = "";
+    }
+    const prefix = conditionalPromo ? "Если условия акции подтвердятся, ориентир по корзине такой. " : hypothetical ? "Если взять этот вариант, расчёт будет таким. " : "";
+    return finish(prefix + summary);
+  };
   if (names.length > 1 && !asking && requestsOrderForm(text)) {
     result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
     return finish("Вы назвали несколько тарифов. Какой один указать в заявке? Можно написать название или нажать его карточку.");
@@ -686,7 +706,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const promoSubject = params.state.catalogDiscussion;
   const promoAddress = !!(promoSubject?.promotionIds?.length && addr?.street && addr.house && !names.length &&
     (!asking || /акци|промо|адрес|подключ/u.test(text)));
-  if ((!commit || asking && !names.length && /провер(?:им|ить|ьте) адрес/u.test(text)) && (promoAddress && !changesPromotionSubject(text) || hasPromotionInquiry(text, result.state))) {
+  if (!(commercialRouter && basketQuestion && names.length === 1) && (!commit || asking && !names.length && /провер(?:им|ить|ьте) адрес/u.test(text)) && (promoAddress && !changesPromotionSubject(text) || hasPromotionInquiry(text, result.state))) {
     let promoState = result.state;
     if (addr?.street && addr.house) {
       if (!locationChanged && !result.state.selectedTariffId && !/у сосед|если бы/u.test(text)) await run("resolve_address", {...addr});
@@ -714,14 +734,13 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   if (serviceQuestion && !/^(?:отправ|оформи|подай|проверь мой адрес)/u.test(text))
     return finish((await faqAnswer(env, serviceQuestion, text, result.state)).reply);
   if (asksForUnlistedPeriod(text)) {
-    if (commit || requestsOrderForm(text))
+    if (commit || requestsOrderForm(text) || !asking && state.selectedTariffId)
       result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
     return finish("Отдельная цена для такого срока в каталоге не указана. Могу сверить платёж за 30, 90, 180 или 365 дней, если такой период есть у вашего тарифа.");
   }
-  const commercialRouter = Boolean(order && order.kind !== "enquiry" || terminal);
   if (!commercialRouter && /(?:входит|включена?|включается|оплачивается|отдельно|бесплатн[а-я]*).{0,32}(?:покупка |стоимость )?(?:роутер|оборудован)|(?:покупка |стоимость )?(?:роутер|оборудован)[а-я]*.{0,28}(?:входит|включен|за отдельн|оплачивается отдельно)/u.test(text) && (names.length || /тариф|стоимость интернета|абонентск/u.test(text)))
     return finish("Покупка роутера рассчитывается отдельно от платежа за интернет-тариф. В смете появится выбранная вами модель по цене каталога. Можно подключиться и со своим совместимым роутером.");
-  const total = commercialRouter ? null : await answerTotalQuestion(env, result.state, text, today);
+  const total = commercialRouter || commit || names.length || billing.target ? null : await answerTotalQuestion(env, result.state, text, today);
   if (total) return finish(total);
   const consultSpeed = async () => {
     if (asksClientConnections(text)) return null;
@@ -764,7 +783,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const houseCoverage = asksAboutHouseCoverage(text) && !asksConnectionFee(text);
   const completingHouse = addr && (addr.house || addr.building) &&
     (nextAddressField(state.resolvedAddress) === "house" || nextAddressField(state.resolvedAddress) === "building");
-  const catalogAnswer = !commercialRouter && !commit && !houseCoverage && !completingHouse ? await answerCatalogQuestion(env, result.state, catalogText) : null;
+  const catalogAnswer = !commercialRouter && !commit && !houseCoverage && !completingHouse && !(basketQuestion && covered && names.length === 1) ? await answerCatalogQuestion(env, result.state, catalogText) : null;
   if (catalogAnswer) {
     if (catalogAnswer.asksForAddress) result.actionRequired = "clarify_address";
     result.state = { ...result.state, catalogDiscussion: catalogAnswer.discussion,
@@ -792,7 +811,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       text,
     ) && !/позже|пропус/.test(text);
   let tariffName = names.length === 1 ? names[0] : undefined;
-  const billing = billingIntent(text);
+  let tariffIdBySpeed: string | undefined;
   if (billing.rejected.includes(result.state.selectedPeriodDays ?? 30) && !billing.periods.length) {
     result.state = { ...result.state, selectedPeriodDays: null, confirmed: false,
       requiresTariffConfirmation: !!result.state.selectedTariffId || result.state.requiresTariffConfirmation };
@@ -801,6 +820,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   }
   const period =
     billing.target ??
+    (commit && !billing.hypothetical && billing.periods.length === 1 ? billing.periods[0] : undefined) ??
     (/оплат|сколько|стоимост|цен[ауы]|плат[еияё]|(?:на|за) (?:год|месяц|полгода|квартал)/.test(text)
       ? billing.periods[0]
       : undefined) ??
@@ -847,6 +867,26 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     );
   if (addr && !locationChanged && !/у сосед|по сосед/.test(text))
     await run("resolve_address", { ...addr });
+  if (speedOrder) {
+    const home = result.state.resolvedAddress;
+    if (home?.coverageStatus !== "demo_confirmed" || !home.zoneId) {
+      result.state = {...result.state, requiresTariffConfirmation: true, confirmed: false};
+      result.actionRequired = "clarify_address";
+      return finish("Напишите адрес подключения, чтобы проверить тариф с выбранной скоростью.");
+    }
+    const days = Number(period ?? result.state.selectedPeriodDays ?? 30) as PeriodDays;
+    const catalogue = await getAvailableOffers({db: env.DB, zoneId: home.zoneId, resolution: home, needs: result.state.needs, periodDays: days, currentDateIso: today});
+    const eligible = catalogue.availableTariffs.filter(candidate => candidate.canOrderDirectly &&
+      speedOrder.speeds.includes(candidate.tariff.download_mbps) && (!tariffName || normalizeTariff(candidate.tariff.name) === tariffName));
+    if (eligible.length !== 1 || speedOrder.ambiguous || speedOrder.speeds.length !== 1 || names.length > 1) {
+      result.state = {...result.state, requiresTariffConfirmation: true, confirmed: false};
+      result.cards.push(...eligible.slice(0, 3).map(item => evaluatedTariffToCard(item)));
+      return finish(eligible.length ? "Уточните один тариф для оформления. Выберите карточку или напишите его точное название." :
+        "По этому адресу не нашёл доступного тарифа с такой скоростью и сроком оплаты. Уточните выбранный тариф.");
+    }
+    tariffIdBySpeed = eligible[0].tariff.id;
+    tariffName = normalizeTariff(eligible[0].tariff.name);
+  }
   const pendingTerminal = terminal ?? (addr && result.state.pendingTerminalOrder?.mode ? result.state.pendingTerminalOrder : undefined);
   if (pendingTerminal) {
     const applied = await applyTerminalOrder(env, result.state, pendingTerminal);
@@ -988,7 +1028,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       "На наклейке домашнего роутера найдите строку Model. Какая там модель? Можно приложить фото или пропустить проверку.",
     );
   }
-  if (!commit && /акци|промо|хочу скай[н]?[еэ]т/.test(text)) {
+  if (!commit && !(commercialRouter && basketQuestion && tariffName) && /акци|промо|хочу скай[н]?[еэ]т/.test(text)) {
     const answer = await promotionAnswer(env, result.state, text);
     if (answer) {
       result.sources = answer.sources;
@@ -1044,7 +1084,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     return finish(await act({ type: "prepare_application" }));
   }
   if (commercialRouter && !tariffName && !addr && !wantsKeep)
-    return finish(result.state.selectedTariffId ? "" : result.state.resolvedAddress?.coverageStatus === "demo_confirmed"
+    return basketQuestion ? finishBasket() : finish(result.state.selectedTariffId ? "" : result.state.resolvedAddress?.coverageStatus === "demo_confirmed"
       ? "Теперь выберите интернет-тариф для вашего дома." : "Для проверки доступных тарифов напишите город, улицу и дом.");
   const asksPlans =
     /под[бо][а-я]* тариф|подобрать тариф|какие тариф|что подключить|сравни.{0,16}тариф|(?:вариант|тариф) подешевле|чем отлича|что (?:получу|дает).{0,18}доплат/.test(
@@ -1109,9 +1149,9 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       return finish(
         "Самый недорогой доступный базовый тариф для вашего дома — «" +
           lowest.tariff.name +
-          "», " +
+          "», до " + lowest.tariff.download_mbps + " Мбит/с, " +
           lowest.selectedPaymentRub +
-          " ₽ за 30 дней. Могу проверить цену при более долгой предоплате.",
+          " ₽ за 30 дней. " + (workloadReason(result.state.needs) ?? "Могу проверить цену при более долгой предоплате."),
       );
     }
   }
@@ -1138,6 +1178,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       )[0];
     if (closest) {
       result.cards.push(evaluatedTariffToCard(closest, true));
+      const reason = workloadReason(result.state.needs);
       return finish(
         "Самый недорогой базовый тариф для вашего дома при оплате за " +
           pickedPeriod +
@@ -1147,7 +1188,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
           closest.selectedPaymentRub +
           " ₽. Скорость до " +
           closest.tariff.download_mbps +
-          " Мбит/с.",
+          " Мбит/с." + (reason ? " " + reason : ""),
       );
     }
   }
@@ -1161,8 +1202,15 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       currentDateIso: today,
     });
     const tariff = [...options.availableTariffs, ...options.unavailableTariffs]
-      .find(item => normalizeTariff(item.tariff.name) === tariffName);
+      .find(item => tariffIdBySpeed ? item.tariff.id === tariffIdBySpeed : normalizeTariff(item.tariff.name) === tariffName);
     if (!tariff || !tariff.canOrderDirectly) {
+      const promo = tariff?.tariff.promotion;
+      if (basketQuestion && tariff?.isAvailableForAddress && promo && tariff.selectedPaymentRub != null &&
+          (tariff.promoStatus === "applicable" || tariff.promoStatus === "requires_check") &&
+          tariff.availabilityReason === tariff.unknownConditions.join(" ") &&
+          !(result.state.promotionSubscriber === "existing" && promo.new_subscriber_required) &&
+          (plannedConnectionDate(text, today) ?? today) <= promo.connect_by)
+        return finishBasket(applyTariffToSessionState(result.state, tariff.tariff.id, pickedPeriod), true, true);
       if (commit || orderFormRequested) result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
       return finish(
         tariff?.availabilityReason ?? "Этот тариф нельзя оформить по вашему адресу. Могу показать доступные варианты.",
@@ -1187,7 +1235,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       });
       const replies = [chosen];
       if (result.state.selectedTariffId === tariff.tariff.id) {
-        if (wantsKeep) routerOrderNote = await keepRouter();
+        if (wantsKeep || tariffIdBySpeed && state.keepCurrentRouter && result.state.routerCheck?.cableStatus === "ok" &&
+            !result.state.chosenRouterPurchaseId && !result.state.equipmentChangePending) routerOrderNote = await keepRouter();
         if (result.state.chosenRouterPurchaseId && !result.state.equipmentChangePending &&
             result.state.selectedEquipmentIds.includes(result.state.chosenRouterPurchaseId)) routerOrderNote = "";
         if (requestsOrderForm(text) && !result.state.equipmentChangePending) {
@@ -1196,8 +1245,9 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
             replies[0] = "Выбран тариф «" + tariff.tariff.name + "» до " + tariff.tariff.download_mbps + " Мбит/с на " + pickedPeriod + " дней.";
         }
       }
-      return finish(replies.join(" "));
+      return basketQuestion && !requestsOrderForm(text) && result.state.selectedTariffId === tariff.tariff.id ? finishBasket() : finish(replies.join(" "));
     }
+    if (basketQuestion) return finishBasket(applyTariffToSessionState(result.state, tariff.tariff.id, pickedPeriod), true);
     result.cards.push(evaluatedTariffToCard(tariff, true));
     return finish(offerReply(result.cards, result.state));
   }

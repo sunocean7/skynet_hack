@@ -97,6 +97,23 @@ function normalizeNumbers(text: string) {
 
 const cityWord = /(?<![а-я])(?:(?:санкт[- ]?)?петербург[ае]?|питер[ае]?|спб|выборг[ае]?)(?![а-я])/gu;
 const canonicalCity = (city: string) => /выборг/u.test(city) ? "Выборг" : "Санкт-Петербург";
+
+// A comma before the street can follow a remark, the housing type or a locality.
+// Only the last of those belongs in the structured address sent to the coverage desk.
+function localityComponent(raw?: string | null): string | null {
+  if (!raw) return null;
+  const text = raw.trim().replace(/[.!?]+$/u, "");
+  const known = [...text.matchAll(cityWord)];
+  if (known.length === 1 && (known[0][0] === text ||
+      /(?:^|\s)в\s+(?:(?:санкт[- ]?)?петербург[ае]?|питер[ае]?|спб|выборг[ае]?)(?:\s+(?:квартир[а-я]*|частн[а-я]* дом|дом))?$/u.test(text)))
+    return canonicalCity(known[0][0]);
+  const located = text.match(/(?:^|\s)(?:жив[уе]м?|прожива[юе]м?|у нас|у меня|квартира|частный дом) в ([а-я][а-я-]{2,35})(?:\s+(?:квартир[а-я]*|дом))?$/u)?.[1];
+  const candidate = located ?? text;
+  if (!/^[а-я][а-я-]{1,34}(?: [а-я][а-я-]{1,34})?$/u.test(candidate) ||
+      /(?:^|\s)(?:квартир[а-я]*|дом[аеу]?|город[аеу]?|улиц[а-я]*|корпус[а-я]*|адрес[а-я]*|друг[а-я]*|проверь[а-я]*|подключ[а-я]*|интересуюсь|вариант|выбор|привет|здравствуйте|хорошо|сейчас|у|я|мы|в|мне|надо|пока|хочу|давайте|спасибо|нуж[а-я]*)($|\s)/u.test(candidate))
+    return null;
+  return candidate;
+}
 const addressNoun = "(?<![а-я])(?:адрес[аеу]?|дом[еау]?|город[аеу]?|улиц[еуая])(?![а-я])";
 // Determine the object and polarity separately. Visitors can put the object
 // before or after a verb, qualify it, or refer to the earlier entry as «там».
@@ -277,14 +294,14 @@ export function readAddress(
   const cityName =
     explicitCity ??
     (replacementCity && !/^(?:улиц[аеу]|проспект|переулок|квартира|дом)$/u.test(replacementCity) ? replacementCity : null) ??
-    cityReply ??
+    localityComponent(cityReply) ??
     (cityAtCoverage && !/^(?:доме|городе|квартире|корпусе|районе|деревне|поселке)$/u.test(cityAtCoverage) ? cityAtCoverage : null) ??
-    (place && !/^(квартире|доме|здании|офисе|договоре|заявке|корпусе|объявлении|чате|адресе|городе)$/.test(place) ? place : null) ??
+    (place && !/^(?:здании|офисе|договоре|заявке|объявлении|чате)$/.test(place) ? localityComponent(place) : null) ??
     (leadCity && !/район|област[ьи]|округ/u.test(leadCity) &&
     !/^(адрес|вот адрес|мой адрес|улица|квартира|привет|дом|добрый|добрый день|хорошо|давайте|здравствуйте)$/.test(
       leadCity,
     )
-      ? leadCity
+      ? localityComponent(leadCity)
       : null);
   const locality =
     cityName &&

@@ -10,6 +10,7 @@ import type {
 } from "../types.ts";
 import { isPromoExpired, validCatalogDate } from "./date.ts";
 import { publishedRubles } from "./money.ts";
+import { workloadReason } from "./workload.ts";
 
 interface TariffRow {
   raw_json: string;
@@ -294,13 +295,8 @@ export async function getAvailableOffers(params: {
     } else if (needs?.highResVideo && needs.simultaneousCalls) {
       recommendedAlternative = standard.find((item) => item.tariff.download_mbps > primary.tariff.download_mbps) ?? null;
     }
-    primary.explanationBullets.unshift(needs?.largeDownloads
-      ? "Большие игры и файлы скачаются быстрее, даже когда домашние смотрят видео."
-      : target > 100
-        ? "Запас скорости нужен для нескольких видеозвонков и просмотров одновременно."
-        : primary.tariff.download_mbps >= 100
-          ? "Для обычных звонков и просмотра кино достаточно начальной скорости. Быстрее заметнее при скачивании больших файлов."
-          : "Это наиболее быстрый доступный вариант в заданном бюджете.");
+    const reason = needs && workloadReason(needs);
+    if (reason) primary.explanationBullets.unshift(reason);
   }
   if (needs?.wantsPromo || !primary && needs?.requiredFeatures?.length) {
     const promo = bookable.find((item) => item.tariff.type === "promo" && item.tariff.download_mbps >= target);

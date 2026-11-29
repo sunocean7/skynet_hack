@@ -202,6 +202,9 @@ export interface NeedsProfile {
   simultaneousCalls: boolean | null;
   highResVideo: boolean | null;
   largeDownloads: boolean | null;
+  occasionalLargeDownloads?: boolean | null;
+  fileUploads?: boolean | null;
+  lightBrowsing?: boolean | null;
   gaming: boolean | null;
   wantsPromo?: boolean | null;
   notes?: string | null;

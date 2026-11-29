@@ -1,0 +1,49 @@
+{
+  "TASK.md": {
+    "default": "CRLF",
+    "exceptions": []
+  },
+  "METRICS.md": {
+    "default": "CRLF",
+    "exceptions": [
+      35,
+      36,
+      37,
+      38,
+      39,
+      50
+    ]
+  },
+  "demo-data/addresses.json": {
+    "default": "CRLF",
+    "exceptions": []
+  },
+  "demo-data/tariffs.json": {
+    "default": "CRLF",
+    "exceptions": []
+  },
+  "demo-data/routers.json": {
+    "default": "CRLF",
+    "exceptions": []
+  },
+  "demo-data/zones.json": {
+    "default": "CRLF",
+    "exceptions": []
+  },
+  "TARIFS_RAG.md": {
+    "default": "CRLF",
+    "exceptions": []
+  },
+  "PRODUCT_RAG.md": {
+    "default": "CRLF",
+    "exceptions": []
+  },
+  "audit/visitor-check/cases.txt": {
+    "default": "LF",
+    "exceptions": []
+  },
+  "audit/visitor-check/rubric.md": {
+    "default": "LF",
+    "exceptions": []
+  }
+}

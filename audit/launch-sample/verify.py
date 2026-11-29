@@ -14,14 +14,14 @@ def sha(data):
     return hashlib.sha256(data).hexdigest()
 
 
-def verify(folder, evidence, expected_seal):
+def verify(folder, evidence, expected_seal, rating_file=None):
     material = (folder / "seal.json").read_bytes()
     assert sha(material) == expected_seal, "wrong seal"
     seal = json.loads(material)
     for name, digest in seal["freeze"].items():
         assert sha((folder / name).read_bytes()) == digest, name
     cases = [json.loads(s) for s in (folder / "cases.jsonl").read_text(encoding="utf8").splitlines()]
-    with (folder / "ratings.tsv").open(encoding="utf8", newline="") as f:
+    with (rating_file or folder / "ratings.tsv").open(encoding="utf8", newline="") as f:
         ratings = list(csv.DictReader(f, delimiter="\t"))
     ids = [b["id"] for b in cases]
     assert len(set(ids)) == len(cases) == seal["scenarios"] == 100
@@ -97,5 +97,6 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser()
     parser.add_argument("evidence", type=Path)
     parser.add_argument("--seal", required=True)
+    parser.add_argument("--ratings", type=Path)
     args = parser.parse_args()
-    print(json.dumps(verify(HERE, args.evidence, args.seal), ensure_ascii=False, indent=2))
+    print(json.dumps(verify(HERE, args.evidence, args.seal, args.ratings), ensure_ascii=False, indent=2))

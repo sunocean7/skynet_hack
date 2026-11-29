@@ -1,4 +1,5 @@
 import { prepareApplication } from "../domain/applications.ts";
+import { publishedRubles } from "../domain/money.ts";
 import { getPaymentForPeriod, getConnectionFeeRub } from "../domain/tariffs.ts";
 import { catalogFacts, catalogParagraphs } from "../rag/catalog-facts.ts";
 import type { CatalogDiscussion, CatalogEstimate, ChatSourceRef, Env, SessionState } from "../types.ts";
@@ -86,26 +87,62 @@ export async function serviceEstimateAnswer(env: Env, estimate: CatalogEstimate,
   return {reply: "Справочный расчёт по каталогу.\n" + lines.join("\n"), sources, discussion};
 }
 
-/** An informational preview uses the same snapshot as checkout and never commits the order. */
-export async function answerTotalQuestion(env: Env, state: SessionState, text: string, date: string): Promise<string | null> {
-  if (asksServiceEstimate(text, state)) return null;
+export function asksBasketTotal(text: string): boolean {
   const total = /итого|итогов[а-я]* сумм|общ[а-я]* (?:сумм|стоимост)|во сколько (?:все |мне )?(?:обойдется|выйдет)|сколько.{0,25}(?:на старте|при подключении|получится в сумме|за все|платить сразу)|что входит в (?:расчет|сумму)|разбер[иите]*.{0,12}по (?:цене|сумме)/u;
-  if (!total.test(text) || /если|вместо|сравн|друг[а-я]* тариф|беру|выбираю/u.test(text)) return null;
+  const billingTime = /(?:перв|втор|следующ)[а-я]* (?:месяц|платеж|списани|продлен)|через (?:месяц|30 дней)|при продлении/u;
+  return total.test(text) || billingTime.test(text) && /сколько|обойдет|заплачу|платить|спишут|сумм|выйдет|посчита|како[йе].{0,30}(?:платеж|списание)/u.test(text);
+}
+
+/** Relative months describe when a bill arrives, not the internet prepayment period. */
+export function basketBillingText(text: string) {
+  return text.replace(/(?:перв|втор|следующ)[а-я]*\s+месяц[а-я]*|через (?:месяц|30 дней)/gu, " ");
+}
+
+/** Read the checkout snapshot after the customer's choices have been applied. */
+export async function basketPaymentAnswer(env: Env, state: SessionState, date: string, conditionalPromo = false): Promise<string> {
   if (!state.selectedTariffId)
-    return "Первый платёж зависит от тарифа, срока оплаты, подключения дома и выбранного оборудования. После выбора тарифа я смогу показать эти суммы отдельно.";
+    return "Какой тариф и срок оплаты посчитать? Можно назвать их для справки. В первый платёж войдут предоплата за интернет и выбранное оборудование.";
   const prepared = await prepareApplication(env.DB, state, date);
   const snap = prepared.snapshot;
-  if (!snap || prepared.missingFields.includes("valid_tariff"))
-    return "Пока не могу подтвердить итог по этим условиям. Проверьте адрес и выберите доступный тариф.";
+  const missing = new Set(prepared.missingFields);
+  if (missing.has("tariff_confirmation")) return "Какой тариф и срок оплаты взять для расчёта? Предыдущий выбор требует подтверждения.";
+  if (missing.has("address_confirmation")) return "Для расчёта по условиям дома уточните адрес подключения.";
+  if (missing.has("equipment_choice") || missing.has("equipment")) return "Для точного расчёта уточните выбранное оборудование и способ получения. Какую модель покупаете или арендуете?";
+  if (!snap || missing.has("valid_tariff") && !(conditionalPromo && snap.tariff.promotion)) return "Пока не могу подтвердить итог по этим условиям. " + (prepared.warnings[0] ?? "Уточните доступный тариф и срок оплаты.");
   const plan = snap.tariff;
+  if (plan.paymentRub == null) return "Платёж за выбранный срок в каталоге не указан.";
+  const rent = snap.totalEquipmentMonthlyRub;
   const details: string[] = [];
-  if (plan.promotion) details.push("пополнение для активации " + plan.promotion.activation_topup_rub + " ₽");
-  else if (plan.paymentRub != null) details.push("тариф «" + plan.name + "» за " + plan.periodDays + " дней — " + plan.paymentRub + " ₽");
-  if (plan.connectionFeeRub != null) details.push("подключение — " + plan.connectionFeeRub + " ₽");
-  if (snap.totalEquipmentPurchaseRub > 0) details.push("покупка оборудования — " + snap.totalEquipmentPurchaseRub + " ₽");
-  if (snap.totalEquipmentMonthlyRub > 0) details.push("аренда за первый месяц — " + snap.totalEquipmentMonthlyRub + " ₽");
-  let reply = "По выбранным позициям " + snap.totalDueNowRub + " ₽: " + details.join(", ") + ".";
-  if (plan.connectionFeeRub == null) reply += " Отдельная цена подключения для дома в справочнике не указана.";
-  if (!prepared.ready) reply += " Окончательный состав можно проверить, когда определимся с оборудованием.";
-  return reply;
+  if (plan.promotion) details.push("пополнение для активации «" + plan.name + "» — " + plan.paymentRub + " ₽");
+  else details.push("тариф «" + plan.name + "» за " + plan.periodDays + " дней — " + plan.paymentRub + " ₽");
+  if (plan.connectionFeeRub != null) details.push("разово за подключение — " + plan.connectionFeeRub + " ₽");
+  for (const item of snap.equipment) details.push(item.model + (item.acquisitionType === "rent" ? " в аренду — " : " в покупку — ") + item.priceRub + (item.acquisitionType === "rent" ? " ₽/мес." : " ₽ разово"));
+  const lines = ["При подключении по выбранным позициям — " + snap.totalDueNowRub + " ₽. В эту сумму входят " + details.join(", ").replace(/\.$/u, "") + "."];
+  if (plan.promotion) {
+    const promo = plan.promotion;
+    if (conditionalPromo) {
+      if (snap.address.promoEligibility !== "demo_eligible") lines.push("Участие этого дома в акции нужно подтвердить.");
+      if (promo.new_subscriber_required) lines.push("Ставка действует для новых абонентов.");
+      if (promo.promo_code_required) lines.push("Для подключения потребуется промокод.");
+    }
+    const monthly = publishedRubles(promo.monthly_price_rub);
+    const regular = publishedRubles(promo.after_promo_price_rub);
+    if (monthly != null) lines.push("Пока действует акция, начисления за месяц — " + (monthly + rent) + " ₽. Интернет списывается с пополненного баланса.");
+    if (promo.duration_months == null) lines.push("Продолжительность скидки не указана, поэтому сумму за второй месяц подтвердить нельзя.");
+    else lines.push("Скидка действует " + promo.duration_months + " мес.");
+    lines.push(regular == null ? "Ставка после акции не опубликована." : "После акции по тем же позициям — " + (regular + rent) + " ₽/мес.");
+  } else if (plan.periodDays === 30) {
+    lines.push("За следующий месяц — " + (plan.paymentRub + rent) + " ₽" + (rent ? " (" + plan.paymentRub + " ₽ за интернет и " + rent + " ₽ за аренду)." : " за интернет."));
+  } else {
+    lines.push("Во втором месяце — " + rent + " ₽" + (rent ? " за аренду." : ".") + " Интернет за этот месяц уже оплачен. При следующем продлении через " + plan.periodDays + " дней — " + plan.paymentRub + " ₽ за тариф." + (rent ? " Аренда по-прежнему оплачивается ежемесячно." : ""));
+  }
+  if (plan.connectionFeeRub == null) lines.push("Отдельная цена подключения (монтажа) для дома в справочнике не указана.");
+  if (missing.has("ont_mode")) lines.push("Для полного итога уточните, у вас свой оптический терминал или посчитать его покупку либо аренду?");
+  if (missing.has("router_decision")) lines.push("Для полного итога уточните, оставляете свой роутер или посчитать покупку?");
+  return lines.join(" ");
+}
+
+export async function answerTotalQuestion(env: Env, state: SessionState, text: string, date: string): Promise<string | null> {
+  if (!asksBasketTotal(text) || asksServiceEstimate(text, state) || /если|вместо|сравн|друг[а-я]* тариф/u.test(text)) return null;
+  return basketPaymentAnswer(env, state, date);
 }

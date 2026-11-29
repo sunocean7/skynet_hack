@@ -9,7 +9,6 @@ const data = name => JSON.parse(readFileSync(new URL("../demo-data/" + name + ".
 const tariffs = data("tariffs").tariffs.filter(plan => plan.zone_id === "spb-apartment" && plan.technology === "Ethernet" &&
   plan.type === "standard" && plan.status === "published");
 const routers = data("routers").routers.filter(device => device.device_role === "router" && device.offer?.price_rub != null);
-const env = { DB: createApiTestDb(), DEMO_DATE_OVERRIDE: "2026-11-29" };
 const start = "Санкт-Петербург, улица Липовых Аллей, дом 10. Живу один, работаю из дома.";
 
 const paths = [
@@ -28,9 +27,15 @@ const paths = [
   { id: "withdraw-purchase", buy: false, messages: (plan, days, router) => [
     "Выбираю " + plan.name + " на " + days + " дней.", "Добавьте к заявке " + router.model + ".",
     "Передумал покупать роутер. Оставляю свой."] },
+  { id: "unagreed-price", clarify: true, messages: (plan, days, router) => [
+    "Выбираю " + plan.name + " на " + days + " дней.", "Куплю " + router.model + " за " + (router.offer.price_rub - 500) + " рублей."] },
+  { id: "unresolved-replacement", clarify: true, messages: (plan, days, router) => [
+    "Выбираю " + plan.name + " на " + days + " дней.", "Добавьте " + router.model + ".",
+    "Передумал. Замените на другой роутер. Модель пока не выбрал."] },
 ];
 
 async function chatSession() {
+  const env = { DB: createApiTestDb(), DEMO_DATE_OVERRIDE: "2026-11-29" };
   const opened = await handleApiRequest(new Request("https://checkout.test/api/session", {method: "POST", body: "{}"}), env);
   assert.equal(opened.status, 201);
   const {sessionId, sessionToken} = await opened.json();
@@ -49,7 +54,7 @@ const totals = {};
 const mismatches = [];
 const clarificationExamples = {};
 for (const path of paths) {
-  const counts = totals[path.id] = { correct: 0, needsClarification: 0, wrongReady: 0 };
+  const counts = totals[path.id] = { correct: 0, correctlyStopped: 0, unexpectedStop: 0, wrongReady: 0 };
   for (const tariff of tariffs) for (const days of [30, 90, 180, 365]) for (const router of routers) {
     const say = await chatSession();
     await say(start);
@@ -57,22 +62,23 @@ for (const path of paths) {
     const result = await say({type: "prepare_application"});
     const card = result.cards.find(card => card.type === "application_summary");
     if (!card?.ready) {
-      counts.needsClarification++;
+      if (path.clarify) counts.correctlyStopped++;
+      else counts.unexpectedStop++;
       clarificationExamples[path.id] ??= {tariff: tariff.id, days, router: router.id, reply: result.reply, missing: card?.missingFields};
       continue;
     }
     const quote = card.snapshot, devices = quote.equipment.map(item => item.id);
     const expected = tariff.payments_rub["days_" + days] + (path.buy ? router.offer.price_rub : 0);
-    const correct = quote.address.id === "address-film-10" && quote.tariff.id === tariff.id &&
+    const correct = !path.clarify && quote.address.id === "address-film-10" && quote.tariff.id === tariff.id &&
       quote.tariff.periodDays === days && quote.totalDueNowRub === expected &&
       (path.buy ? devices.length === 1 && devices[0] === router.id : devices.length === 0);
     if (correct) counts.correct++;
     else {
       counts.wrongReady++;
-      mismatches.push({path: path.id, tariff: tariff.id, days, router: router.id, expected, actual: quote.totalDueNowRub, devices});
+      mismatches.push({path: path.id, tariff: tariff.id, days, router: router.id, expected: path.clarify ? "clarification" : expected, actual: quote.totalDueNowRub, devices});
     }
   }
 }
 console.log(JSON.stringify({totals, mismatches, clarificationExamples}, null, 2));
-if (mismatches.length || Object.values(totals).some(result => !result.correct && !result.needsClarification) ||
-    totals.buttons.needsClarification) process.exitCode = 1;
+if (!tariffs.length || !routers.length || mismatches.length || Object.values(totals).some(result => result.unexpectedStop))
+  process.exitCode = 1;

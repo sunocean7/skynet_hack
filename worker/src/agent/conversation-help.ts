@@ -1,4 +1,5 @@
 import type { ChatCard, SessionState } from "../types.ts";
+import { workloadReason } from "../domain/workload.ts";
 
 export function wantsCoverageForm(text: string, state: SessionState): boolean {
   const address = state.resolvedAddress;
@@ -36,11 +37,12 @@ export function wantsAdviceWithoutAddress(text: string): boolean {
 
 export function generalAdvice(state: SessionState): string {
   const n = state.needs;
-  if (n.largeDownloads)
+  if (n.largeDownloads && !n.fileUploads)
     return "Если часто скачиваете большие игры или рабочие файлы, более быстрый тариф сократит ожидание. Для ориентира, файл 10 ГБ при 100 Мбит/с скачивается примерно за 13 минут в идеальных условиях, при 400 Мбит/с — примерно за 3–4 минуты. Доступную скорость и цену проверю, когда будете знать адрес.";
-  if (n.simultaneousCalls || n.highResVideo || n.gaming)
-    return "Для звонков, просмотра кино или онлайн-игры можно начать с ориентира в 100 Мбит/с. Более высокая скорость пригодится, если несколько человек одновременно смотрят видео и скачивают большие файлы. Когда знаете дом, я смогу назвать доступные тарифы и их цены.";
-  return "Для переписки и просмотра сайтов обычно хватает начальной скорости. При выборе ещё имеет значение, сколько человек будет пользоваться интернетом одновременно. Стоимость и возможность подключения зависят от дома.";
+  const reason = workloadReason(n);
+  return reason
+    ? reason + " Доступные тарифы и цену смогу проверить по улице и номеру дома."
+    : "Что дома чаще всего делают одновременно? Это поможет подобрать скорость. Стоимость подключения зависит от дома.";
 }
 
 // Short fragments like «зачем?» refer to the last question. All context here consists

@@ -2,9 +2,25 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { runChatTurn } from "../src/agent/orchestrator.ts";
 import { prepareApplication, createInitialSessionState } from "../src/domain/applications.ts";
-import { billingIntent, quotedTariffPrice, replacementTariff, selectsTariff } from "../src/agent/commercial-intents.ts";
+import { asksForUnlistedPeriod, billingIntent, quotedTariffPrice, replacementTariff, selectsTariff, speedSelection } from "../src/agent/commercial-intents.ts";
 import type { ChatClientAction } from "../src/types.ts";
 import { createApiTestDb } from "./sqlite-d1.ts";
+
+test("Смена скорости выделяет целевое значение и сохраняет единицы других величин", () => {
+  for (const [text, mbps] of [
+    ["переключите с 250 на 1 000 мбит/с",1000], ["переведите на полгигабита на 180 дней",500],
+    ["меняем на 0,5 гбит/с",500], ["выбираю двести пятьдесят на год",250], ["переходим на сотку",100],
+  ] as const) assert.deepEqual(speedSelection(text)?.speeds, [mbps], text);
+  for (const text of ["меняем на 500/1000", "переключите на 500-1000", "оформите 500 или другой вариант"])
+    assert.equal(speedSelection(text)?.ambiguous, true, text);
+  for (const text of ["беру 1000 рублей", "меняем на 90 дней", "выбираю 365", "беру 250 устройств", "меняем бюджет на тысячу",
+    "оформите на год", "берем тысячу за роутер", "беру 3500 в месяц", "возьму роутер на 1000 мбит/с"]) {
+    assert.equal(speedSelection(text), undefined, text);
+  }
+  for (const text of ["меняем на два месяца", "оформите на 2,5 месяца", "хочу т-500 на четыре или шесть месяцев"])
+    assert.equal(asksForUnlistedPeriod(text),true,text);
+  assert.deepEqual(billingIntent("беру на триста шестьдесят пять дней").periods,[365]);
+});
 
 function conversation() {
   const db = createApiTestDb();

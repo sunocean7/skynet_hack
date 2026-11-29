@@ -133,9 +133,9 @@ export function terminalOrder(text: string): TerminalOrder | undefined {
     let ordering = false;
     let purchase = false;
     for (const clause of sentence.split(/,\s*|\s+и\s+|\s+(?:но|а)\s+/u)) {
-      if (tentative.test(clause)) { ordering = false; purchase = false; continue; }
+      if (tentative.test(clause) || /(?:^|\s)не хо(?:чу|тим) (?:купить|приобрести)/u.test(clause)) { ordering = false; purchase = false; continue; }
       if (/(?:куплю|купим|покупа[ею][а-я]*|покупк[ау]|приобрета[юе][а-я]*|в собственность|выкупа[ею][а-я]*)/u.test(clause) ||
-          /^\s*(?:купить|приобрести)\s/u.test(clause)) purchase = true;
+          /(?:^\s*|(?<![а-я])хо(?:чу|тим)\s+)(?:купить|приобрести)(?=$|[\s.!])/u.test(clause)) purchase = true;
       if (buying.test(clause) || purchase || /арендую|арендуем/u.test(clause)) ordering = true;
       const marker = /(?<![а-яa-z0-9])(?:терминал[а-я]*|оптическ[а-я]+\s+терминал[а-я]*|ont|онт|eltex)(?![а-яa-z0-9])/u.exec(clause);
       if (!marker || keepPurchase.test(clause)) continue;

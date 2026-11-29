@@ -135,6 +135,9 @@ export function readProfile(
   return out;
 }
 
+// An explicit destination identifies the direction even in shorthand like «архивы в облако».
+export const fileUpload = /выгру[зж]|(?:отправ|пересыла|переда|зали(?:в|ть)|сохраня|копиру|загру[зж])[^.!?,;]{0,45}(?:в облако|на (?:сервер|диск|хостинг)|заказчику|коллеге)|(?:в облако|на сервер)[^.!?,;]{0,30}(?:отправ|пересыла|выгру[зж]|загру[зж]|копиру)|(?:архив[а-я]*|файл[а-я]*|копи[июя]|фото|видео)\s+в облако|(?:отправ|пересыла)[а-я]*\s+(?:(?:тяжел|больш|крупн|рабоч)[а-я]*\s+)?(?:архив|файл)/u;
+
 export function readWorkload(text: string, state: SessionState): Partial<SessionState["needs"]> {
   const out: Partial<SessionState["needs"]> = {};
   const callCount = text.match(
@@ -145,15 +148,17 @@ export function readWorkload(text: string, state: SessionState): Partial<Session
       PEOPLE_WORDS[callCount[1]] ?? Number(callCount[1]);
   const topics = {
     simultaneousCalls:
-      /созвон|созванива|зум|zoom|видеозвон|видеосвяз|конференц|работ[а-я]* (?:иногда |часто )?(?:из дом|дома|на дому|(?:на )?удален)|удаленк|трансляц/,
-    highResVideo: /4[кk]|кино|фильм|сериал|стрим|видео(?!звон|связ|конфер|монтаж|редактор|материал|камер|наблюден|домофон)|телевиз|ютуб|youtube/,
+      /созвон|созванива|зум|zoom|(?:видео|аудио|интернет-?)звон|видеосвяз|звон(?:ки|ю|им|ить) (?:в мессенджер|через интернет|по (?:видео|интернет|скайп)|родител|родн|маме)|(?:обычн|прост)[а-я]* звонк|конференц|работ[а-я]* (?:иногда |часто )?(?:из дом|дома|на дому|(?:на )?удален)|удаленк|трансляц/,
+    highResVideo: /4[кk]|кино|фильм|сериал|стрим|видео(?!звон|связ|конфер|монтаж|редактор|материал|камер|наблюден|домофон)|телевиз|ютуб|youtube|netflix|нетфликс/,
     largeDownloads:
-      /скач(?:ива|ать|аю|аем)|кача|загру[зж]|выгру[зж]|файл[а-я]* (?:по|весом)|гигабайт|торрент|(?:архив|файл|исходник)[^.!?]{0,30}\d\s*(?:гб|gb|тб|tb)/,
+      /скач(?:ив|ать|аю|аем)|кача|загру[зж]|файл[а-я]* (?:по|весом)|гигабайт|торрент|(?:архив|файл|исходник)[^.!?]{0,30}\d\s*(?:гб|gb|тб|tb)/,
     gaming: /игр(?:[аыуео]|(?![а-я]))|гейм|приставк|консол/,
+    fileUploads: fileUpload,
+    lightBrowsing: /почт[ауыеой](?![а-я]*\s+[^\s,;]*@)|новост|соцсет|мессендж|переписк|прогноз погод|форум|браузер|читать сайт|чита[юет]+ (?:в интернете|статьи)|заказыват[а-я]* (?:товары|продукты)/u,
   };
   // A correction in a later clause supersedes the old preference. A negative
   // in a different clause must never suppress an activity the household does use.
-  for (const clause of text.split(/[,.!?;]|\s+(?:но|зато|хотя|теперь)\s+|\s+и\s+(?=(?:не |смотр|скачива[юе]|кача[юе]|игра[юе]|загружа[юе]|созван))/u)) {
+  for (const clause of text.split(/,(?!\d)|\.(?!\d)|[!?;]|\s+(?:но|зато|хотя|теперь)\s+|\s+и\s+(?=(?:не |смотр|скач|кача|игра[юе]|загру[зж]|отправ|выгру[зж]|созван))/u)) {
     for (const key of Object.keys(topics) as (keyof typeof topics)[]) {
       const expression = topics[key];
       const match = expression.exec(clause);
@@ -161,27 +166,34 @@ export function readWorkload(text: string, state: SessionState): Partial<Session
       const before = clause.slice(0, match.index);
       const after = clause.slice(match.index + match[0].length);
       // A game or a film mentioned as the file being downloaded describes one activity.
-      if ((key === "gaming" || key === "highResVideo") && topics.largeDownloads.test(before)) continue;
+      if ((key === "gaming" || key === "highResVideo") && (topics.largeDownloads.test(before) || fileUpload.test(clause))) continue;
+      if (key === "largeDownloads" && fileUpload.test(clause)) continue;
       const deniedBefore = /(?:^|\s)(?:без|никаких|ни|нет|перестал[аи]?|не(?:\s+(?:смотр[июяа][а-я]*|обожаю|люб[а-я]*|интересу[а-я]*|нуж[а-я]*|бывает|буд[а-я]*|планиру[а-я]*|использу[а-я]*))?)\s*(?:(?:больш[а-я]*|крупн[а-я]*|тяжел[а-я]*|онлайн)\s+)?$/u.test(before) ||
         /^\s*(?:без|никаких|ни)\s/u.test(clause);
-      const deniedAfter = /^[а-яa-z]*\s+(?:(?:больш[а-я]*|крупн[а-я]*|тяжел[а-я]*|файл[а-я]*|игр[а-я]*|пока|больше|у нас|вообще|почти|мне|много|тоже)\s+)*(?:нет|никогда не|не\s+(?:нуж|интересу|планир|смотр|скачи|кача|игра|быва|использ|буд))/u.test(after);
+      const deniedAfter = /^[а-яa-z]*\s+(?:(?:больш[а-я]*|крупн[а-я]*|тяжел[а-я]*|файл[а-я]*|игр[а-я]*|пока|больше|у нас|вообще|почти|мне|много|тоже)\s+)*(?:нет|никогда не|не\s+(?:нуж|интересу|планир|смотр|скачи|кача|игра|быва|использ|буд|отправ|выгру|чита))/u.test(after);
       if (key === "largeDownloads") {
         // A chat attachment, the occasional spreadsheet and a 90 GB game are different workloads.
-        const modest = /(?:ничего|ничто) (?:тяжел|больш|крупн)|(?:без|никаких|нет) (?:больш|тяжел|крупн)|(?:файлы|архивы|игры|обновления).{0,20}(?:не загружа|не скачи|не кача)|(?:редко|изредка|пару (?:фото|раз)|небольш|маленьк|почти не|документ|табличк|текстов[а-я]* файл)/u.test(clause);
-        const bulk = /больш|много|крупн|тяжел|часто|постоян|игр|кино|фильм|сериал|торрент|гигабайт|\d\s*гб|каждый день|рабочи[ех] архив/u.test(clause);
-        out[key] = !deniedBefore && !deniedAfter && !modest && bulk;
+        const modest = /(?:ничего|ничто) (?:тяжел|больш|крупн)|(?:без|никаких|нет) (?:больш|тяжел|крупн)|(?:небольш|маленьк|почти не|пару фото|табличк|текстов[а-я]* файл)/u.test(clause);
+        const rare = /редк[оаи]|изредка|иногда|нечасто|раз в (?:месяц|квартал|год)|пару раз/u.test(clause);
+        const bulk = /больш|много|крупн|тяжел|игр|кино|фильм|сериал|торрент|гигабайт|\d\s*(?:гб|gb|тб|tb)|рабочи[ех] архив/u.test(clause);
+        const download = !deniedBefore && !deniedAfter && !modest;
+        out[key] = download && !rare && (bulk || /часто|постоян|каждый день/u.test(clause) && !/документ/u.test(clause));
+        out.occasionalLargeDownloads = download && bulk && rare;
+      } else if (key === "fileUploads") {
+        out[key] = !deniedBefore && !deniedAfter && !/не (?:отправ|пересыла|переда|выгру[зж]|загру[зж]|копиру|залива)/u.test(clause);
       } else {
         out[key] = !deniedBefore && !deniedAfter;
       }
     }
   }
   const exclusive = /(?<!не )только|исключительно/u.test(text);
-  const lightUse = /почт[ауыеой](?![а-я]*\s+[^\s,;]*@)|новост|соцсет|мессендж|форум|браузер|читать сайт|чита[юет]+ (?:в интернете|статьи)|заказыват[а-я]* (?:товары|продукты)/u.test(text);
-  if (lightUse || exclusive && Object.keys(out).length) {
+  if (out.lightBrowsing || exclusive && Object.keys(out).length) {
     for (const key of Object.keys(topics) as (keyof typeof topics)[]) {
       if (!(key in out) && (exclusive || state.needs[key] == null)) out[key] = false;
     }
   }
+  if (exclusive && out.largeDownloads === false && out.occasionalLargeDownloads == null)
+    out.occasionalLargeDownloads = false;
   if (out.simultaneousCalls === false && (out.simultaneousCallsCount || state.needs.simultaneousCallsCount))
     out.simultaneousCallsCount = 0;
   return out;

@@ -162,6 +162,86 @@ test("Терминал, заказанный до проверки адреса,
   assert.deepEqual(saved.equipment.map(item => item.id), ["eltex-ntu-1l"]);
 });
 
+test("Разговорная смена скорости и периода сохраняет аренду и подходящий собственный роутер в SQLite", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, Демо-улица, дом 20, корпус 1. Мой роутер Archer C64.");
+  await chat.say({type:"select_tariff", tariffId:"spb-t250", periodDays:90});
+  await chat.say({type:"keep_current_router"});
+  await chat.say("Выбираю 250 на 90 дней и терминал в аренду.");
+  const old = await chat.quote();
+  await chat.say("Приехал сосед, он монтирует видео. Меняем на тысячу на 30 дней, аренда остаётся. Готов оформить.");
+  const stale = await chat.post("applications", {consent:true, customerName:"Гость", customerPhone:"+70000000001",
+    idempotencyKey:"old-speed", quoteVersion:old.quoteVersion});
+  assert.equal(stale.status, 409);
+  const saved = await submitCurrentSelection(chat);
+  assert.deepEqual([saved.tariff.id,saved.tariff.periodDays,saved.tariff.paymentRub,saved.totalDueNowRub], ["spb-t1000",30,2000,2100]);
+  assert.deepEqual(saved.equipment.map(x=>[x.id,x.acquisitionType,x.priceRub]), [["eltex-ntu-1l","rent",100]]);
+  assert.equal(saved.router.keepCurrentRouter, true);
+  assert.match(saved.router.clientModel ?? "", /c64/iu);
+});
+
+test("Неоднозначная или отсутствующая скорость блокирует старую форму; мысли вслух и вопрос её не изменяют", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, Демо-улица, дом 20, корпус 1.");
+  await chat.say({type:"select_tariff", tariffId:"spb-t250", periodDays:90});
+  await chat.say({type:"set_ont_mode", ontMode:"rent"});
+  const old = await chat.quote();
+  for (const question of ["Если перейду на гигабит на 30 дней, сколько выйдет?", "Пока думаю, перейду на 500 на 30 дней."]) {
+    await chat.say(question);
+    assert.equal((await chat.quote()).quoteVersion, old.quoteVersion);
+  }
+  for (const instruction of ["Переключите на 500 или 1000 на месяц.", "Меняем на 750 Мбит на 30 дней."]) {
+    const turn = await chat.say(instruction);
+    assert.equal(turn.state.selectedPeriodDays, 90);
+    assert.equal(turn.state.selectedTariffId, "spb-t250");
+    assert.equal((await chat.quote()).ready, false);
+    const res = await chat.post("applications", {consent:true, customerName:"Гость", customerPhone:"+70000000001",
+      idempotencyKey:"ambiguous-speed", quoteVersion:old.quoteVersion});
+    assert.equal(res.status, 409);
+    await chat.say({type:"select_tariff", tariffId:"spb-t250", periodDays:90});
+  }
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"), 0);
+});
+
+test("Срок, указанный словами рядом с названием тарифа, доходит до базы; непубликуемый срок блокирует прежнюю форму", async () => {
+  const chat = await openChat();
+  await chat.say("СПб, Демо-улица, дом 20 корпус 1.");
+  await chat.say({type:"select_tariff",tariffId:"spb-t250",periodDays:30});
+  await chat.say({type:"set_ont_mode",ontMode:"client_has_ont"});
+  for (const [term, days] of [["один месяц",30],["шесть месяцев",180],["двенадцать месяцев",365],["год",365],["три месяца",90]] as const) {
+    const turn = await chat.say("Хочу Т-500 на " + term + ".");
+    assert.equal(turn.state.selectedPeriodDays, days);
+  }
+  const old = await chat.quote();
+  for (const term of ["два месяца","четыре месяца","пять месяцев"]) {
+    await chat.say("Хочу Т-500 на " + term + ".");
+    assert.equal((await chat.quote()).ready, false);
+    const res = await chat.post("applications", {consent:true, customerName:"Гость", customerPhone:"+70000000001",
+      idempotencyKey:"unknown-period", quoteVersion:old.quoteVersion});
+    assert.equal(res.status,409);
+  }
+  await chat.say("Хочу Т-500 на три месяца.");
+  const saved = await submitCurrentSelection(chat);
+  assert.deepEqual([saved.tariff.id,saved.tariff.periodDays,saved.totalDueNowRub], ["spb-t500",90,2850]);
+});
+
+test("Две доступные карточки с одной скоростью требуют выбора конкретного тарифа", async () => {
+  const chat = await openChat();
+  await chat.say("СПб, Демо-улица, дом 20 корпус 1.");
+  await chat.say({type:"select_tariff", tariffId:"spb-t250", periodDays:90});
+  await chat.say({type:"set_ont_mode", ontMode:"rent"});
+  const old = await chat.quote();
+  await chat.db.prepare("UPDATE tariffs SET download_mbps=1000, raw_json=json_set(raw_json,'$.download_mbps',1000) WHERE id='spb-t500'").run();
+  const choose = await chat.say("Переведите меня на 1 гигабит на месяц.");
+  assert.deepEqual(choose.cards.filter(c => c.type === "tariff").map(c => c.tariffId).sort(), ["spb-t1000","spb-t500"]);
+  assert.equal(choose.state.selectedPeriodDays,90);
+  assert.equal((await chat.quote()).ready,false);
+  assert.equal((await chat.post("applications", {consent:true, customerName:"Гость", customerPhone:"+70000000001",
+    idempotencyKey:"two-gigabit-plans", quoteVersion:old.quoteVersion})).status,409);
+  await chat.say({type:"select_tariff", tariffId:"spb-t1000", periodDays:30});
+  assert.equal((await submitCurrentSelection(chat)).totalDueNowRub,2100);
+});
+
 test("Тариф, срок и покупка из одного сообщения сохраняются вместе в заявке", async () => {
   const chat = await openChat();
   await chat.say("Санкт-Петербург, Демо-улица, дом 10. Интернет для мамы, никакого роутера у неё сейчас нет.");

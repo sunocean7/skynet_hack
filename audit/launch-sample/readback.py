@@ -59,14 +59,15 @@ def main():
     parser.add_argument("first", type=int)
     parser.add_argument("last", type=int)
     parser.add_argument("--compact", action="store_true")
+    parser.add_argument("--evidence", type=Path)
     args = parser.parse_args()
     cases = [json.loads(b) for b in (HERE/"cases.jsonl").read_text(encoding="utf8").splitlines()]
     directory = ROOT/".wrangler"/"audit"/"launch-sample"/args.revision
     with ExitStack() as stack:
-        if directory.is_dir():
+        if directory.is_dir() and args.evidence is None:
             load = lambda name: json.loads((directory/name).read_bytes())
         else:
-            archive = stack.enter_context(ZipFile(HERE/f"evidence-{args.revision[:7]}.zip"))
+            archive = stack.enter_context(ZipFile(args.evidence or HERE/f"evidence-{args.revision[:7]}.zip"))
             load = lambda name: json.loads(archive.read(name))
         if load("run.json")["revision"] != args.revision:
             raise ValueError("Recording revision differs")

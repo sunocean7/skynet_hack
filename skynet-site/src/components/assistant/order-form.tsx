@@ -2,6 +2,7 @@
 
 import { normalizePhone } from "../../../../shared/contact-phone";
 import { checkoutKey } from "../../../../shared/checkout-key";
+import { QuoteEquipment } from "./quote-equipment";
 import { useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import {
@@ -204,22 +205,9 @@ export function OrderForm({
               <span>Подключение дома:</span> {formatRub(snapshot.tariff.connectionFeeRub)}
             </div>
           )}
-          <div>
-            <span>Ваш роутер:</span>{" "}
-            {snapshot.router.customerProvidesLater ? "подключу свой позже" : snapshot.router.clientModel || "не указан"}
-            {snapshot.router.keepCurrentRouter ? " — оставляем текущий" : ""}
-          </div>
-          {snapshot.equipment.length > 0 && (
-            <div>
-              <span>Оборудование SkyNet:</span>{" "}
-              {snapshot.equipment
-                .map((e) => `${e.model} (${formatRub(e.priceRub)})`)
-                .join(", ")}
-            </div>
-          )}
+          <QuoteEquipment snapshot={snapshot} />
           <div><strong>{snapshot.tariff.connectionFeeRub == null ? "Сумма выбранных услуг" : "К оплате при подключении"} · {formatRub(snapshot.totalDueNowRub)}</strong></div>
           {snapshot.tariff.connectionFeeRub == null && <div>Отдельная стоимость подключения в справочнике не указана.</div>}
-          {snapshot.totalEquipmentMonthlyRub > 0 && <div>Аренда оборудования · {formatRub(snapshot.totalEquipmentMonthlyRub)}/мес</div>}
           {snapshot.tariff.promotion?.after_promo_price_rub != null && (
             <div>После акции · {formatRub(snapshot.tariff.promotion.after_promo_price_rub)}/мес</div>
           )}

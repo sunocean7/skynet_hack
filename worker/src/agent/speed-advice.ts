@@ -1,13 +1,20 @@
 import type { ChatCard, Env, NeedsProfile, SessionState } from "../types.ts";
 import { getAvailableOffers, getTariffById } from "../domain/tariffs.ts";
 import { billingIntent, namedTariffs, normalizeTariff } from "./commercial-intents.ts";
-import { readWorkload } from "./language.ts";
+import { fileUpload, readWorkload } from "./language.ts";
+import { workloadReason } from "../domain/workload.ts";
 import { evaluatedTariffToCard } from "./tools.ts";
 
 const activities = /почт|сообщени|новост|сайт|мессендж|видеозвон|созвон|зум|zoom|удал[её]н|видео|сериал|фильм|кино|4[кk]|ютуб|игр|скач|закач|выгру|архив|гигабайт|обновлен|простаив|подключен[а-я]* устройст|радио/u;
 const suitability = /хватит|достаточ|есть (?:ли )?смысл|нуж[а-я]* ли|стоит ли|зачем|переплат|переплач|замечу|почувств|ускор|что (?:изменится|даст)|имеет ли значение|какая скорость|сколько (?:мне |нам )?(?:нужно|надо) (?:мбит|мегабит)|подойд[её]т|потянет|за (?:какое|сколько) (?:время|минут)|сколько (?:времени |будет )?(?:скач|займ[её]т)|узк[а-я]* мест|снизит.{0,10}пинг/u;
 const hardwareQuestion = /роутер|маршрутизатор|модем|антенн|(?:^|\s)(?:wan|lan|ont|gpon|archer|cudy|deco)(?=\s|$)|wi[ -]?fi|вай[ -]?фа/u;
-const uploading = /выгру[зж]|исходящ|скорост[ьи] (?:на )?отдач|апло[ау]д|upload|(?:отправ|переда|залив|залить|загруз)[^.!?]{0,45}(?:в облако|на (?:сервер|диск|хостинг)|заказчику|коллеге)|отправ.{0,24}(?:архив|файл|гигабайт)/u;
+function isUpload(text: string): boolean {
+  return fileUpload.test(text) || /исходящ|скорост[ьи] (?:на )?отдач|апло[ау]д|upload/u.test(text);
+}
+
+function uploadTransfer(text: string, needs: Partial<NeedsProfile>): boolean {
+  return isUpload(text) || Boolean(needs.fileUploads && !/скач|из облака|с сервера/u.test(text));
+}
 
 function asksRecommendationReason(text: string): boolean {
   return /(?:почему|чем|зачем|из-за чего|по какой причине).{0,60}(?:подход|подойд|хватит|достаточ|рекоменд|совету|предложил|выбрали|именно (?:он|этот тариф|так[а-я]* скорост))|объясни[а-я]* (?:свой |этот )?выбор/u.test(text);
@@ -31,12 +38,11 @@ async function explainDiscussedPlan(env: Env, state: SessionState, text: string)
   if (!choices.length) return null;
   if (choices.length > 1) return {reply: "Какой из этих тарифов разобрать — " + choices.map(p => "«" + p!.name + "»").join(" или ") + "?", cards: []};
   const plan = choices[0]!;
-  const needs = {...state.needs, ...readWorkload(text, state)};
-  let reason = explain(needs, text);
-  if (needs.largeDownloads) reason += " Например, 10 ГБ на скорости " + plan.download_mbps +
+  const current = readWorkload(text, state);
+  const needs = {...state.needs, ...current};
+  let reason = explain(needs, text, current);
+  if (needs.largeDownloads && !needs.fileUploads && !workloadReason(current)) reason += " Например, 10 ГБ на скорости " + plan.download_mbps +
     " Мбит/с можно скачать примерно за " + minutes(10, plan.download_mbps) + " в идеальных условиях.";
-  else if (![needs.simultaneousCalls, needs.highResVideo, needs.gaming, needs.largeDownloads].some(Boolean))
-    reason = "Чтобы оценить, стоит ли вам брать такую скорость, подскажите, что дома происходит одновременно — созвоны, фильмы или большие загрузки?";
   return {reply: "У «" + plan.name + "» скорость до " + plan.download_mbps + " Мбит/с. " + reason, cards: []};
 }
 
@@ -91,23 +97,21 @@ async function comparePlans(env: Env, state: SessionState, text: string, date: s
   const difference = fast.selectedPaymentRub! - slow.selectedPaymentRub!;
   reply += difference > 0 ? " Доплата за «" + fast.tariff.name + "» — " + difference + " ₽ за тот же срок."
     : difference < 0 ? " Более быстрый вариант дешевле на " + Math.abs(difference) + " ₽ за тот же срок." : " Стоимость одинакова.";
-  if (size && !uploading.test(text)) reply += " Для скачивания " + size.amount + " " + size.unit + " при полной скорости: " +
+  if (size && !uploadTransfer(text, state.needs)) reply += " Для скачивания " + size.amount + " " + size.unit + " при полной скорости: " +
     choices.map(row => row.tariff.name + " — около " + minutes(size.gigabytes, row.tariff.download_mbps)).join(", ") +
     ". Время увеличится, если сервер, кабель или устройство медленнее.";
   else if (size) reply += " Скорость отдачи в каталоге не опубликована. Время передачи на сервер по этим входящим скоростям рассчитать нельзя.";
   return { reply, cards, comparison: { addressId: home.address.id, tariffIds: choices.map(row => row.tariff.id) } };
 }
 
-function explain(needs: NeedsProfile, text: string): string {
-  const reasons: string[] = [];
-  if (needs.simultaneousCalls) reasons.push("Для созвона важна стабильная связь. Нескольким звонкам одновременно нужен запас скорости.");
-  if (needs.highResVideo) reasons.push("Скорость для кино зависит от числа экранов, на которых смотрят одновременно.");
-  if (needs.gaming || /пинг|задержк/u.test(text)) reasons.push("Более быстрый тариф сам по себе не уменьшает пинг в игре.");
-  if (needs.largeDownloads) reasons.push("При большой загрузке прибавка скорости сокращает ожидание, если сервер и домашняя сеть успевают передавать данные.");
-  if (uploading.test(text)) reasons.push("В каталоге указана входящая скорость. Для выгрузки на сервер нужно уточнить скорость отдачи.");
+function explain(needs: NeedsProfile, text: string, current: Partial<NeedsProfile>): string {
   if (/простаив|бездейств|ничего не (?:делают|качают)|в режиме ожидания/u.test(text))
-    reasons.push("Количество подключённых устройств само по себе мало о чём говорит. Важна нагрузка тех, которые сейчас передают данные.");
-  return reasons.join(" ") || "Для почты, новостей и переписки базовой скорости обычно достаточно.";
+    return "На скорость влияет то, сколько устройств сейчас передают данные. Устройства в режиме ожидания почти не занимают канал.";
+  if (isUpload(text) && current.fileUploads !== false) return workloadReason({ fileUploads: true })!;
+  if (/пинг|задержк/u.test(text)) return workloadReason({ gaming: true })!;
+  if (/при скачивании|врем[яени].{0,40}скач|быстрее.{0,24}скач/u.test(text) && !needs.occasionalLargeDownloads)
+    return workloadReason({ largeDownloads: true })!;
+  return workloadReason(current) ?? workloadReason(needs) ?? "Какие задачи дома идут одновременно? Это поможет понять, стоит ли доплачивать за скорость.";
 }
 
 export async function speedAdvice(env: Env, state: SessionState, text: string, date: string): Promise<SpeedAdvice | null> {
@@ -117,11 +121,11 @@ export async function speedAdvice(env: Env, state: SessionState, text: string, d
   if (comparison) return comparison;
   if (hardwareQuestion.test(text) || /период|скидк|промокод|сколько стоит|сколько платить|входит ли/u.test(text)) return null;
   const asksGuarantee = /гарант[а-я]*|минимальн[а-я]*|стабильно (?:будет|получу)|симметрич[а-я]*|в обе стороны/u.test(text);
-  if (asksGuarantee && (uploading.test(text) || /симметрич|в обе стороны/u.test(text)))
+  if (asksGuarantee && (isUpload(text) || /симметрич|в обе стороны/u.test(text)))
     return { reply: "У тарифов в каталоге указана скорость на скачивание «до». Отдельная гарантированная скорость отдачи не опубликована. Если хотите регулярно отправлять большие файлы или вести трансляции, оператор может уточнить исходящую скорость именно для вашего подключения.", cards: [] };
   if (asksGuarantee && /скорост|мбит|мегабит|гигабит/u.test(text))
     return { reply: "В карточке указана верхняя скорость тарифа. Гарантированный минимум в каталоге не указан. Фактическую скорость ограничивают линия, роутер, устройство и сервер, с которого идёт загрузка.", cards: [] };
-  if (uploading.test(text) && /какая|какую|сколько|указана|раскрыта|известна|подтвержден|так[а-я]* же|такая же/u.test(text) && !transferSize(text))
+  if (isUpload(text) && /какая|какую|сколько|указана|раскрыта|известна|подтвержден|так[а-я]* же|такая же/u.test(text) && !transferSize(text))
     return { reply: "В каталоге SkyNet указана скорость скачивания. Для отправки данных важна скорость отдачи. Её величину для вашего подключения может уточнить оператор.", cards: [] };
   const unit = /(?<!\d)(\d{1,4})\s*(?:мбит|мегабит|mbps)/gu;
   const speeds = [...new Set([...text.matchAll(unit)].map(match => Number(match[1])).filter(n => n > 0))];
@@ -131,10 +135,12 @@ export async function speedAdvice(env: Env, state: SessionState, text: string, d
   const asksTime = size && /как (?:долго|быстро)|сколько|дольш|быстрее|врем[яен]|минут|успе[ею]|ждать|жду|ожидан/u.test(text);
   if (!(suitability.test(text) || asksTime) ||
       !(size || activities.test(text) || activeProfile && (speeds.length || names.length || /скорост|пинг/u.test(text)))) return null;
-  const needs = { ...state.needs, ...readWorkload(text, state) };
+  const current = readWorkload(text, state);
+  const needs = { ...state.needs, ...current };
+  const outbound = current.fileUploads !== false && (isUpload(text) || Boolean(size && uploadTransfer(text, needs)));
   const resolution = state.resolvedAddress;
   const cards: ChatCard[] = [];
-  const reasons = explain(needs, text);
+  let reasons = explain(needs, text, current);
   const period = state.selectedPeriodDays ?? 30;
   let reply = "";
   if (resolution?.coverageStatus === "demo_confirmed" && resolution.zoneId) {
@@ -147,12 +153,19 @@ export async function speedAdvice(env: Env, state: SessionState, text: string, d
       const alternatives = offers.availableTariffs.filter(row => row.canOrderDirectly && row.tariff.type === "standard" &&
         row.tariff.id !== primary.tariff.id && row.selectedPaymentRub != null);
       const other = alternatives.find(row => names.includes(normalizeTariff(row.tariff.name))) ??
-        (size && !uploading.test(text) ? alternatives.filter(row => row.tariff.download_mbps > primary.tariff.download_mbps)
+        (size && !outbound ? alternatives.filter(row => row.tariff.download_mbps > primary.tariff.download_mbps)
           .sort((a, b) => a.selectedPaymentRub! - b.selectedPaymentRub!)[0] : undefined);
       if (other && other.selectedPaymentRub != null && primary.selectedPaymentRub != null) {
         const diff = other.selectedPaymentRub - primary.selectedPaymentRub;
         cards.push(evaluatedTariffToCard(other));
         reply += "«" + other.tariff.name + "» за тот же срок " + (diff ? (diff > 0 ? "дороже" : "дешевле") + " на " + Math.abs(diff) + " ₽. " : "стоит столько же. ");
+        if (!size && !outbound && /при скачивании|быстрее.{0,24}скач/u.test(text)) {
+          const [slow, fast] = [primary.tariff, other.tariff].sort((a, b) => a.download_mbps - b.download_mbps);
+          const savedPercent = Math.round(100 * (1 - slow.download_mbps / fast.download_mbps));
+          if (savedPercent > 0)
+            reasons = "На «" + fast.name + "» скачивание того же файла может занять примерно на " + savedPercent +
+              "% меньше времени, если сервер и домашняя сеть позволяют использовать всю скорость.";
+        }
       }
       if (!speeds.length) {
         speeds.push(primary.tariff.download_mbps);
@@ -161,14 +174,14 @@ export async function speedAdvice(env: Env, state: SessionState, text: string, d
     }
   }
   reply += reasons;
-  if (size && !uploading.test(text)) {
+  if (size && !outbound) {
     const examples = (speeds.length ? speeds : [100, 400]).slice(0, 2);
     reply += " Для скачивания " + size.amount + " " + size.unit + " расчётное время при полной скорости: " +
       examples.map(rate => rate + " Мбит/с — около " + minutes(size.gigabytes, rate)).join(", ") +
       ". В реальной сети загрузка может занять дольше.";
   }
   if (!cards.length && resolution?.coverageStatus !== "demo_confirmed") {
-    if (!needs.largeDownloads && !uploading.test(text) && (needs.usersCount ?? 1) <= 2)
+    if (!needs.largeDownloads && !needs.fileUploads && !isUpload(text) && (needs.usersCount ?? 1) <= 2)
       reply += " Для такого режима можно начать сравнение со 100 Мбит/с.";
     reply += " Доступные тарифы и цену можно проверить по улице и номеру дома.";
   }

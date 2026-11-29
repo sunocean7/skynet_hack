@@ -5,6 +5,7 @@ import { evaluateTariffForAddress, featureNames, getAvailableOffers, getTariffBy
 import { getCurrentDateIso, isPromoExpired } from "../domain/date.ts";
 import { intentHints, type Topic } from "./topics.ts";
 import { addressQuestion } from "./address-parser.ts";
+import { workloadReason } from "../domain/workload.ts";
 
 type TariffCard = Extract<ChatCard, { type: "tariff" }>;
 
@@ -31,22 +32,9 @@ export function offerReply(cards: ChatCard[], state: SessionState): string {
         ? primary.paymentRub + " ₽ за " + primary.periodDays + " дней"
         : "стоимость нужно уточнить";
   const needs = state.needs;
-  let motivation = "Для переписки и просмотра сайтов такой скорости обычно достаточно.";
-  if ([needs.largeDownloads, needs.simultaneousCalls, needs.highResVideo, needs.gaming].every(value => value == null)) {
-    motivation = needs.monthlyBudgetRub != null
+  const motivation = workloadReason(needs) ?? (needs.monthlyBudgetRub != null
       ? "По стоимости вариант укладывается в ваш бюджет. Что будете делать чаще всего — смотреть видео, созваниваться или скачивать большие файлы?"
-      : "Вариант подобран по выбранным услугам. Для какой нагрузки дома нужна связь?";
-  } else if (needs.largeDownloads) {
-    motivation = "Большие игры и рабочие файлы скачаются быстрее, если сервер и домашняя сеть поддерживают такую скорость.";
-  } else if (needs.simultaneousCalls && needs.highResVideo) {
-    motivation = "Можно созваниваться по работе, пока дома смотрят кино. Один звонок сам по себе редко требует более быстрого тарифа.";
-  } else if (needs.simultaneousCalls) {
-    motivation = "Для видеозвонков важна стабильная связь. Запас скорости пригодится, если несколько человек созваниваются или скачивают файлы одновременно.";
-  } else if (needs.highResVideo) {
-    motivation = (needs.usersCount ?? 1) > 1 ? "Такой скорости обычно хватает смотреть видео на нескольких экранах одновременно." : "Для кино на одном экране такой скорости обычно хватает. Доплата за более быстрый тариф сама по себе не улучшит изображение.";
-  } else if (needs.gaming) {
-    motivation = "Для самой игры важнее задержка. Более быстрый тариф сокращает ожидание при скачивании игр и обновлений.";
-  }
+      : "Что вы чаще всего делаете в интернете? Так можно точнее подобрать скорость.");
   const pieces = [
     "Подойдёт «" +
       primary.name +
@@ -83,7 +71,7 @@ export function offerReply(cards: ChatCard[], state: SessionState): string {
           slower.downloadMbps +
           " до " +
           faster.downloadMbps +
-          " Мбит/с. Это особенно заметно при больших загрузках.",
+          " Мбит/с.",
       );
   }
   const blocked = cards.find(

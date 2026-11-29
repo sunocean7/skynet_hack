@@ -27,6 +27,25 @@ async function say(text) {
   const input = page.getByRole("textbox", {name: "Сообщение для помощника SkyNet"});
   return chat(async () => { await input.fill(text); await input.press("Enter"); });
 }
+async function checkRouterAndOpenForm(selectedEquipmentId) {
+  const summary = await say("Подготовьте заявку");
+  const quote = summary.cards.find(card => card.type === "application_summary");
+  assert.ok(quote?.ready);
+  const card = page.locator(".skynet-bot-card--summary").last();
+  const routerLine = root => root.locator(":scope > div").filter({has:page.getByText("Роутер", {exact:true})});
+  const line = await routerLine(card.locator(".skynet-bot-summary-grid")).innerText();
+  if (selectedEquipmentId) {
+    const item = quote.snapshot.equipment.find(item => item.role === "router" && item.id === selectedEquipmentId);
+    assert.ok(item?.model && item.priceRub != null);
+    assert.ok(line.includes(item.model) && line.includes(item.priceRub.toLocaleString("ru-RU")));
+    assert.match(line, /покупка.*₽ разово/u);
+  } else {
+    assert.match(line, /свой Cudy WR3000.*покупка не включена/u);
+  }
+  await chat(() => card.getByRole("button", {name:"Открыть форму заявки"}).click());
+  assert.equal(await routerLine(page.locator(".skynet-bot-snapshot")).innerText(), line);
+  return summary;
+}
 async function openChat() {
   const ready = page.waitForResponse(r => r.url().endsWith("/api/session"));
   await page.getByRole("button", {name: /Открыть чат/}).click();
@@ -173,7 +192,7 @@ try {
   const tariff = page.locator(".skynet-bot-card").filter({has:page.getByText(/^[ТT][-‑]100$/)});
   const period = tariff.getByRole("button",{name:/90 дн/});
   await chat(() => period.last().click());
-  const summary = await chat(() => page.getByRole("button", {name:"Оформить",exact:true}).click());
+  const summary = await checkRouterAndOpenForm();
   const quote = summary.cards.find(c => c.type === "application_summary");
   assert.equal(quote.ready, true, JSON.stringify(quote));
   assert.equal(quote.snapshot.totalDueNowRub, 2400);
@@ -325,6 +344,8 @@ try {
   assert.equal(committedSelection.selected, true);
   const retriedOrder = await chat(() => retry.click());
   assert.deepEqual(retriedOrder.state.selectedEquipmentIds, [committedSelection.equipmentId]);
+  await checkRouterAndOpenForm(committedSelection.equipmentId);
+  await page.getByRole("button", {name:"Назад к чату"}).click();
   console.log("Browser: retry after a lost confirmation keeps the intended item in the order");
 
   const prompt = "Выбираю Т-100 на 90 дней.";

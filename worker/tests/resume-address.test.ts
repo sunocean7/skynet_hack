@@ -215,6 +215,30 @@ test("Возобновление диалога не заменяет неизв
   assert.equal(newAddress.resolvedAddress?.address?.id, "address-01");
 });
 
+test("Заявка техпроверки хранит город и идентификатор дома отдельно от разговорного описания квартиры", async () => {
+  const db = createApiTestDb();
+  const person = await session(db);
+  const info = await person.chat("У нас в Выборге квартира, Демо-улица, дом 1.");
+  assert.equal(info.state.addressInput?.locality, "Выборг");
+  assert.equal(info.state.resolvedAddress?.address?.id, "address-04");
+  assert.equal(info.state.resolvedAddress?.coverageStatus, "unknown");
+  const receipt = await person.submitCoverage(info.state.resolvedAddress!.formattedAddress);
+  const row = await db.prepare("SELECT address_id, address_text FROM coverage_requests WHERE id=?").bind(receipt.id).first<{address_id: string; address_text: string}>();
+  assert.equal(row?.address_id, "address-04");
+  assert.match(row!.address_text, /Выборг/u);
+  assert.doesNotMatch(row!.address_text, /у нас|квартира,/iu);
+});
+
+test("Вводные слова и тип жилья перед улицей не становятся населённым пунктом", async () => {
+  for (const description of ["Я пока только интересуюсь", "Проверяем другую квартиру", "Квартиру"]) {
+    const person = await session();
+    const info = await person.chat(description + ", улица Липовых Аллей, дом 10.");
+    const place = info.state.addressInput?.locality;
+    assert.ok(!place || place === "Санкт-Петербург", String(place));
+    assert.doesNotMatch(info.state.resolvedAddress?.formattedAddress || "", /интересуюсь|квартиру/iu);
+  }
+});
+
 test("Похожее название после вопроса об улице становится предложением, а не подтверждением покрытия", async () => {
   const person = await session();
   const city = await person.chat("Питер");

@@ -1,0 +1,8 @@
+launch-sample/* text eol=lf
+launch-sample/*.zip binary !eol
+visitor-check/* text eol=lf
+# Preserve the independently sealed scenario bytes, including spaces in the original rubric.
+visitor-check/cases.txt whitespace=-blank-at-eol
+results/launch-*/*.tsv text eol=lf
+results/visitor-*/*.jsonl text eol=lf
+results/visitor-*/*.tsv text eol=lf

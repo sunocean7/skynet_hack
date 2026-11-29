@@ -75,6 +75,9 @@ export const AGENT_TOOLS: ToolDefinition[] = [
           simultaneousCalls: { type: "boolean", description: "Бывают ли одновременные видеозвонки / удалённая работа" },
           highResVideo: { type: "boolean", description: "Просмотр фильмов/сериалов в HD/4K" },
           largeDownloads: { type: "boolean", description: "Регулярная загрузка больших файлов или игр" },
+          occasionalLargeDownloads: { type: "boolean", description: "Большие файлы скачивают редко" },
+          fileUploads: { type: "boolean", description: "Клиент отправляет файлы в облако или на сервер" },
+          lightBrowsing: { type: "boolean", description: "Сообщения, чтение страниц и другие лёгкие задачи" },
           gaming: { type: "boolean", description: "Онлайн-игры или игровая консоль" },
           wantsPromo: { type: "boolean", description: "Интересуют ли клиента акционные тарифы" },
           notes: { type: "string", description: "Дополнительные заметки о сценарии клиента" },
@@ -275,6 +278,7 @@ export function getProfileMissingFields(state: SessionState): {
   }
 
   const hasWorkloadSignal =
+    state.needs.fileUploads === true || state.needs.occasionalLargeDownloads === true || state.needs.lightBrowsing === true ||
     state.needs.simultaneousCallsCount != null ||
     state.needs.simultaneousCalls !== null ||
     state.needs.highResVideo !== null ||
@@ -521,6 +525,9 @@ export async function executeToolCall(
           asOptionalBool(rawArgs.simultaneousCalls) ?? state.needs.simultaneousCalls,
         highResVideo: asOptionalBool(rawArgs.highResVideo) ?? state.needs.highResVideo,
         largeDownloads: asOptionalBool(rawArgs.largeDownloads) ?? state.needs.largeDownloads,
+        occasionalLargeDownloads: asOptionalBool(rawArgs.occasionalLargeDownloads) ?? state.needs.occasionalLargeDownloads,
+        fileUploads: asOptionalBool(rawArgs.fileUploads) ?? state.needs.fileUploads,
+        lightBrowsing: asOptionalBool(rawArgs.lightBrowsing) ?? state.needs.lightBrowsing,
         gaming: asOptionalBool(rawArgs.gaming) ?? state.needs.gaming,
         wantsPromo: asOptionalBool(rawArgs.wantsPromo) ?? state.needs.wantsPromo ?? null,
         notes: asOptionalStr(rawArgs.notes, 300) ?? state.needs.notes ?? null,

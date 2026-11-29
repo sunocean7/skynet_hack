@@ -21,6 +21,46 @@ function conversation() {
   };
 }
 
+test("Budget offers and later explanations use the visitor's actual workload", async () => {
+  const home = "Санкт-Петербург, Демо-улица, дом 10. ";
+  for (const [activity, reason] of [
+    ["Один смотрю сериалы по вечерам, нужен недорогой интернет.", /сериал.*одном экране/u],
+    ["В основном звоню родителям через интернет.", /одного интернет-звонка/u],
+    ["Раз в месяц скачиваю большую игру на 45 ГБ.", /изредка.*время/u],
+    ["Каждый вечер отправляю рабочие архивы в облако.", /облако.*уточнить скорость отдачи/u],
+  ] as const) {
+    const say = conversation();
+    const offer = await say(home + activity);
+    assert.ok(offer.cards.some(card => card.type === "tariff" && card.recommended && card.tariffId === "spb-t100"), activity);
+    assert.match(offer.reply, reason);
+    const followup = await say("Почему вы предложили именно этот тариф?");
+    assert.match(followup.reply, reason);
+    assert.doesNotMatch(followup.reply, /почт|переписк/u);
+  }
+});
+
+test("An upload is not a download and a rare large download can later become regular", async () => {
+  const say = conversation();
+  await say("Санкт-Петербург, Демо-улица, дом 10. Выгружаю архивы по 40 ГБ на сервер.");
+  const timing = await say("Сколько времени займёт 20 ГБ?");
+  assert.match(timing.reply, /отдачи/u);
+  assert.doesNotMatch(timing.reply, /около \d+ мин/u);
+  const corrected = await say("В облако больше ничего не отправляю. Изредка скачиваю большие игры.");
+  assert.equal(corrected.state.needs.fileUploads, false);
+  assert.equal(corrected.state.needs.occasionalLargeDownloads, true);
+  assert.equal(corrected.state.needs.largeDownloads, false);
+  const regular = await say("Теперь скачиваю большие игры каждый день.");
+  assert.equal(regular.state.needs.occasionalLargeDownloads, false);
+  assert.equal(regular.state.needs.largeDownloads, true);
+});
+
+test("A price comparison answers the download question with the two published speeds", async () => {
+  const say = conversation();
+  const compared = await say("Демо-улица 10, выбираем между Т-100 и Т-400 на месяц. Какая разница в рублях и что почувствуем при скачивании?");
+  assert.match(compared.reply, /дороже на 850 ₽/u);
+  assert.match(compared.reply, /скачивание.*75%.*сервер/u);
+});
+
 test("Time to receive or send work files uses the right direction and declared unit", async () => {
   const inbound = conversation();
   await inbound("Санкт-Петербург, улица Липовых Аллей, дом 10");
