@@ -913,13 +913,30 @@
   }
 }
 
-.skynet-bot-photo { background: white; padding: 6px 14px; border-top: 1px solid #dde4de; color: #304c36; font-size: 13px; }
-.skynet-bot-photo summary { cursor: pointer; width: fit-content; }
+.skynet-bot-photo {
+  padding: 8px 14px;
+  background: #fff;
+  border-top: 1px solid #dde4de;
+  color: #304c36;
+  font-size: 13px;
+}
+.skynet-bot-photo summary { width: fit-content; cursor: pointer; }
 .skynet-bot-photo summary svg { display: inline; vertical-align: middle; margin-right: 4px; }
-.skynet-bot-photo-panel { max-height: min(35dvh, 240px); overflow-y: auto; padding: 6px 0; }
-.skynet-bot-photo-panel p { margin: 6px 0; }
-.skynet-bot-photo-panel input, .skynet-bot-photo-panel canvas { max-width: 100%; }
-.skynet-bot-photo-panel input:not([type=range]), .skynet-bot-photo-panel button { margin: 3px; padding: 4px 7px; }
-.skynet-bot-photo-panel button { cursor: pointer; border: 1px solid #c8d8c6; border-radius: 6px; }
-.skynet-bot-photo-panel fieldset label { display: inline-flex; align-items: center; gap: 4px; margin: 2px; }
-.skynet-bot-photo-panel fieldset input { width: 50px; }
+.skynet-bot-photo-panel { display: grid; gap: 8px; padding-top: 10px; }
+.skynet-bot-photo-upload { position: relative; width: fit-content; border-bottom: 1px solid; cursor: pointer; }
+.skynet-bot-photo-upload:focus-within { outline: 2px solid var(--bot-green-dark); outline-offset: 3px; }
+.skynet-bot-photo-upload input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.skynet-bot-photo-form { display: flex; flex-wrap: wrap; align-items: flex-end; gap: 8px; }
+.skynet-bot-photo-model { display: grid; gap: 3px; flex: 1 1 135px; min-width: 0; }
+.skynet-bot-photo-model input,
+.skynet-bot-photo-form button {
+  border: 1px solid #b9c8b9;
+  border-radius: 7px;
+  padding: 6px 8px;
+  min-height: 34px;
+}
+.skynet-bot-photo-model input { width: 100%; color: var(--bot-text); background: #fff; }
+.skynet-bot-photo-form button { color: #213c1f; background: #eaf4de; cursor: pointer; }
+.skynet-bot-photo-form button:disabled { color: #687565; background: #f2f4f1; cursor: default; }
+.skynet-bot-photo-status { margin: 0; color: #475847; }
+.skynet-bot-photo-status:empty { display: none; }

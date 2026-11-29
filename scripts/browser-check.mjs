@@ -74,33 +74,83 @@ try {
   console.log("Browser: unknown coverage and operator receipts", coverage, ticket);
 
   await page.setViewportSize({width:390,height:780});
-  await page.getByText("Фото наклейки роутера",{exact:true}).click();
-  const label = new URL("../skynet-site/public/router-label/demo-label.png", import.meta.url);
-  await page.locator(".skynet-bot-photo input[type=file]").setInputFiles(fileURLToPath(label));
+  const photo = page.locator("details.skynet-bot-photo");
+  const file = photo.getByLabel("Выбрать фото", {exact:true});
+  const model = photo.getByRole("textbox", {name:"Модель роутера"});
+  const confirm = photo.getByRole("button", {name:"Подтвердить модель"});
+  const sample = fileURLToPath(new URL("../skynet-site/public/router-label/demo-label.png", import.meta.url));
+  const faded = fileURLToPath(new URL("../skynet-site/public/router-label/demo-unreadable.png", import.meta.url));
+  await photo.locator("summary").click();
+  assert.equal(await photo.locator("input[type=range], canvas, select").count(), 0);
+  assert.equal(await confirm.isEnabled(), false);
+
   const seen = [];
   const observe = req => seen.push({method:req.method(),url:req.url()});
   page.on("request",observe);
-  await page.getByRole("button",{name:"Прочитать модель",exact:true}).click();
-  const confirm = page.getByRole("button",{name:/^Подтвердить (?:TP-Link|Cudy)/i});
-  await confirm.waitFor({timeout:90000});
-  assert.ok(seen.every(r => {
+  await file.setInputFiles(faded);
+  await file.setInputFiles(sample);
+  await photo.getByText("Сверьте название с наклейкой.").waitFor({timeout:90000});
+  assert.equal(await model.inputValue(), "TP-Link Archer C64");
+  const leaked = seen.filter(r => {
     const url = new URL(r.url);
-    if (url.protocol === "data:" || url.protocol === "blob:") return true;
-    return r.method === "GET" && url.origin === origin.origin;
-  }), "Unexpected OCR network request: " + JSON.stringify(seen.map(r => {
-    const u = new URL(r.url); return [r.method,u.protocol, u.protocol.startsWith("http") ? u.origin + u.pathname : ""];
-  })));
+    if (url.protocol === "data:" || url.protocol === "blob:") return false;
+    return r.method !== "GET" || url.origin !== origin.origin;
+  });
+  assert.equal(leaked.length, 0, "Unexpected outgoing request during OCR");
   page.off("request",observe);
-  console.log("Browser: on-device OCR",await confirm.textContent());
   assert.equal(await page.evaluate(() => document.documentElement.scrollWidth > innerWidth),false);
-  await chat(() => confirm.click());
-  await page.getByText("Фото наклейки роутера",{exact:true}).click();
-  await page.getByRole("button",{name:"Стёртая модель",exact:true}).click();
-  await page.getByRole("button",{name:"Прочитать модель",exact:true}).click();
-  await page.getByText(/не удалось.*(?:прочитать|уверенно)|не разобрал|не распознал|не определ/i)
-    .filter({visible:true}).first().waitFor({timeout:90000});
-  assert.equal(await confirm.isVisible(),false);
-  console.log("Browser: an unreadable label did not select a router");
+
+  async function acceptModel(expected) {
+    const sent = page.waitForRequest(req => req.method() === "POST" && req.url().endsWith("/api/chat"));
+    const response = await chat(() => confirm.click());
+    assert.equal((await sent).postDataJSON().message, "Мой роутер — " + expected);
+    await model.waitFor({state:"hidden"});
+    return response.state;
+  }
+  await acceptModel("TP-Link Archer C64");
+  console.log("Browser: replacing a file runs OCR locally; confirmation sends only the selected model");
+
+  await photo.locator("summary").click();
+  await file.setInputFiles(faded);
+  await photo.getByText("Не удалось прочитать модель. Введите её вручную.").waitFor({timeout:90000});
+  assert.equal(await model.inputValue(), "");
+  assert.equal(await confirm.isEnabled(), false);
+  await model.fill("Archer C50");
+  await acceptModel("TP-Link Archer C50");
+  console.log("Browser: unreadable label leaves the field empty; manual model is accepted");
+
+  await photo.locator("summary").click();
+  await file.setInputFiles(sample);
+  await page.getByRole("button", {name:"Закрыть чат"}).click();
+  await page.getByRole("button", {name:/Открыть чат/}).click();
+  await photo.locator("summary").click();
+  assert.equal(await model.inputValue(), "");
+  await file.setInputFiles(sample);
+  await model.fill("Cudy WR3000");
+  const withRouter = await acceptModel("Cudy WR3000");
+  assert.match(withRouter.clientRouter?.model ?? "", /WR3000/i);
+  console.log("Browser: closing during OCR or typing before it finishes keeps the latest choice");
+
+  await photo.locator("summary").click();
+  const sentChat = [];
+  const record = request => {
+    if (request.method() === "POST" && request.url().endsWith("/api/chat")) {
+      sentChat.push(request.postDataJSON().message);
+    }
+  };
+  page.on("request",record);
+  await file.setInputFiles(faded);
+  await photo.getByText("Не удалось прочитать модель. Введите её вручную.").waitFor({timeout:90000});
+  assert.deepEqual(sentChat, []);
+  await model.fill("Cudy WR3000 v17");
+  const unknown = await chat(() => confirm.click());
+  page.off("request",record);
+  assert.deepEqual(sentChat, ["Не знаю модель роутера"]);
+  assert.equal(unknown.state.clientRouter, null);
+  assert.equal(unknown.state.routerCheck, null);
+  assert.equal(unknown.state.keepCurrentRouter, false);
+  await photo.getByText(/Точной модели нет в справочнике/).waitFor();
+  console.log("Browser: uncertain OCR sends nothing; explicit unknown model clears the previous router");
 
   if (process.env.ADMIN_TOKEN) {
     const admin = await browser.newPage();
