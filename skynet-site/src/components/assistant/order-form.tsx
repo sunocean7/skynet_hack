@@ -12,9 +12,16 @@ import {
 import type {
   ApplicationRecord,
   ApplicationSnapshot,
+  CoverageStatus,
   CoverageRequestRecord,
   SessionState,
 } from "./types";
+
+const coverageLabel: Record<CoverageStatus, string> = {
+  demo_confirmed: "Подключение доступно",
+  unknown: "Требуется проверка",
+  unavailable: "Подключение недоступно",
+};
 
 function newKey(): string {
   if (typeof crypto !== "undefined" && typeof crypto.randomUUID === "function") {
@@ -167,7 +174,7 @@ export function OrderForm({
             {snapshot.address.technology ? ` (${snapshot.address.technology})` : ""}
           </div>
           <div>
-            <span>Покрытие:</span> {snapshot.address.coverageStatus}
+            <span>Покрытие:</span> {coverageLabel[snapshot.address.coverageStatus]}
           </div>
           <div>
             <span>Тариф:</span> {snapshot.tariff.name} · до {snapshot.tariff.downloadMbps} Мбит/с
@@ -252,13 +259,11 @@ export function OrderForm({
           type="tel"
           value={customerPhone}
           onChange={(e) => setCustomerPhone(e.target.value)}
-          placeholder="+7 (921) 000-00-00"
+          placeholder="+7 (000) 123-45-67"
           autoComplete="off" maxLength={24}
           required
         />
       </div>
-
-      <small>Для конкурсного стенда введите вымышленные имя и телефон.</small>
 
       <label className="skynet-bot-checkbox">
         <input

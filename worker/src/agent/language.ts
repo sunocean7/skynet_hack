@@ -14,6 +14,16 @@ export function normalizePhrase(text: string): string {
 
 export { readAddress } from "./address-parser.ts";
 
+export function isStreetPlaceholder(text: string): boolean {
+  return /^(?:(?:мой\s+)?адрес\s*[:,-]?\s*)?(?:улица|ул\.?)\s*[.!?]?$/u.test(text);
+}
+
+export function isCoverageOverview(text: string): boolean {
+  const places = /(?:какие|каким|каких)\s+(?:адреса(?:м|х)?|дома(?:м|х)?|улиц(?:ы|ам|ах)|район(?:ы|ам|ах)|города(?:м|х)?)(?![а-я])|список\s+(?:(?:подключенных|доступных)\s+)?(?:адресов|домов|улиц)|(?:адреса|дома|улицы)\s+(?:доступны|подключены)/u;
+  const footprint = /где\s+(?:(?:у вас|вы|есть|можно)\s+)*(?:работаете|подключаете|подключиться|покрытие)|(?:какая|где|покажите)\s+(?:у вас\s+)?зона\s+покрытия/u;
+  return places.test(text) || footprint.test(text);
+}
+
 const PEOPLE_WORDS: Record<string, number> = {
   один: 1,
   одна: 1,

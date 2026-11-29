@@ -375,7 +375,7 @@ export async function resolveAddress(
       missingFields: [],
       message:
         found.coverage_status === "demo_confirmed"
-          ? "Адрес подтверждён в учебной базе."
+          ? "По этому адресу есть подключение."
           : found.coverage_status === "unavailable"
             ? "Этот дом вне зоны покрытия."
             : "Пока не удалось подтвердить покрытие дома. Могу передать адрес на проверку.",

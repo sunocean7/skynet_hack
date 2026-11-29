@@ -33,11 +33,22 @@ async function openChat() {
   assert.ok((await ready).ok());
 }
 async function submit(kind) {
-  await page.getByLabel("Имя", {exact:true}).fill("Гость");
-  await page.getByLabel("Телефон", {exact:true}).fill("+7 (000) 000-12-34");
-  await page.getByRole("checkbox").check();
+  const form = page.locator("form.skynet-bot-form");
+  await form.waitFor();
+  const trainingCopy = /учебн|вымышлен|конкурсн[а-я]* стенд|demo_confirmed|demo_eligible/iu;
+  assert.doesNotMatch(await form.innerText(), trainingCopy);
+  await form.getByLabel("Имя", {exact:true}).fill("Гость");
+  const phone = form.getByLabel("Телефон", {exact:true});
+  await phone.fill("123");
+  await form.getByRole("checkbox").check();
+  const send = form.locator('button[type="submit"]');
+  await send.click();
+  const validation = await form.getByRole("alert").innerText();
+  assert.match(validation, /телефон/iu);
+  assert.doesNotMatch(validation, trainingCopy);
+  await phone.fill("+7 (000) 000-12-34");
   const saved = page.waitForResponse(r => r.url().endsWith("/api/" + kind));
-  await page.getByRole("button", {name: /Подтвердить и отправить заявку|Отправить запрос на проверку/}).click();
+  await send.click();
   const response = await saved;
   const body = await response.json();
   assert.ok(response.ok(), JSON.stringify(body));

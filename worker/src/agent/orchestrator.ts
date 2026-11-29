@@ -35,6 +35,8 @@ import {
 
 import {
   normalizePhrase,
+  isCoverageOverview,
+  isStreetPlaceholder,
   readAddress,
   readProfile,
   profileQuestion,
@@ -520,7 +522,38 @@ export async function runChatTurn(params: {
       ? billing.periods[0]
       : undefined) ??
     text.match(/(?:^|\D)(30|90|180|365)\s*(?:дн|ден|сут)/)?.[1];
-  const addr = readAddress(text, result.state);
+  const state = result.state;
+  if (isStreetPlaceholder(text)) {
+    if (state.addressInput?.street) {
+      return finish(state.resolvedAddress?.missingFields.includes("house")
+        ? "Какой номер дома на указанной улице?"
+        : "Хотите проверить другой дом? Напишите название улицы и номер дома.");
+    }
+    result.actionRequired = "clarify_address";
+    if (state.stage === "greeting") {
+      result.state = { ...state, stage: "address" };
+      return finish("Как называется ваша улица и какой номер дома?");
+    }
+    return finish("Напишите название улицы после слова «улица», затем номер дома. Номер квартиры не нужен.");
+  }
+  if (isCoverageOverview(text)) {
+    // A general question can mention a city without changing the customer's installation address.
+    const supplied = readAddress(text, { ...state, addressInput: null });
+    if (!supplied?.street && !supplied?.house) {
+      const intro = "SkyNet подключает дома в Санкт-Петербурге и Ленинградской области. Покрытие проверяется отдельно для каждого дома.";
+      if (state.resolvedAddress?.coverageStatus === "demo_confirmed")
+        return finish(intro + " Для вашего дома подключение уже подтверждено.");
+      if (state.resolvedAddress?.status === "ambiguous_building")
+        return finish(intro + " Какой у вас корпус?");
+      if (state.addressInput?.street && state.resolvedAddress?.missingFields.includes("house"))
+        return finish(intro + " Какой номер дома на указанной улице?");
+      if (state.addressInput?.house && state.addressInput.street && state.resolvedAddress)
+        return finish(intro + " " + state.resolvedAddress.message);
+      result.actionRequired = "clarify_address";
+      return finish(intro + " Напишите населённый пункт, улицу и номер дома — проверю ваш адрес.");
+    }
+  }
+  const addr = readAddress(text, state);
   const retention =
     /дорог[оа]|дороговат|переплач|уйду|ухожу|конкурент|друг(?:ой|ого) провайдер/.test(
       text,
