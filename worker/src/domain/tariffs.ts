@@ -8,7 +8,8 @@ import type {
   TariffRecord,
   ZoneRecord,
 } from "../types.ts";
-import { isPromoExpired } from "./date.ts";
+import { isPromoExpired, validCatalogDate } from "./date.ts";
+import { publishedRubles } from "./money.ts";
 
 interface TariffRow {
   raw_json: string;
@@ -27,7 +28,7 @@ export function getPaymentForPeriod(
 ): number | null {
   const key = `days_${periodDays}` as keyof TariffRecord["payments_rub"];
   const val = tariff.payments_rub?.[key];
-  return typeof val === "number" ? val : null;
+  return publishedRubles(val);
 }
 
 export function fitsMonthlyBudget(tariff: TariffRecord, period: PeriodDays, limit?: number | null): boolean {
@@ -46,11 +47,11 @@ export function getConnectionFeeRub(
     return null;
   }
   if (typeof zone.connection_fee_rub === "number") {
-    return zone.connection_fee_rub;
+    return publishedRubles(zone.connection_fee_rub);
   }
   const key = `days_${periodDays}`;
   const val = zone.connection_fee_rub[key];
-  return typeof val === "number" ? val : null;
+  return publishedRubles(val);
 }
 
 function collectUnknownConditions(
@@ -70,10 +71,14 @@ function collectUnknownConditions(
     unknown.push(`Платёж за ${periodDays} дней для этого тарифа не опубликован (null).`);
   }
   if (tariff.type === "promo" && tariff.promotion) {
+    if (!validCatalogDate(tariff.promotion.connect_by)) unknown.push("Крайнюю дату подключения по акции нужно уточнить.");
+    if (publishedRubles(tariff.promotion.monthly_price_rub) === null ||
+        publishedRubles(tariff.promotion.activation_topup_rub) === null)
+      unknown.push("Точный платёж за активацию и ежемесячную стоимость акции нужно уточнить.");
     if (tariff.promotion.duration_months === null) {
       unknown.push("Длительность промопериода не опубликована (null).");
     }
-    if (tariff.promotion.after_promo_price_rub === null) {
+    if (publishedRubles(tariff.promotion.after_promo_price_rub) === null) {
       unknown.push("Цена и тариф после окончания промопериода не опубликованы (null).");
     }
     if (tariff.promotion.new_subscriber_required === true) {
@@ -102,7 +107,7 @@ export function evaluateTariffForAddress(params: {
   const unknownConditions = collectUnknownConditions(tariff, periodDays, resolution);
   const connectionFeeRub = getConnectionFeeRub(zone, periodDays);
   const selectedPaymentRub =
-    tariff.type === "standard" ? getPaymentForPeriod(tariff, periodDays) : tariff.promotion?.activation_topup_rub ?? null;
+    tariff.type === "standard" ? getPaymentForPeriod(tariff, periodDays) : publishedRubles(tariff.promotion?.activation_topup_rub);
 
   let isAvailableForAddress = true;
   let canOrderDirectly = tariff.status === "published";

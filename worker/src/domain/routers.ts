@@ -4,11 +4,31 @@ import type {
   RouterCompatibilityResult,
   RouterRecord,
   RouterRequiredSpecs,
+  SessionState,
   Technology,
 } from "../types.ts";
 
 interface RouterRow {
   raw_json: string;
+}
+
+/** Recheck the installed device for the actual quoted speed, also for sessions without a cached check. */
+export async function installedRouterPorts(db: D1Database, state: SessionState) {
+  const own = state.clientRouter;
+  if (!own || own.no_router || own.skipped) return null;
+  const device = own.model ? await getRouterSpecs(db, own.model, own.hardware_revision) : null;
+  const wan = device?.wan_port_mbps ?? own.reported_wan_mbps;
+  const lan = device?.max_lan_port_mbps ?? own.reported_lan_mbps;
+  if (!wan && !lan) return null;
+  const limit = Math.min(wan ?? Infinity, lan ?? Infinity);
+  return { label: device?.model ?? own.model ?? "вашего роутера", wan, lan, limit };
+}
+
+export function installedRouterWarning(ports: NonNullable<Awaited<ReturnType<typeof installedRouterPorts>>>, speed: number): string {
+  return "При тарифе до " + speed + " Мбит/с порты " + ports.label + " (" +
+    [ports.wan ? "WAN " + ports.wan + " Мбит/с" : "", ports.lan ? "LAN " + ports.lan + " Мбит/с" : ""].filter(Boolean).join(", ") +
+    ") ограничат соединение компьютера по кабелю до " + ports.limit + " Мбит/с по номиналу." +
+    (ports.wan && ports.wan < speed ? " Вход WAN также ограничит суммарный интернет по Wi-Fi до " + ports.wan + " Мбит/с." : "");
 }
 
 function normalizeModelQuery(value: string): string {
@@ -358,7 +378,8 @@ export async function checkRouterCompatibility(
   const parts: string[] = [];
   if (cableStatus === "limited" && cableLimitMbps !== null) {
     parts.push(
-      `У ${router.model} порты ограничены номиналом ${cableLimitMbps} Мбит/с (WAN: ${wan ?? "?"} Мбит/с, LAN: ${lan ?? "?"} Мбит/с). На тарифе ${tariffSpeedMbps} Мбит/с его можно использовать, но скорость будет ограничена до ~${cableLimitMbps} Мбит/с.`
+      `У ${router.model} порты WAN: ${wan ?? "?"} Мбит/с, LAN: ${lan ?? "?"} Мбит/с. На тарифе до ${tariffSpeedMbps} Мбит/с один компьютер по кабелю будет ограничен номиналом ${cableLimitMbps} Мбит/с.` +
+        (wan !== null && wan < tariffSpeedMbps ? " Вход WAN также ограничит суммарную скорость интернета по Wi-Fi до " + wan + " Мбит/с." : "")
     );
   } else if (cableStatus === "ok") {
     parts.push(

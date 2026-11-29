@@ -55,6 +55,22 @@ async function setState(env: Env, id: string, state: SessionState) {
     .run();
 }
 
+test("Readiness requires the zones used by tariffs and covered addresses", async () => {
+  for (const sql of [
+    "DELETE FROM zones",
+    "DELETE FROM zones WHERE id='spb-apartment'",
+    "UPDATE addresses SET zone_id=NULL WHERE coverage_status='demo_confirmed'",
+  ]) {
+    const env = envForTest();
+    const health = () => handleApiRequest(new Request("https://example.test/api/health"), env);
+    assert.equal((await health()).status, 200);
+    await env.DB.prepare(sql).run();
+    const response = await health();
+    assert.equal(response.status, 503);
+    assert.deepEqual(await response.json(), { ok: false });
+  }
+});
+
 test("Health and operator access hide internals, receipts exclude contacts, repeated handoff creates one job", async () => {
   const env = envForTest();
   const get = (route: string, headers: Record<string, string> = {}) =>

@@ -290,9 +290,12 @@ export interface CatalogDiscussion {
   kind: "tariffs" | "routers" | "tv" | "services";
   features: CatalogFeature[];
   shownIds: string[];
+  territoryIds?: string[];
+  placeQuestion?: "district" | "installation" | "installation_district";
   hardwareRevision?: string;
   askedBundleChoice?: boolean;
   awaitingTvTariffName?: boolean;
+  awaitingServiceTariffName?: boolean;
 }
 
 export interface SessionState {
@@ -303,6 +306,8 @@ export interface SessionState {
   pendingAddressField?: "street" | "street_spelling" | "street_confirmation" | "house" | "building" | "locality" | "property_type" | null;
   catalogDiscussion?: CatalogDiscussion;
   equipmentChangePending?: boolean;
+  /** Explicit router purchase, retained while choosing the internet tariff. Only a catalogue ID is stored. */
+  chosenRouterPurchaseId?: string;
   stage: "greeting" | "address" | "needs" | "tariff" | "router" | "summary" | "submitted";
   addressInput: AddressInput | null;
   resolvedAddress: AddressResolutionResult | null;

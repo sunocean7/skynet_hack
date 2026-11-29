@@ -40,6 +40,14 @@ async function submit(kind) {
   await form.getByLabel("Имя", {exact:true}).fill("Гость");
   const phone = form.getByLabel("Телефон", {exact:true});
   await phone.fill("123");
+  await form.getByRole("button", {name:"Назад к чату"}).click();
+  if (kind === "applications")
+    await chat(() => page.getByRole("button", {name:"Оформить", exact:true}).click());
+  else
+    await page.getByRole("button", {name:"Проверить покрытие", exact:true}).click();
+  assert.equal(await form.getByLabel("Имя", {exact:true}).inputValue(), "Гость");
+  assert.equal(await phone.inputValue(), "123");
+  assert.equal(await form.getByRole("checkbox").isChecked(), false);
   await form.getByRole("checkbox").check();
   const send = form.locator('button[type="submit"]');
   await send.click();
@@ -47,6 +55,25 @@ async function submit(kind) {
   assert.match(validation, /телефон/iu);
   assert.doesNotMatch(validation, trainingCopy);
   await phone.fill("+7 (000) 000-12-34");
+  if (kind === "applications") {
+    const path = "**/api/applications";
+    for (const code of ["session_busy", "quote_changed"]) {
+      await page.route(path, route => route.fulfill({ status: 409, contentType: "application/json",
+        body: JSON.stringify({ code, error: code === "session_busy" ? "Предыдущее действие ещё выполняется." : "Проверьте условия ещё раз." }) }), { times: 1 });
+      await send.click();
+      await form.getByRole("alert").filter({ hasText: code === "session_busy" ? "ещё выполняется" : "условия ещё раз" }).waitFor();
+      if (code === "session_busy") {
+        assert.equal(await send.isEnabled(), true);
+        assert.equal(await form.getByRole("checkbox").isChecked(), true);
+      } else {
+        await chat(() => form.getByRole("button", { name: "Посмотреть актуальные условия" }).click());
+        assert.equal(await form.getByLabel("Телефон", { exact: true }).inputValue(), "+7 (000) 000-12-34");
+        assert.equal(await form.getByRole("checkbox").isChecked(), false);
+        await form.getByRole("checkbox").check();
+        assert.equal(await send.isEnabled(), true);
+      }
+    }
+  }
   const saved = page.waitForResponse(r => r.url().endsWith("/api/" + kind));
   await send.click();
   const response = await saved;

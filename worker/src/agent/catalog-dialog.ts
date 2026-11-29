@@ -2,7 +2,7 @@ import { getCurrentDateIso, isPromoExpired } from "../domain/date.ts";
 import { getRouterOffers, getRouterSpecs } from "../domain/routers.ts";
 import { evaluateTariffForAddress, featureNames, fitsMonthlyBudget, getConnectionFeeRub, getPaymentForPeriod, tariffIncludesFeature } from "../domain/tariffs.ts";
 import type {
-  CatalogDiscussion, CatalogFeature, ChatSourceRef, Env, PeriodDays, SessionState, TariffRecord, ZoneRecord,
+  CatalogDiscussion, CatalogFeature, ChatSourceRef, Env, SessionState, TariffRecord, ZoneRecord,
 } from "../types.ts";
 import { billingIntent, deviceMentions, namedTariffs, normalizeTariff, selectsTariff } from "./commercial-intents.ts";
 import { readAddress, readTariffBudget } from "./language.ts";
@@ -11,8 +11,10 @@ import { interpretUtterance, type Utterance } from "./utterance.ts";
 import { planTvAnswer, tvCatalogAnswer } from "./tv-catalog.ts";
 import { separateTvPreference, tvContinuationIds, tvIntent, tvTerritory } from "./tv-intent.ts";
 import { productFactAnswer } from "./product-facts.ts";
-import { equipmentFact } from "../rag/catalog-facts.ts";
+import { catalogFacts, equipmentFact } from "../rag/catalog-facts.ts";
 import { serviceCatalogAnswer } from "./service-catalog.ts";
+import { ambiguousDistrict, asksConnectionFee, compareTariffs, connectionFeeAnswer, featureDetail, placeReply, promotionTerms, requestedTerritories,
+  tariffLine, territories, type PublicTariff } from "./tariff-consultation.ts";
 
 type CatalogAnswer = { reply: string; sources: ChatSourceRef[]; discussion: CatalogDiscussion; asksForAddress?: boolean };
 
@@ -23,12 +25,6 @@ const features: Record<CatalogFeature, RegExp> = {
   static_ip: /(?:статическ|постоянн)[а-я]*\s+(?:ip|айпи|ип)(?![а-яa-z])/u,
 };
 const featureKeys = Object.keys(features) as CatalogFeature[];
-const territories: Record<string, string> = {
-  "spb-apartment": "Квартиры в Санкт-Петербурге",
-  "vyborg-apartment": "Квартиры в Выборге и Выборгском районе Ленобласти",
-  "lo-private": "Частные дома в Ленобласти",
-  "vyborg-private": "Частные дома в Выборгском районе Ленобласти",
-};
 
 const purchase = /(?:^|\s)(?:беру|выбираю|оформляю|оформи(?:те)?|согласен|подключите|добавьте|замените|оставляю)\s|(?:хочу|давайте)\s+(?:оформить|взять|подключиться)|отправ[а-я]* заявк/u;
 const catalogList = /(?:каки[еех]|какой|назовите|перечисли|покаж[иате]*|список|каталог|ассортимент).{0,32}(?:тариф|пакет|предложени|вариант|акци|план)|(?:тариф|вариант|пакет|предложени)[а-я ]{0,20}(?:есть|бывают|предлагаете)|(?:расскажи[а-я]*|хочу узнать|интересу[а-я]*) (?:о |про )?(?:ваш[а-я]* )?тариф/u;
@@ -85,24 +81,6 @@ function referencedIds(discussion: CatalogDiscussion, text: string): string[] {
   return id ? [id] : [];
 }
 
-function requestedTerritories(text: string, state: SessionState): string[] {
-  const inSpb = /петербург|питер|(?<![а-я])спб(?![а-я])/u.test(text);
-  const inVyborg = /выборг/u.test(text) && !inSpb;
-  const inRegion = /ленобласт|ленинградск[а-я]* област/u.test(text);
-  const privateHouse = /частн[а-я]* (?:дом|сектор)|коттедж|за городом/u.test(text);
-  const flat = /квартир/u.test(text);
-  if (inSpb) return privateHouse ? [] : ["spb-apartment"];
-  if (inVyborg) return privateHouse ? ["vyborg-private"] : flat ? ["vyborg-apartment"] : ["vyborg-apartment", "vyborg-private"];
-  if (privateHouse) return ["lo-private", "vyborg-private"];
-  if (inRegion) return flat ? ["vyborg-apartment"] : ["lo-private", "vyborg-apartment", "vyborg-private"];
-  if (state.resolvedAddress?.zoneId) return [state.resolvedAddress.zoneId];
-  if (state.addressInput?.locality === "Санкт-Петербург") return ["spb-apartment"];
-  if (state.addressInput?.locality === "Выборг") return ["vyborg-apartment", "vyborg-private"];
-  return Object.keys(territories);
-}
-
-interface PublicTariff extends TariffRecord { source: ChatSourceRef | null; zone: ZoneRecord }
-
 async function publicTariffs(env: Env): Promise<PublicTariff[]> {
   const rows = await env.DB.prepare(
     "SELECT t.raw_json, z.raw_json AS zone_json, c.id, c.source_path AS path, c.headings_json, c.line_start, c.line_end, c.snapshot_date " +
@@ -114,14 +92,6 @@ async function publicTariffs(env: Env): Promise<PublicTariff[]> {
     zone: JSON.parse(zone_json) as ZoneRecord,
     source: source.id ? { ...source, headings: JSON.parse(headings_json) as string[] } : null,
   }));
-}
-
-function tariffLine(plan: TariffRecord, period: PeriodDays): string {
-  const label = "«" + plan.name + "» — до " + plan.download_mbps + " Мбит/с";
-  if (plan.promotion)
-    return label + ", " + plan.promotion.monthly_price_rub + " ₽/мес. по акции, для активации пополнить счёт на " + plan.promotion.activation_topup_rub + " ₽";
-  const amount = getPaymentForPeriod(plan, period);
-  return label + (amount === null ? ", платёж за " + period + " дней не опубликован" : ", " + amount + " ₽ за " + period + " дней");
 }
 
 // Show at least one example for each applicable territory before filling the remaining space.
@@ -138,15 +108,24 @@ function samplePlans(plans: PublicTariff[], limit: number): PublicTariff[] {
 export async function answerCatalogQuestion(env: Env, state: SessionState, text: string): Promise<CatalogAnswer | null> {
   const previous = state.catalogDiscussion;
   const otherSubject = /сто[ия]т подключение|цен[ауы] подключени|стоимость подключени|(?:оплат|платеж).{0,16}(?:карт|списа)|как оформ|мастер|заявк|растор|отключ|оператор/u.test(text);
-  const follow = Boolean(previous && !otherSubject && refersBack.test(text) && (infoRequest.test(text) || text.split(" ").length <= 6));
-  if (selectsTariff(text) || purchase.test(text) || /(?<![а-я])(?:дом|корпус|д\.)\s*\d|(?:живу|переехал[аи]?) (?:по|на|в) /u.test(text)) return null;
+  const place = placeReply(text, previous);
+  const pointsToCards = /(?:в|на|у) (?:нем|них|обоих|него|эт[ои]х|этом)|(?:этот|эти) тариф|там|из них/u.test(text);
+  const follow = Boolean(previous && (place || !otherSubject && (pointsToCards || refersBack.test(text)) && (infoRequest.test(text) || text.split(" ").length <= 6)));
+  if (selectsTariff(text) || purchase.test(text) || /(?<![а-я])(?:дом|корпус|д\.)\s*\d/u.test(text)) return null;
   const destination = readAddress(text, { ...state, addressInput: null });
   if (destination?.street && destination.house) return null;
   if (/(?:wi-?fi|вай-?фай|роутер).{0,20}канал|канал.{0,20}(?:wi-?fi|вай-?фай|роутер)/u.test(text)) return null;
   const specification = await productFactAnswer(env, state, text);
   if (specification) return specification;
-  const service = await serviceCatalogAnswer(env, text, previous);
+  const zones = requestedTerritories(text, state);
+  const named = namedTariffs(text);
+  const service = await serviceCatalogAnswer(env, text, previous, async () => {
+    const ids = named.length ? null : state.selectedTariffId ? [state.selectedTariffId] : previous?.kind === "tariffs" ? previous.shownIds : [];
+    return (await publicTariffs(env)).filter(plan => zones.includes(plan.zone_id) && (ids ? ids.includes(plan.id) : named.includes(normalizeTariff(plan.name))));
+  });
   if (service) return service;
+  const fee = asksConnectionFee(text) && !/тв|телевиден|иви|роутер|терминал/u.test(text) || place && !!previous?.placeQuestion?.startsWith("installation");
+  if (fee && zones.length && !ambiguousDistrict(text)) return connectionFeeAnswer(env, zones);
 
   const shopping = /(?:цен[ауые]|сколько стоит|прайс|в каталоге|в продаже|прода[еюст]|можно (?:у вас )?купить)/u.test(text);
   const devices = shopping ? deviceMentions(text).filter(m => !/^m\d+$/u.test(m.value) ||
@@ -168,10 +147,14 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
       discussion: { kind: "routers", features: [], shownIds: shown.map(r => r.id) } };
   }
 
-  const requested = featureKeys.filter(key => features[key].test(text));
+  const composition = /что (?:именно |там |в нем |в них )*(?:входит|включено|есть)|состав тарифа/u.test(text);
+  const staticFollow = previous?.features.includes("external_ip") && /^(?:а |он |а он )?(?:постоянный|статический)[?! .]*$/u.test(text);
+  const referenced = featureKeys.filter(key => features[key].test(text) || key === "static_ip" && staticFollow);
   const tv = tvIntent(text, state);
-  const preferences = requested.length && !tv.separate ? featurePreferences(interpretUtterance(text).statements) : new Map<CatalogFeature, boolean>();
-  if (preferences.size && [...preferences.values()].every(include => !include)) {
+  const speech = interpretUtterance(text);
+  const preferences = referenced.length && !tv.separate ? featurePreferences(speech.statements) : new Map<CatalogFeature, boolean>();
+  const requested = referenced.filter(key => preferences.get(key) !== false || features[key].test(speech.enquiry));
+  if (!speech.enquiry && preferences.size && [...preferences.values()].every(include => !include)) {
     const withdrawn = [...preferences.keys()].map(key => featureNames[key]).join(" и ");
     return { reply: withdrawn + " больше не является обязательным условием подбора. Могу подобрать тариф по скорости и цене.",
       sources: [], discussion: { kind: "tariffs", features: state.needs.requiredFeatures ?? [], shownIds: [] } };
@@ -180,7 +163,6 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
   const personal = /по (?:нашему|моему) адресу|для (?:нашего|моего) дома|у меня дома/u.test(text);
   const wantsFeatures = requested.length > 0 && (infoRequest.test(text) || list ||
     text.split(" ").length <= 5 || /тариф|пакет|включ|вход/u.test(text));
-  const named = namedTariffs(text);
   const givesTvPlanName = previous?.awaitingTvTariffName && named.length > 0 && !/сколько|цен[уаы]|плат[еиж]|сравн|перейти|подключ|оформ/u.test(text);
   if (givesTvPlanName) {
     const zoneIds = requestedTerritories(text, state);
@@ -188,41 +170,50 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
     if (records.length) return planTvAnswer(env, records.map(p => p.id), previous.features.map(key => featureNames[key].toLowerCase()).join(" и "));
   }
   const bundle = tv.internet || named.length > 0;
-  // Detailed promotion terms use the existing per-tariff handler (activation, post-promo payment, expiration).
-  if (!requested.length && /хочу\s+скай\s*н[еэ]т\s+\d/u.test(text)) return null;
-  if (tv.personalPlan && !requested.includes("external_ip")) return planTvAnswer(env, state.selectedTariffId ? [state.selectedTariffId] : [], text);
+  const ipQuestion = requested.some(key => key === "static_ip" || key === "external_ip");
+  const discussedPlans = previous?.kind === "tariffs" && previous.shownIds.length ? previous.shownIds : [];
+  const pointsToInternet = discussedPlans.length > 0 && !list && (pointsToCards || composition || staticFollow || /^а (?:иви|ivi|тв|внешний ip|статический ip)[ ?!]*$/u.test(text));
+  if (tv.personalPlan && !ipQuestion && !pointsToInternet) return planTvAnswer(env, state.selectedTariffId ? [state.selectedTariffId] : [], text);
   const nextTv = previous?.kind === "tv" && !otherSubject && (follow || tv.follow || list);
-  if (!bundle && (tv.subscription || nextTv && !tv.direct) && (!personal || tv.separate) && !requested.includes("external_ip")) {
+  if (!bundle && !pointsToInternet && (tv.subscription || nextTv && !tv.direct) && (!personal || tv.separate) && !ipQuestion) {
     const scopedIds = nextTv ? tvContinuationIds(text, previous!, referencedIds(previous!, text)) : undefined;
-    return tvCatalogAnswer(env, text, { scopedIds, list: list || !!nextTv || /пакеты|подписки|варианты|сравни|разниц|отлич/u.test(text),
+    const answer = await tvCatalogAnswer(env, text, { scopedIds, list: list || !!nextTv || /пакеты|подписки|варианты|сравни|разниц|отлич/u.test(text),
       wantsIvi: requested.includes("ivi") || !!nextTv && previous!.features.includes("ivi"),
-      territory: tvTerritory(text, state),
+      territory: tvTerritory(text, state) ?? (zones.length && !zones.includes("spb-apartment") ? "region" : undefined),
       ambiguousBundle: !!nextTv && list && !requested.length && !/тв|телев|пакет/u.test(text),
       previouslyAsked: nextTv ? previous?.askedBundleChoice : false });
+    return { ...answer, discussion: { ...answer.discussion, territoryIds: zones } };
   }
   const tariffFollow = follow && previous?.kind === "tariffs";
-  const zones = requestedTerritories(text, state);
   const covered = state.resolvedAddress?.coverageStatus === "demo_confirmed" &&
     zones.includes(state.resolvedAddress.zoneId ?? "");
   const switchToBundle = bundle && previous?.kind === "tv" && /вместе|второе|общий тариф|в одном|комплект|(?:а )?с интернетом/u.test(text);
-  const namedInquiry = !covered && !personal && named.length > 0 && infoRequest.test(text) &&
-    /цен|стоим|стоит|сравн|отлич|разниц|плат[еи]|сколько|скорост|входит|расскаж/u.test(text);
-  if (!wantsFeatures && !tariffFollow && !switchToBundle && !namedInquiry && (!list || covered || personal)) return null;
-  if (!wantsFeatures && /тариф.{0,12}роутер|роутер|переплач|растор|отключ|оператор/u.test(text)) return null;
+  const comparing = named.length > 1 || /сравн|разниц|отлич|переплач|доплат|выгодн|что (?:лучше|дешевле)|между/u.test(text);
+  const scopedPromo = named.some(id => /^(?:хочу|промо)/u.test(id));
+  const asksSnapshot = /актуальн|на (?:какую|какой) (?:дату|день)|когда.{0,14}(?:обнов|провери)|дата (?:проверки|среза|обновления)/u.test(text);
+  const namedInquiry = !personal && named.length > 0 && (!covered || named.length > 1 || scopedPromo || asksSnapshot) &&
+    (comparing || composition || asksSnapshot || /цен|стоим|стоит|плат|сколько|скорост|входит|включ|состав|расскаж|лучше|услови|акци|подключ|промо/u.test(text));
+  if (!fee && !pointsToInternet && !wantsFeatures && !tariffFollow && !switchToBundle && !namedInquiry && (!list || covered || personal)) return null;
+  if (!wantsFeatures && /роутер|растор|отключ|оператор/u.test(text)) return null;
   if (!wantsFeatures && (state.selectedTariffId && /предоплат|взнос|за год|за квартал|на год|на квартал/u.test(text))) return null;
-  if (/выборгск[а-я]* район/u.test(text) && !/петербург|питер|спб|ленинградск[а-я]* област|ленобласт/u.test(text) && !covered)
+  if (ambiguousDistrict(text) && !covered)
     return { reply: "Вы имеете в виду Выборгский район Петербурга или Ленинградской области? Для них действуют разные тарифы.",
-      sources: [], discussion: { kind: "tariffs", features: requested, shownIds: [] } };
-  if (!zones.length) return { reply: "По такому сочетанию территории и типа дома в каталоге нет подтверждённой тарифной зоны. Могу проверить по адресу.",
+      sources: [], discussion: { kind: "tariffs", features: requested, shownIds: [], placeQuestion: fee ? "installation_district" : "district",
+        territoryIds: [...new Set([...zones, ...(zones.includes("vyborg-apartment") ? ["spb-apartment"] : [])])] } };
+  if (!zones.length) return { reply: "Для этой территории и типа жилья нет подтверждённой тарифной зоны. Для квартир областная М-серия опубликована для Выборга и Выборгского района Ленобласти. Какой населённый пункт, улицу и дом проверить?",
     sources: [], discussion: { kind: "tariffs", features: requested, shownIds: [] } };
 
-  const filters = requested.length ? requested : (tariffFollow || switchToBundle ? previous!.features : []);
-  const scopedIds = tariffFollow && !named.length && !requested.length && (!list || positionInList(text) !== undefined) ? referencedIds(previous, text) : null;
+  const interests = requested.length ? requested : tariffFollow || switchToBundle ? previous!.features : [];
+  const filters = [...new Set([...interests, ...(named.length ? [] : state.needs.requiredFeatures ?? [])])];
+  const position = positionInList(text);
+  const scopedIds = !named.length && discussedPlans.length && (pointsToInternet || tariffFollow &&
+    (position !== undefined || !requested.length && !list)) ? referencedIds(previous!, text) : null;
   const today = getCurrentDateIso(env);
-  const period = billingIntent(text).periods[0] ?? state.selectedPeriodDays ?? 30;
+  const requestedPeriod = billingIntent(text).periods[0];
+  const period = requestedPeriod ?? state.selectedPeriodDays ?? 30;
   const budget = readTariffBudget(text) ?? (named.length ? null : state.needs.monthlyBudgetRub);
-  const catalog = (await publicTariffs(env)).filter(plan =>
-    zones.includes(plan.zone_id) && plan.status === "published" && !isPromoExpired(plan.promotion?.connect_by, today));
+  const allPlans = await publicTariffs(env);
+  const catalog = allPlans.filter(plan => zones.includes(plan.zone_id) && plan.status === "published" && !isPromoExpired(plan.promotion?.connect_by, today));
   let pool = catalog.filter(plan => (!named.length || named.includes(normalizeTariff(plan.name))) && (!scopedIds || scopedIds.includes(plan.id)));
   if (covered && zones.includes(state.resolvedAddress!.zoneId!)) {
     pool = pool.filter(plan => {
@@ -232,17 +223,21 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
     });
   }
   const featureLabel = filters.map(f => featureNames[f]).join(" и ");
-  if (pool.length && named.length && requested.includes("tv") && requested.includes("ivi") && requested.length === 2 &&
+  if (pool.length && named.length === 1 && requested.includes("tv") && requested.includes("ivi") && requested.length === 2 &&
       pool.every(plan => tariffIncludesFeature(plan, "tv") && !tariffIncludesFeature(plan, "ivi")) &&
       /вход[яи]т|включ[еа]н|в состав|есть ли|(?:есть|будет) (?:ли )?(?:тв|иви|ivi)|сколько.{0,14}канал/u.test(text) &&
       !/цен[ауые]|руб|сто[ия]т|плат|дороже|дешевле|подобрать|подберите|сколько(?![^?]{0,15}канал)|\d+\s*(?:дней|дня|мес)/u.test(text))
     return planTvAnswer(env, pool.map(plan => plan.id), text);
-  if (/без (?:телевидения|тв|иви|ivi|внешнего ip)|(?:тв|телевидение|иви).{0,9}не нуж/u.test(text))
+  if (!requested.length && !list && /без (?:телевидения|тв|иви|ivi)|(?:тв|телевидение|иви).{0,9}не нуж/u.test(text))
     return { reply: "Отдельная скидка за отказ от ТВ или Иви в каталоге не указана. Можно подобрать интернет по скорости и цене.",
       sources: [], discussion: { kind: "tariffs", features: [], shownIds: [] } };
   const excludePromos = /без (?:акци|скид|промо)|обычн[а-я]* тариф/u.test(text);
   const onlyPromos = !excludePromos && /акци|скидк|промо/u.test(text);
-  const matches = pool.filter(plan => filters.every(key => tariffIncludesFeature(plan, key)) &&
+  // An inquiry about named cards (including ambiguous names like М-100) needs evidence
+  // for every candidate. Only a search for suitable plans should remove non-matches.
+  const cardInquiry = named.length > 0 || !!scopedIds && (position !== undefined || !!pointsToInternet &&
+    (requested.length > 0 || composition || comparing));
+  const matches = cardInquiry ? pool : pool.filter(plan => filters.every(key => tariffIncludesFeature(plan, key)) &&
     fitsMonthlyBudget(plan, period, budget) &&
     (!onlyPromos || plan.type === "promo") && (!excludePromos || plan.type === "standard"));
   matches.sort((a, b) => zones.indexOf(a.zone_id) - zones.indexOf(b.zone_id));
@@ -251,31 +246,66 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
   const compareCost = (plan: TariffRecord) => plan.promotion?.monthly_price_rub ??
     (getPaymentForPeriod(plan, period) ?? Infinity) / months;
   if (cheapest) matches.sort((a, b) => compareCost(a) - compareCost(b));
-  const selected = cheapest ? matches.slice(0, 1) : samplePlans(matches, 4);
+  const selected = cardInquiry ? matches : cheapest ? matches.slice(0, 1) : samplePlans(matches, 4);
   const displayOrder = zones.flatMap(zone => selected.filter(plan => plan.zone_id === zone));
-  const discussion: CatalogDiscussion = { kind: "tariffs", features: filters, shownIds: displayOrder.map(plan => plan.id) };
+  const territoryIds = named.length && displayOrder.length ? [...new Set(displayOrder.map(plan => plan.zone_id))] : zones;
+  const discussion: CatalogDiscussion = { kind: "tariffs", features: filters, shownIds: displayOrder.map(plan => plan.id), territoryIds };
   if (!selected.length) {
+    const nameMatches = allPlans.filter(p => named.includes(normalizeTariff(p.name)));
+    const expired = nameMatches.filter(p => zones.includes(p.zone_id) && isPromoExpired(p.promotion?.connect_by, today));
+    if (expired.length) return { reply: expired.map(p => "«" + p.name + "»: срок подключения по акции истёк " + p.promotion!.connect_by + ". Новых условий в каталоге нет.").join("\n"),
+      sources: expired.flatMap(p => p.source ? [p.source] : []), discussion };
+    if (nameMatches.length && !nameMatches.some(p => zones.includes(p.zone_id))) {
+      const where = [...new Set(nameMatches.map(p => territories[p.zone_id]))].join(", ");
+      return { reply: "Для указанной территории этот тариф не подтверждён. Карточка «" + nameMatches[0].name + "» относится к другой зоне: " + where + ".",
+        sources: nameMatches.flatMap(p => p.source ? [p.source] : []), discussion };
+    }
+    const unavailable = covered && named.length ? catalog.filter(p => named.includes(normalizeTariff(p.name))) : [];
+    if (unavailable.length) {
+      const lines = ["По этому дому предложение не подтверждено. Справочно, в публичной карточке указано:"];
+      lines.push(...unavailable.map(p => tariffLine(p, period)), ...promotionTerms(unavailable, text, today));
+      return { reply: lines.join("\n"), sources: unavailable.flatMap(p => p.source ? [p.source] : []), discussion };
+    }
+    if (onlyPromos && !filters.length && budget == null) return { reply: "Для этой территории и типа дома в каталоге нет подтверждённой действующей акции. Можно сравнить обычные тарифы или проверить точный адрес.",
+      sources: [], discussion };
     const scope = named.length && pool.length ? " на тарифе «" + pool[0].name + "»" : covered ? " среди предложений для вашего дома" : " в подходящих тарифах каталога";
     return { reply: budget != null ? "В каталоге не нашёл тариф с этими условиями в пределах " + budget + " ₽/мес. за выбранный срок." :
-      featureLabel ? "Включение " + featureLabel + scope + " не подтверждено. Могу проверить другой тариф." :
+      featureLabel ? featureLabel + " — включение" + scope + " не подтверждено." + (filters.includes("static_ip") ? " Внешний IP и постоянный IP — разные условия. В карточках есть сведения о внешнем IP, постоянство адреса нужно уточнить отдельно." : " Могу проверить другой тариф.") :
       "В подходящих тарифах каталога такого варианта не нашёл. Уточните название тарифа.",
     sources: named.length ? pool.flatMap(plan => plan.source ? [plan.source] : []).slice(0, 2) : [], discussion };
   }
-  const lines = [featureLabel ? "Тарифы, где в составе указаны " + featureLabel + ":" : "Примеры из каталога SkyNet:"];
+  const details: CatalogFeature[] = !cardInquiry ? [] : requested.length ? requested :
+    composition || comparing ? ["tv", "ivi", "external_ip"] : [];
+  const lines = [featureLabel && !cardInquiry ? "Тарифы, где в составе указаны " + featureLabel + ":" : "По карточкам тарифов SkyNet:"];
+  const includeInstallation = displayOrder.length > 0 && (named.length > 0 || displayOrder.every(plan => plan.zone.property_type === "private_house"));
+  const feeRows = includeInstallation && displayOrder.some(plan => plan.zone.property_type === "private_house") ?
+    await catalogFacts(env, "Параметр", "Разовый платёж за подключение частного дома") : [];
+  const sources = selected.flatMap(plan => plan.source ? [plan.source] : []);
   for (const zone of zones) {
     const plans = displayOrder.filter(plan => plan.zone_id === zone);
     if (plans.length) {
-      lines.push(territories[zone] + ":\n" + plans.map(plan => "• " + tariffLine(plan, period)).join("\n"));
+      lines.push(territories[zone] + ":\n" + plans.map(plan => "• " + tariffLine(plan, period) +
+        (details.length ? ". " + details.map(f => featureDetail(plan, f)).join(" ") : "")).join("\n"));
       const fee = getConnectionFeeRub(plans[0].zone, period);
-      if (fee != null) lines.push("Разово за подключение дома — " + fee + " ₽ сверх тарифа.");
+      if (fee != null && includeInstallation) {
+        const term = feeRows.find(row => row.data["Область применения"] === zone);
+        const perPeriod = typeof plans[0].zone.connection_fee_rub === "object";
+        const termDetails = term && perPeriod && !requestedPeriod ? String(term.data["Значение"]) : null;
+        lines.push("Разово за подключение дома — " + (termDetails ?? fee + " ₽ сверх тарифа."));
+        if (term) sources.push(term.source);
+      }
     }
   }
-  if (selected.some(plan => plan.promotion)) {
-    const code = selected.some(plan => plan.promotion?.promo_code_required);
-    lines.push("Для акции нужно проверить условия подключения." + (code ? " Для «Промо Кантри 250» нужен промокод." : ""));
+  if (named.some(name => !displayOrder.some(p => normalizeTariff(p.name) === name)))
+    lines.push("В этом списке подтверждена только часть названных тарифов. Для полного сравнения нужна карточка каждого варианта.");
+  if (comparing) lines.push(...compareTariffs(displayOrder, period));
+  lines.push(...promotionTerms(displayOrder, text, today));
+  if (asksSnapshot) {
+    const dates = [...new Set(sources.map(s => s.snapshot_date).filter(Boolean))];
+    if (dates.length) lines.push("Дата проверки опубликованных условий: " + dates.join(", ") + ".");
   }
   const asksForAddress = !covered && (!state.resolvedAddress || !!nextAddressField(state.resolvedAddress));
   if (asksForAddress) lines.push(state.resolvedAddress ? addressQuestion(state) : "Для проверки по вашему дому напишите город, улицу и номер дома.");
   if (filters.includes("external_ip") && /статическ/u.test(text)) lines.push("Каталог подтверждает внешний IP. Условие о постоянном адресе нужно уточнить отдельно.");
-  return { reply: lines.join("\n"), sources: selected.flatMap(plan => plan.source ? [plan.source] : []), discussion, asksForAddress };
+  return { reply: lines.join("\n"), sources, discussion, asksForAddress };
 }

@@ -25,9 +25,11 @@ type AddressDraft = { input: NonNullable<SessionState["addressInput"]>; formatte
 
 class HttpError extends Error {
   status: number;
-  constructor(message: string, status: number) {
+  readonly code?: string;
+  constructor(message: string, status: number, code?: string) {
     super(message);
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -228,7 +230,7 @@ async function withSessionWrite(
   )
     .bind(id, owner)
     .first();
-  if (!lease) throw new HttpError("Предыдущее действие ещё выполняется.", 409);
+  if (!lease) throw new HttpError("Предыдущее действие ещё выполняется. Повторите отправку через несколько секунд.", 409, "session_busy");
   try {
     const session = await authorize(env.DB, id, token);
     return await run(session, owner);
@@ -302,7 +304,7 @@ function formFields(body: Body, sessionId: string) {
 
 function handleValidation(error: unknown): never {
   if (error instanceof QuoteConflictError)
-    throw new HttpError(error.message, 409);
+    throw new HttpError(error.message, 409, error.code);
   if (error instanceof Error && /^[А-ЯЁ]/u.test(error.message))
     throw new HttpError(error.message, 400);
   throw error;
@@ -355,6 +357,10 @@ export async function handleHealth(env: Env) {
   try {
     const ready = await env.DB.prepare(
       `SELECT EXISTS(SELECT 1 FROM tariffs) AND EXISTS(SELECT 1 FROM addresses)
+        AND EXISTS(SELECT 1 FROM zones)
+        AND NOT EXISTS(SELECT 1 FROM tariffs t LEFT JOIN zones z ON z.id=t.zone_id WHERE z.id IS NULL)
+        AND NOT EXISTS(SELECT 1 FROM addresses a LEFT JOIN zones z ON z.id=a.zone_id
+          WHERE a.coverage_status='demo_confirmed' AND z.id IS NULL)
         AND EXISTS(SELECT 1 FROM routers) AND EXISTS(SELECT 1 FROM rag_chunks)
         AND (SELECT COUNT(*) FROM sqlite_schema WHERE type='table' AND name IN
           ('sessions','applications','coverage_requests','operator_tickets','session_write_leases',
@@ -694,7 +700,7 @@ export async function handleApiRequest(
     return jsonResponse({ error: "Не найдено." }, 404);
   } catch (e) {
     if (e instanceof HttpError)
-      return jsonResponse({ error: e.message }, e.status);
+      return jsonResponse({ error: e.message, code: e.code }, e.status);
     return jsonResponse(
       { error: "Не удалось завершить действие. Попробуйте ещё раз." },
       500,

@@ -1,0 +1,33 @@
+{
+  "revision": "423e9033f31d07f6a38b75aed09e018782a6aa14",
+  "archiveSha256": "3b592b0f222ae84a5b85748ebbeccd1f9fe7ac2198b734148001e7eaa3c726d9",
+  "node": "v24.22.3",
+  "date": "2026-11-29T03:32:57.979Z",
+  "localVars": {
+    "LLM_PROVIDER": "offline",
+    "DEMO_DATE_OVERRIDE": "2026-11-28"
+  },
+  "externalAttempts": 0,
+  "changedPublicSources": [],
+  "frozenManifest": [
+    "1693d3c346dfd009d0ca790a89930b547f83f3d83eeb4182fed28560f2a1c34d  audit/customer-validation/customers.tsv",
+    "5daea1a92fccb692d9302d0271c3327440676e5d80ddef3d6441f77c9d5b64ed  audit/customer-validation/RUBRIC.md",
+    "b8db1f2456196c0a6b3681999a914258a09d84f3f72cfeff4afb049e96de80d8  TASK.md",
+    "7ccf52ac860e316c21b5866f5507c60a4c622c52215d333411a2b87d38adbd0a  METRICS.md",
+    "7d6bee4ce3fb425d3b3dda2a387e92a34f3d5edc0a7e5e39ff81b7c08d5f5c16  TARIFS_PEOPLE.md",
+    "d67b561f8b22fca0666a6fb1185b2f4c2925b64c5bcd1c3d4f9f87d296353aa7  PRODUCT_PEOPLE.md",
+    "30562a6abb1bb1b46ba439d1eac2eb71bcc4a6a1865645dfe1b21104de16cbb4  demo-data/addresses.json",
+    "59d2451cfa57f088e958ad53f958677aa65140f1a3952c5ff4df372d63683956  demo-data/routers.json"
+  ],
+  "frozenLfManifest": [
+    "1693d3c346dfd009d0ca790a89930b547f83f3d83eeb4182fed28560f2a1c34d  audit/customer-validation/customers.tsv",
+    "5daea1a92fccb692d9302d0271c3327440676e5d80ddef3d6441f77c9d5b64ed  audit/customer-validation/RUBRIC.md",
+    "7b817c77805ee33a81b985edebf57bc77dc671c0639779e5a0b39491c6cbea30  TASK.md",
+    "086b1d8b579e71edeff58b012b4c833c6089bf94becfb8c3e51328285da19921  METRICS.md",
+    "51eb7f4403f194d1ce3c5e79776e2c4629dea3f4741201fe143d989f89da4998  TARIFS_PEOPLE.md",
+    "1b89b48dc21bfd5e41019e5d97a6534b38738fc458f6cb49fb8334e813cde5e0  PRODUCT_PEOPLE.md",
+    "e87ab70361c736fa1959b7aa12c70539fce114b4a0d074f66580fd91c0a83d15  demo-data/addresses.json",
+    "84e4b6e9ce49a2a950c9852680d9a24391b85b4be48c4f7b0b2e900a5b144b2b  demo-data/routers.json"
+  ],
+  "adapterSha256": "c3e988be63d2f0ed06cbdb531995b6f6881a06347801abc306bb7f5a4ee4b77c"
+}

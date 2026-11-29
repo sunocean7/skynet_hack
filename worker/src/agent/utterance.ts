@@ -31,3 +31,14 @@ export function interpretUtterance(text: string): Utterance {
   }
   return { statements: statements.join(", "), enquiry: enquiries.join(", ") };
 }
+
+/** Keep related sentences together unless each is a separate, explicitly informational question. */
+export function consultationQuestions(text: string): string[] {
+  const questions = text.trim().match(/[^?]+\?/gu)?.map(part => part.trim()) ?? [];
+  if (questions.length < 2 || questions.length > 3 || !text.trim().endsWith("?")) return [];
+  // Several question marks are common in short chat messages and describe just one turn.
+  // A statement before the first question can supply a new address or an instruction.
+  if (questions.some(part => part.length < 5 || /[.!;]\s+(?=\p{L})/u.test(part) ||
+      interpretUtterance(part).statements || /(?:^|\s)(?:беру|откажусь|подключите|переключите|оформите|отправьте|добавьте|удалите|отмените|сбросьте|замените)(?=\s|[?.!])/u.test(part))) return [];
+  return questions;
+}

@@ -28,11 +28,14 @@ function formatRub(val: number | null | undefined): string {
   return typeof val === "number" ? `${val.toLocaleString("ru-RU")} ₽` : "не опубликовано";
 }
 
+export type OrderFormDraft = { customerName: string; customerPhone: string; addressOverride: string };
+
 export function OrderForm({
   mode,
   creds,
   state,
   coverageAddress,
+  draft,
   snapshot,
   quoteVersion,
   refreshQuote,
@@ -44,17 +47,18 @@ export function OrderForm({
   creds: StoredSessionCreds;
   state: SessionState;
   coverageAddress?: string;
+  draft?: OrderFormDraft;
   snapshot: ApplicationSnapshot | null;
   quoteVersion: string | null;
-  refreshQuote: () => Promise<void>;
-  onBack: () => void;
+  refreshQuote: () => Promise<boolean>;
+  onBack: (draft?: OrderFormDraft) => void;
   onSubmittedApplication: (app: ApplicationRecord) => void;
   onSubmittedCoverage: (cov: CoverageRequestRecord) => void;
 }) {
-  const [customerName, setCustomerName] = useState("");
-  const [customerPhone, setCustomerPhone] = useState("");
+  const [customerName, setCustomerName] = useState(draft?.customerName ?? "");
+  const [customerPhone, setCustomerPhone] = useState(draft?.customerPhone ?? "");
   const [addressOverride, setAddressOverride] = useState(
-    coverageAddress ?? state.resolvedAddress?.formattedAddress ?? ""
+    draft?.addressOverride ?? coverageAddress ?? state.resolvedAddress?.formattedAddress ?? ""
   );
   const [stale, setStale] = useState(false);
   const [confirmed, setConfirmed] = useState(false);
@@ -120,8 +124,12 @@ export function OrderForm({
         setSubmittedCov(res.coverageRequest);
         onSubmittedCoverage(res.coverageRequest);
       }
+      setCustomerName("");
+      setCustomerPhone("");
+      setAddressOverride("");
+      setConfirmed(false);
     } catch (err) {
-      if (err instanceof ApiClientError && err.status === 409 && mode === "application") {
+      if (err instanceof ApiClientError && err.code === "quote_changed" && mode === "application") {
         setStale(true);
         setConfirmed(false);
       }
@@ -142,7 +150,7 @@ export function OrderForm({
         <CheckCircle2 size={28} className="skynet-bot-ok-icon" aria-hidden="true" />
         <h3>{submittedApp ? "Заявка сохранена" : "Запрос проверки сохранён"}</h3>
         <p>Номер обращения <strong>{receipt.id}</strong></p>
-        <button type="button" className="skynet-bot-btn skynet-bot-btn--primary" onClick={onBack}>
+        <button type="button" className="skynet-bot-btn skynet-bot-btn--primary" onClick={() => onBack()}>
           Вернуться в диалог
         </button>
       </div>
@@ -152,7 +160,8 @@ export function OrderForm({
   return (
     <form className="skynet-bot-form" onSubmit={handleSubmit} noValidate>
       <div className="skynet-bot-form-top">
-        <button type="button" className="skynet-bot-link-btn" onClick={onBack}>
+        <button type="button" className="skynet-bot-link-btn" disabled={submitting}
+          onClick={() => onBack({ customerName, customerPhone, addressOverride })}>
           <ArrowLeft size={15} aria-hidden="true" />
           <span>Назад к чату</span>
         </button>
@@ -283,7 +292,11 @@ export function OrderForm({
 
       {stale && (
         <button type="button" className="skynet-bot-btn" onClick={async () => {
-          await refreshQuote();
+          if (await refreshQuote()) {
+            setStale(false);
+            setConfirmed(false);
+            setError(null);
+          }
         }}>Посмотреть актуальные условия</button>
       )}
       <button

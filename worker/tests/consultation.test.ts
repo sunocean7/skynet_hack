@@ -192,3 +192,50 @@ test("Total uses the checkout quote and distinguishes charges whose amount has n
   assert.match(quote.reply, /цена подключения.*не указана/u);
   assert.equal(quote.state.lastApplicationId, null);
 });
+
+test("Two product questions get separate grounded answers and leave the customer's selections untouched", async () => {
+  const say = conversation();
+  await say("Санкт-Петербург, улица Липовых Аллей, дом 10");
+  const choice = await say("Возьму Т100");
+  const answer = await say("Сколько стоит Медиа за 30 дней? Когда приедет мастер?");
+  assert.match(answer.reply, /250 ₽/u);
+  assert.match(answer.reply, /согласовать/u);
+  assert.equal(answer.state.selectedTariffId, choice.state.selectedTariffId);
+  assert.equal(answer.state.selectedPeriodDays, choice.state.selectedPeriodDays);
+  assert.equal(answer.state.lastApplicationId, null);
+});
+
+test("A sequence of enquiries cannot consume multiple external model calls", async () => {
+  const env = { DB: createApiTestDb(), DEMO_DATE_OVERRIDE: "2026-11-29" };
+  let calls = 0;
+  const turn = await runChatTurn({
+    env, state: createInitialSessionState(), history: [],
+    userMessage: "Как связаны стоимость и Wi-Fi? Какая связь между роутером и ценой?",
+    llmCaller: async () => { calls++; return { provider: "test", model: "test", content: "equipment", toolCalls: [] }; },
+  });
+  assert.equal(calls, 1);
+  assert.equal(turn.state.selectedTariffId, null);
+  assert.equal(turn.state.selectedEquipmentIds.length, 0);
+});
+
+test("Suitability describes the cheaper confirmed option and the price of upgrading without choosing it", async () => {
+  const say = conversation();
+  await say("Санкт-Петербург, улица Липовых Аллей, дом 10");
+  const answer = await say("Я один, в основном читаю новости и проверяю почту. Есть ли смысл переплачивать за Т-800?");
+  assert.match(answer.reply, /T-100.*850 ₽/u);
+  assert.match(answer.reply, /T-800.*1150 ₽/u);
+  assert.match(answer.reply, /почт|новост/u);
+  assert.equal(answer.state.selectedTariffId, null);
+  assert.ok(answer.cards.filter(c => c.type === "tariff").length <= 2);
+});
+
+test("A download estimate states its units; the downstream specification cannot predict an upload", async () => {
+  const say = conversation();
+  const down = await say("За сколько времени скачаю архив 15 ГБ при 100 Мбит/с?");
+  assert.match(down.reply, /15 ГБ.*100 Мбит\/с.*20 мин/u);
+  assert.match(down.reply, /дольше/u);
+  const up = await say("Сколько времени займёт выгрузка архива 15 ГБ на сервер при тарифе 100 Мбит/с?");
+  assert.match(up.reply, /скорость отдачи/u);
+  assert.doesNotMatch(up.reply, /20 мин/u);
+  assert.equal(up.state.selectedTariffId, null);
+});

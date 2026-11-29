@@ -1,6 +1,7 @@
 import { catalogFacts, catalogParagraphs, type CatalogFact } from "../rag/catalog-facts.ts";
 import type { CatalogDiscussion, Env } from "../types.ts";
-import { billingIntent } from "./commercial-intents.ts";
+import { billingIntent, namedTariffs } from "./commercial-intents.ts";
+import type { PublicTariff } from "./tariff-consultation.ts";
 
 type Service = "phone" | "kaspersky" | "business";
 
@@ -19,9 +20,12 @@ function securityOptions(rows: CatalogFact[], text: string): CatalogFact[] {
   return rows.filter(r => (devices == null || devices === r.data["Устройства"]) && (!plan || r.data["Подписка"] === plan));
 }
 
-export async function serviceCatalogAnswer(env: Env, text: string, previous?: CatalogDiscussion) {
+export async function serviceCatalogAnswer(env: Env, text: string, previous: CatalogDiscussion | undefined,
+  findTariffs: () => Promise<PublicTariff[]>) {
   const direct = serviceTopic(text);
-  const follow = previous?.kind === "services" && /^(?:а |и |тогда )?(?:сколько|что входит|какие|за |на (?:год|квартал)|у (?:перв|втор)|(?:перв|втор)[а-я]+ |какой из них)/u.test(text) &&
+  const givesTariffName = previous?.awaitingServiceTariffName && namedTariffs(text).length > 0 && !/[?]|цен|плат|стоит|сравн|отлич/u.test(text);
+  const inclusion = !!givesTariffName || /входит|включ[еа]н|в составе|вместе с интернетом|в тарифе/u.test(text);
+  const follow = previous?.kind === "services" && (inclusion || /^(?:а |и |тогда )?(?:сколько|что входит|какие|за |на (?:год|квартал)|у (?:перв|втор)|(?:перв|втор)[а-я]+ |какой из них)/u.test(text)) &&
     !/роутер|подключени[ея] (?:дома|квартиры)|кабель|мастер|телевидени|(?:^| )тв(?: |$)/u.test(text);
   const service = direct ?? (follow ? previous.shownIds[0]?.split("-")[0] as Service | undefined : undefined);
   if (!service || !["phone", "kaspersky", "business"].includes(service)) return null;
@@ -56,6 +60,19 @@ export async function serviceCatalogAnswer(env: Env, text: string, previous?: Ca
     lines = rows.map(r => String(r.data["Условия"]) + ". Для расчёта обратитесь в отдел по работе с бизнесом.");
   }
   if (!rows.length) lines = ["Для этого варианта в справочнике SkyNet нет подтверждённых условий. Можно уточнить их у оператора."];
-  const discussion: CatalogDiscussion = { kind: "services", features: [], shownIds: rows.map(r => String(r.data.service_id)) };
+  let awaitingServiceTariffName = false;
+  if (service !== "business" && inclusion && !/что входит в (?:safe kids|подписку|пакет касперского)/u.test(text)) {
+    const plans = await findTariffs();
+    const subject = service === "phone" ? "домашней телефонии" : rows.length === 1 ? String(rows[0].data["Подписка"]) : "Kaspersky";
+    if (plans.length) {
+      lines.unshift(...plans.map(p => "Включение " + subject + " в интернет-тариф «" + p.name + "» не подтверждено."));
+      termSources.push(...plans.flatMap(p => p.source ? [p.source] : []));
+    } else {
+      awaitingServiceTariffName = true;
+      lines.unshift("Как называется ваш интернет-тариф? Чтобы проверить, включена ли услуга, нужна его карточка.");
+    }
+    if (rows.length) lines.splice(plans.length || 1, 0, service === "phone" ? "Телефония доступна как отдельная услуга." : "В каталоге это отдельная платная подписка.");
+  }
+  const discussion: CatalogDiscussion = { kind: "services", features: [], shownIds: rows.map(r => String(r.data.service_id)), ...(awaitingServiceTariffName ? {awaitingServiceTariffName} : {}) };
   return { reply: lines.join("\n"), sources: [...rows.map(r => r.source), ...termSources], discussion };
 }

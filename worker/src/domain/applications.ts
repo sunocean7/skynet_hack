@@ -1,3 +1,4 @@
+import { publishedRubles } from "./money.ts";
 import { normalizePhone } from "../../../shared/contact-phone.ts";
 export { normalizePhone } from "../../../shared/contact-phone.ts";
 import type {
@@ -15,6 +16,7 @@ import type {
 import { resolveAddress, sameServiceLocation } from "./address.ts";
 import { holdsSessionLease } from "./session-write.ts";
 import { evaluateTariffForAddress, getTariffById } from "./tariffs.ts";
+import { installedRouterPorts, installedRouterWarning } from "./routers.ts";
 
 interface RouterRow {
   raw_json: string;
@@ -53,7 +55,13 @@ interface CoverageRequestRow {
   created_at: string;
 }
 
-export class QuoteConflictError extends Error {}
+export class QuoteConflictError extends Error {
+  readonly code: "quote_changed" | "request_conflict";
+  constructor(message: string, code: "quote_changed" | "request_conflict" = "request_conflict") {
+    super(message);
+    this.code = code;
+  }
+}
 
 async function hashPayload(data: unknown): Promise<string> {
   const bytes = new TextEncoder().encode(JSON.stringify(data));
@@ -115,6 +123,10 @@ export function applyAddressToSessionState(
   const sameProperty = (prevAddrId && prevAddrId === resolution.address?.id) ||
     (!prevAddrId && !resolution.address && sameServiceLocation(state.addressInput, addressInput));
   const moved = !sameProperty && (houseChanged || zoneChanged);
+  const previousTarget = state.addressInput;
+  const changedPurchaseAddress = !!previousTarget && (prevAddrId !== null && moved ||
+    (["locality", "street", "house", "building"] as const).some(key =>
+      previousTarget[key] && addressInput[key] && String(previousTarget[key]).toLowerCase() !== String(addressInput[key]).toLowerCase()));
 
   return {
     ...state,
@@ -133,6 +145,8 @@ export function applyAddressToSessionState(
     routerCheck: zoneChanged || houseChanged ? null : state.routerCheck,
     keepCurrentRouter: zoneChanged || houseChanged ? false : state.keepCurrentRouter,
     selectedEquipmentIds: zoneChanged || houseChanged ? [] : state.selectedEquipmentIds,
+    chosenRouterPurchaseId: changedPurchaseAddress ? undefined : state.chosenRouterPurchaseId,
+    equipmentChangePending: changedPurchaseAddress ? false : state.equipmentChangePending,
     selectedPeriodDays: zoneChanged || houseChanged ? null : state.selectedPeriodDays,
     ontMode: zoneChanged || houseChanged ? null : state.ontMode,
     confirmed: false,
@@ -156,9 +170,9 @@ export function applyTariffToSessionState(
     selectedPeriodDays: periodDays,
     routerCheck: tariffChanged ? null : state.routerCheck,
     keepCurrentRouter: tariffChanged ? false : state.keepCurrentRouter,
-    selectedEquipmentIds: tariffChanged
-      ? state.selectedEquipmentIds.filter((id) => id === (state.routerCheck?.recommendedOnt?.id ?? "eltex-ntu-1l"))
-      : state.selectedEquipmentIds,
+    selectedEquipmentIds: state.chosenRouterPurchaseId && !state.equipmentChangePending
+      ? [...state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l"), state.chosenRouterPurchaseId]
+      : tariffChanged ? state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l") : state.selectedEquipmentIds,
     confirmed: false,
   };
 }
@@ -196,7 +210,7 @@ export function applyNeedsUpdateToSessionState(
     selectedTariffId: needsChanged ? null : state.selectedTariffId,
     routerCheck: needsChanged || routerReplacedOrCleared ? null : state.routerCheck,
     keepCurrentRouter: needsChanged || routerReplacedOrCleared ? false : state.keepCurrentRouter,
-    selectedEquipmentIds: needsChanged || routerReplacedOrCleared ? keepOntOnlyIds : state.selectedEquipmentIds,
+    selectedEquipmentIds: needsChanged || routerReplacedOrCleared && !state.chosenRouterPurchaseId ? keepOntOnlyIds : state.selectedEquipmentIds,
     confirmed: false,
     stage: state.stage === "greeting" ? "needs" : needsChanged ? "needs" : state.stage,
   };
@@ -209,7 +223,8 @@ export async function prepareApplication(
 ): Promise<PreparedApplication> {
   const missingFields: string[] = [];
   const warnings: string[] = [];
-  if (state.equipmentChangePending) missingFields.push("equipment_choice");
+  if (state.equipmentChangePending || state.chosenRouterPurchaseId && !state.selectedEquipmentIds.includes(state.chosenRouterPurchaseId))
+    missingFields.push("equipment_choice");
 
   // Re-read house facts, as coverage or technology may have changed since selection.
   const resolution = state.addressInput ? await resolveAddress(db, state.addressInput) : null;
@@ -267,7 +282,11 @@ export async function prepareApplication(
     warnings.push(...evaluated.unknownConditions);
   }
 
-  if (state.keepCurrentRouter && state.routerCheck?.cableStatus === "limited") {
+  const installedPorts = await installedRouterPorts(db, state);
+  const wiredLimit = installedPorts ? installedPorts.limit < tariff.download_mbps : state.routerCheck?.cableStatus === "limited";
+  if (installedPorts && wiredLimit && !state.selectedEquipmentIds.some(id => id !== "eltex-ntu-1l"))
+    warnings.push(installedRouterWarning(installedPorts, tariff.download_mbps));
+  else if (!installedPorts && state.keepCurrentRouter && state.routerCheck?.cableStatus === "limited") {
     warnings.push(
       `Клиент выбрал оставить текущий роутер (${state.routerCheck.routerModelInput ?? "текущий"}) — скорость будет ограничена до ~${state.routerCheck.cableLimitMbps ?? 100} Мбит/с.`
     );
@@ -296,7 +315,7 @@ export async function prepareApplication(
       }
       const mode = state.ontMode === "rent" ? "rent" : "purchase";
       const price =
-        mode === "rent" ? (device.offer.monthly_rent_rub ?? null) : (device.offer.price_rub ?? null);
+        publishedRubles(mode === "rent" ? device.offer.monthly_rent_rub : device.offer.price_rub);
       equipmentItems.push({
         id: device.id,
         model: device.model,
@@ -307,7 +326,7 @@ export async function prepareApplication(
       if (mode === "rent" && price !== null) totalEquipmentMonthlyRub += price;
       if (mode === "purchase" && price !== null) totalEquipmentPurchaseRub += price;
     } else {
-      const price = device.offer.price_rub ?? null;
+      const price = publishedRubles(device.offer.price_rub);
       equipmentItems.push({
         id: device.id,
         model: device.model,
@@ -328,7 +347,7 @@ export async function prepareApplication(
       (state.keepCurrentRouter && selectedRouters.length > 0)) {
     missingFields.push("equipment");
   }
-  const routerDecisionNeeded = state.clientRouter?.no_router || state.routerCheck?.cableStatus === "limited";
+  const routerDecisionNeeded = state.clientRouter?.no_router || wiredLimit;
   if (routerDecisionNeeded && !state.clientRouter?.skipped && !state.keepCurrentRouter && selectedRouters.length === 0) {
     missingFields.push("router_decision");
     warnings.push(state.clientRouter?.no_router
@@ -361,9 +380,9 @@ export async function prepareApplication(
     router: {
       clientModel: state.clientRouter?.model ?? null,
       hardwareRevision: state.clientRouter?.hardware_revision ?? null,
-      cableStatus: state.routerCheck?.cableStatus ?? "unknown",
-      cableLimitMbps: state.routerCheck?.cableLimitMbps ?? null,
-      wifiStatus: state.routerCheck?.wifiStatus ?? "unknown",
+      cableStatus: installedPorts ? (wiredLimit ? "limited" : installedPorts.wan && installedPorts.lan ? "ok" : "unknown") : state.routerCheck?.cableStatus ?? "unknown",
+      cableLimitMbps: installedPorts?.limit ?? state.routerCheck?.cableLimitMbps ?? null,
+      wifiStatus: installedPorts?.wan && installedPorts.wan < tariff.download_mbps ? "limited_by_wan" : state.routerCheck?.wifiStatus ?? "unknown",
       requiresOnt: state.routerCheck?.requiresOnt ?? resolution.technology === "PON",
       keepCurrentRouter: state.keepCurrentRouter,
       ...(state.clientRouter?.no_router && state.clientRouter.skipped && selectedRouters.length === 0
@@ -474,12 +493,12 @@ export async function submitApplication(
   const prepared = await prepareApplication(db, params.state, currentDateIso);
   if (!prepared.ready || !prepared.snapshot) {
     throw new QuoteConflictError(
-      `Заявка не готова к отправке: отсутствуют или не подтверждены (${prepared.missingFields.join(", ")}). ${prepared.warnings.join(" ")}`
+      `Заявка не готова к отправке: отсутствуют или не подтверждены (${prepared.missingFields.join(", ")}). ${prepared.warnings.join(" ")}`, "quote_changed"
     );
   }
 
   if (params.expectedQuoteVersion !== prepared.quoteVersion) {
-    throw new QuoteConflictError("Расчёт изменился. Проверьте обновлённую сумму и подтвердите заявку ещё раз.");
+    throw new QuoteConflictError("Расчёт изменился. Проверьте обновлённую сумму и подтвердите заявку ещё раз.", "quote_changed");
   }
 
   const id = `app-${crypto.randomUUID()}`;

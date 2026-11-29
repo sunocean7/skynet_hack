@@ -729,7 +729,7 @@ export async function executeToolCall(
         technology,
       });
 
-      const selectedEquipmentIds = switchedModel
+      const selectedEquipmentIds = switchedModel && !state.chosenRouterPurchaseId
         ? await filterKeepOntEquipmentIds(env.DB, state.selectedEquipmentIds)
         : state.selectedEquipmentIds;
 
@@ -846,6 +846,8 @@ export async function executeToolCall(
         ...state,
         keepCurrentRouter: keepCurrent ? true : hasCatalogRouter ? false : state.keepCurrentRouter,
         selectedEquipmentIds: finalIds,
+        chosenRouterPurchaseId: hasCatalogRouter ? finalIds.find(id => id !== ont?.id && id !== "eltex-ntu-1l") : undefined,
+        equipmentChangePending: false,
         ontMode: usesPon ? ontMode : null,
         confirmed: false,
       };

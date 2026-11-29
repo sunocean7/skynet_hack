@@ -21,7 +21,7 @@ import {
 import { AssistantCards } from "./cards";
 import { MascotBadgeIcon } from "./mascot-icon";
 import { MascotLauncher } from "./mascot-launcher";
-import { OrderForm } from "./order-form";
+import { OrderForm, type OrderFormDraft } from "./order-form";
 import { RouterPhoto } from "./router-photo";
 import type {
   ApplicationRecord,
@@ -49,12 +49,20 @@ function subscribeToLayout(change: () => void) {
   return () => media.removeEventListener("change", change);
 }
 
+function formSelection(state: SessionState, address?: string) {
+  return JSON.stringify([address ?? state.resolvedAddress?.formattedAddress, state.resolvedAddress?.coverageStatus,
+    state.selectedTariffId, state.selectedPeriodDays, state.selectedEquipmentIds, state.clientRouter, state.keepCurrentRouter, state.ontMode]);
+}
+
 export function AssistantWidget() {
   const [open, setOpen] = useState(false);
   const [view, setView] = useState<"chat" | "application" | "coverage">("chat");
   const [creds, setCreds] = useState<StoredSessionCreds | null>(null);
   const [sessionState, setSessionState] = useState<SessionState | null>(null);
   const [addressDraft, setAddressDraft] = useState<ChatApiResponse["addressDraft"]>(null);
+  const [savedForm, setSavedForm] = useState<{
+    mode: "application" | "coverage"; sessionId: string; selection: string; quote: string | null; fields: OrderFormDraft;
+  } | null>(null);
   const [messages, setMessages] = useState<ChatMessageRecord[]>([INITIAL_GREETING]);
   const [latestSnapshot, setLatestSnapshot] = useState<ApplicationSnapshot | null>(null);
   const [degraded, setDegraded] = useState(false);
@@ -124,6 +132,7 @@ export function AssistantWidget() {
     try {
       const res = await ensureSession(forceNew);
       setAddressDraft(null);
+      setSavedForm(null);
       setCreds(res.creds);
       setSessionState(res.state);
       if (res.messages.length > 0) {
@@ -174,6 +183,7 @@ export function AssistantWidget() {
     setCreds(null);
     setSessionState(null);
     setAddressDraft(null);
+    setSavedForm(null);
     setMessages([INITIAL_GREETING]);
     setInput("");
     setQuoteVersion(null);
@@ -224,6 +234,8 @@ export function AssistantWidget() {
 
       setSessionState(res.state);
       setAddressDraft(res.addressDraft ?? null);
+      const selection = formSelection(res.state, res.addressDraft?.formattedAddress);
+      setSavedForm(current => current?.selection === selection ? current : null);
       setDegraded(!!res.degraded);
       setQuoteVersion(null);
       const summaryCard = res.cards.find((c) => c.type === "application_summary");
@@ -267,7 +279,7 @@ export function AssistantWidget() {
   }
 
   async function handleOpenOrderForm() {
-    if (!creds || loading) return;
+    if (!creds || loading) return false;
     setLoading(true);
     setLoadingLabel("Готовим условия заявки…");
     const res = await sendChatMessage({
@@ -282,14 +294,16 @@ export function AssistantWidget() {
     });
 
     setLoading(false);
-    if (!res) return;
+    if (!res) return false;
     setSessionState(res.state);
     setAddressDraft(res.addressDraft ?? null);
     const sum = res.cards.find((c) => c.type === "application_summary");
     if (sum && sum.type === "application_summary" && sum.snapshot && sum.ready && sum.quoteVersion) {
+      setSavedForm(current => current?.mode === "application" && current.quote === sum.quoteVersion ? current : null);
       setQuoteVersion(sum.quoteVersion);
       setLatestSnapshot(sum.snapshot);
       setView("application");
+      return true;
     } else {
       setView("chat");
       setMessages((prev) => [
@@ -303,6 +317,7 @@ export function AssistantWidget() {
           created_at: new Date().toISOString(),
         },
       ]);
+      return false;
     }
   }
 
@@ -332,6 +347,7 @@ export function AssistantWidget() {
   }
 
   function handleApplicationSubmitted(app: ApplicationRecord) {
+    setSavedForm(null);
     setSessionState(current => current && ({ ...current, stage: "submitted", lastApplicationId: app.id }));
     setMessages((prev) => [
       ...prev,
@@ -345,6 +361,7 @@ export function AssistantWidget() {
   }
 
   function handleCoverageSubmitted(cov: CoverageRequestRecord) {
+    setSavedForm(null);
     setSessionState(current => current && ({ ...current, lastCoverageRequestId: cov.id }));
     setMessages((prev) => [
       ...prev,
@@ -364,6 +381,10 @@ export function AssistantWidget() {
     sessionState?.resolvedAddress && !sessionState.lastCoverageRequestId &&
       ["unknown", "unavailable"].includes(sessionState.resolvedAddress.coverageStatus) && !["needs_clarification", "ambiguous_building", "multiple_matches"].includes(sessionState.resolvedAddress.status)
   );
+  const addressText = addressDraft?.formattedAddress ?? sessionState?.resolvedAddress?.formattedAddress;
+  const selection = sessionState ? formSelection(sessionState, addressText) : "";
+  const formDraft = savedForm?.mode === view && savedForm.sessionId === creds?.sessionId &&
+    savedForm.selection === selection && (view === "coverage" || savedForm.quote === quoteVersion) ? savedForm.fields : undefined;
 
   return (
     <div className="skynet-bot-root">
@@ -417,13 +438,13 @@ export function AssistantWidget() {
           </header>
 
           {sessionState && (
-            <div className="skynet-bot-status-bar">
-              <span>
+            <div className={view === "chat" ? "skynet-bot-status-bar" : "skynet-bot-status-bar skynet-bot-status-bar--form"}>
+              <span title={addressText}>
                 <MapPin size={13} aria-hidden="true" />{" "}
-                {sessionState.resolvedAddress?.formattedAddress || "Адрес не указан"}
+                {addressText || "Адрес не указан"}
               </span>
               <div className="skynet-bot-status-actions">
-                {needsCoverageCheck && (
+                {view === "chat" && needsCoverageCheck && (
                   <button
                     type="button"
                     className="skynet-bot-mini-btn"
@@ -432,7 +453,7 @@ export function AssistantWidget() {
                     Проверить покрытие
                   </button>
                 )}
-                {canOpenOrder && (
+                {view === "chat" && canOpenOrder && (
                   <button
                     type="button"
                     className="skynet-bot-mini-btn skynet-bot-mini-btn--green"
@@ -456,8 +477,12 @@ export function AssistantWidget() {
                 creds={creds}
                 state={sessionState}
                 coverageAddress={addressDraft?.formattedAddress}
+                draft={formDraft}
                 snapshot={latestSnapshot}
-                onBack={() => setView("chat")}
+                onBack={fields => {
+                  setSavedForm(fields ? { fields, mode: view, selection, quote: quoteVersion, sessionId: creds.sessionId } : null);
+                  setView("chat");
+                }}
                 onSubmittedApplication={handleApplicationSubmitted}
                 onSubmittedCoverage={handleCoverageSubmitted}
               />

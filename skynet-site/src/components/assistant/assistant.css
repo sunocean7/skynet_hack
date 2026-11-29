@@ -250,6 +250,16 @@
   flex-shrink: 0;
 }
 
+.skynet-bot-root .skynet-bot-status-bar--form > span {
+  white-space: normal;
+  overflow-wrap: anywhere;
+  overflow: visible;
+}
+
+.skynet-bot-root .skynet-bot-status-bar > span > svg {
+  flex: none;
+}
+
 .skynet-bot-root .skynet-bot-mini-btn {
   display: inline-flex;
   align-items: center;
