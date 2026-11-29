@@ -93,6 +93,9 @@ function field(body: Body, name: string, max: number, required = true): string {
   return value;
 }
 
+const unknownCity = "Населённый пункт не подтверждён";
+const addressStorageVersion = 2;
+
 // Keep only catalogue-backed address text in resumable sessions. The explicit coverage form accepts
 // an unknown address separately. The transcript and free-text notes never become a database record.
 async function resumableState(
@@ -104,46 +107,41 @@ async function resumableState(
   const input = state.addressInput;
   const resolution = state.resolvedAddress;
   if (input) {
-    const seed =
-      resolution?.address ??
-      resolution?.candidates[0] ??
-      (input.street
-        ? await db
-            .prepare(
-              "SELECT region,locality,municipal_area,street FROM addresses WHERE street=? LIMIT 1",
-            )
-            .bind(input.street)
-            .first<{
-              region: string;
-              locality: string;
-              municipal_area: string | null;
-              street: string;
-            }>()
-        : null);
-    const shortNumber = (text?: string | null) =>
-      text && /^\d{1,4}[а-яa-z]?(?:[\/-]\d{1,3})?$/iu.test(text) ? text : null;
+    // Validate each field on its own. A shared street name cannot establish the city.
+    const catalog = resolution?.address ?? await db.prepare(
+      "SELECT " +
+        "(SELECT region FROM addresses WHERE region=? LIMIT 1) AS region," +
+        "(SELECT locality FROM addresses WHERE locality=? LIMIT 1) AS locality," +
+        "(SELECT municipal_area FROM addresses WHERE municipal_area=? LIMIT 1) AS municipal_area," +
+        "(SELECT street FROM addresses WHERE street=? LIMIT 1) AS street",
+    ).bind(input.region ?? null, input.locality ?? null, input.municipal_area ?? null, input.street ?? null)
+      .first<{ region: string | null; locality: string | null; municipal_area: string | null; street: string | null }>();
+    const unknownRegion = "Регион не подтверждён";
+    const unknownArea = "Район не подтверждён";
+    // Omitting an unsupported suffix could turn a distinct property into the confirmed main house.
+    const safeNumber = (value: string | null | undefined) => {
+      if (!value) return null;
+      const number = value.trim();
+      if (/^(?:(?:стр(?:оение)?\.?|корп(?:ус)?\.?)\s*)?\d{1,4}(?:[/-]\d{1,3})?[а-яa-z]?$/iu.test(number)) return number;
+      if (/^(?:\d{1,4}\s+)?лит(?:ера|ер)?\.?\s*[а-яa-z]$/iu.test(number)) return number;
+      return "Требует уточнения";
+    };
     state.addressInput = {
-      region:
-        seed?.region ??
-        (["Санкт-Петербург", "Ленинградская область"].includes(
-          input.region ?? "",
-        )
-          ? input.region
-          : null),
-      locality:
-        seed?.locality ??
-        (["Санкт-Петербург", "Выборг"].includes(input.locality ?? "")
-          ? input.locality
-          : null),
-      municipal_area: seed?.municipal_area ?? null,
-      street: seed?.street ?? null,
-      house: seed ? shortNumber(input.house) : null,
-      building: seed ? shortNumber(input.building) : null,
+      region: catalog?.region ?? (input.region ? unknownRegion : null),
+      locality: catalog?.locality ?? (input.locality ? unknownCity : null),
+      municipal_area: catalog?.municipal_area ?? (input.municipal_area ? unknownArea : null),
+      street: catalog?.street ?? null,
+      house: catalog?.street ? safeNumber(input.house) : null,
+      building: catalog?.street ? safeNumber(input.building) : null,
       property_type: input.property_type,
       urban_showcase_confirmed: input.urban_showcase_confirmed,
     };
-    if (resolution && !resolution.address)
-      resolution.formattedAddress = formatAddressText(state.addressInput);
+    if (resolution && !resolution.address) {
+      resolution.formattedAddress = formatAddressText({
+        ...state.addressInput,
+        region: catalog?.region, locality: catalog?.locality, municipal_area: catalog?.municipal_area,
+      });
+    }
   }
   return state;
 }
@@ -162,7 +160,21 @@ async function authorize(
   if (!row) throw new HttpError("Сессия не найдена.", 404);
   if ((await digest(token)) !== row.session_token_hash)
     throw new HttpError("Ключ сессии не подходит.", 403);
-  return { id, state: await resumableState(db, JSON.parse(row.state_json)) };
+  const { addressVersion, ...stored } = JSON.parse(row.state_json) as SessionState & { addressVersion?: number };
+  const previous = stored.resolvedAddress;
+  if (addressVersion !== addressStorageVersion && stored.addressInput && previous && !previous.address) {
+    // Old rows sometimes contain the first indexed city or omit a building qualifier.
+    // Only an outstanding choice between buildings of the same identified house is recoverable.
+    const first = previous.candidates[0];
+    const knownHouse = first && previous.status === "ambiguous_building" &&
+      previous.candidates.every(candidate => candidate.locality === first.locality &&
+        candidate.street === first.street && candidate.house === first.house);
+    stored.addressInput = knownHouse
+      ? { region: first.region, locality: first.locality, municipal_area: first.municipal_area,
+          street: first.street, house: first.house, building: null, property_type: first.property_type }
+      : { locality: unknownCity, property_type: stored.addressInput.property_type };
+  }
+  return { id, state: await resumableState(db, stored) };
 }
 
 async function save(
@@ -178,7 +190,7 @@ async function save(
     AND EXISTS (SELECT 1 FROM session_write_leases WHERE session_id=? AND owner=? AND expires_at>unixepoch())
   `,
     )
-    .bind(JSON.stringify(state), new Date().toISOString(), id, id, owner)
+    .bind(JSON.stringify({ ...state, addressVersion: addressStorageVersion }), new Date().toISOString(), id, id, owner)
     .run();
   if (result.meta.changes !== 1)
     throw new HttpError("Диалог обновился. Повторите действие.", 409);

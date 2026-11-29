@@ -280,6 +280,7 @@ export interface ClientRouterInfo {
 }
 
 export interface SessionState {
+  equipmentChangePending?: boolean;
   stage: "greeting" | "address" | "needs" | "tariff" | "router" | "summary" | "submitted";
   addressInput: AddressInput | null;
   resolvedAddress: AddressResolutionResult | null;

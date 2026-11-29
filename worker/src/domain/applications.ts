@@ -1,3 +1,5 @@
+import { normalizePhone } from "../../../shared/contact-phone.ts";
+export { normalizePhone } from "../../../shared/contact-phone.ts";
 import type {
   AddressInput,
   AddressResolutionResult,
@@ -190,18 +192,6 @@ export function applyNeedsUpdateToSessionState(
   };
 }
 
-export function normalizePhone(phone: string): string | null {
-  const digits = phone.replace(/\D/g, "");
-  if (digits.length === 10) return `+7${digits}`;
-  if (digits.length === 11 && (digits.startsWith("7") || digits.startsWith("8"))) {
-    return `+7${digits.slice(1)}`;
-  }
-  if (digits.length >= 10 && digits.length <= 15) {
-    return `+${digits}`;
-  }
-  return null;
-}
-
 export async function prepareApplication(
   db: D1Database,
   state: SessionState,
@@ -209,6 +199,7 @@ export async function prepareApplication(
 ): Promise<PreparedApplication> {
   const missingFields: string[] = [];
   const warnings: string[] = [];
+  if (state.equipmentChangePending) missingFields.push("equipment_choice");
 
   // Re-read house facts, as coverage or technology may have changed since selection.
   const resolution = state.addressInput ? await resolveAddress(db, state.addressInput) : null;

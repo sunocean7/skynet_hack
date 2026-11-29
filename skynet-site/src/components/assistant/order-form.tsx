@@ -1,5 +1,6 @@
 "use client";
 
+import { normalizePhone } from "../../../../shared/contact-phone";
 import { useState, type FormEvent } from "react";
 import { AlertTriangle, ArrowLeft, CheckCircle2, Loader2 } from "lucide-react";
 import {
@@ -73,8 +74,8 @@ export function OrderForm({
       setError("Укажите ваше имя (минимум 2 символа).");
       return;
     }
-    if (!/^(?:[78]\d{10}|\d{10})$/.test(customerPhone.replace(/\D/g, ""))) {
-      setError("Введите корректный номер телефона (10–11 цифр).");
+    if (!normalizePhone(customerPhone)) {
+      setError("Проверьте номер телефона. Например, +7 (000) 123-45-67.");
       return;
     }
     if (!confirmed) {

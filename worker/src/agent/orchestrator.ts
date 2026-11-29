@@ -1,3 +1,4 @@
+import { currentDeviceStatement } from "./router-model.ts";
 import {
   applyTariffToSessionState,
   prepareApplication,
@@ -42,6 +43,13 @@ import {
 import { faqAnswer, offerReply, promotionAnswer } from "./replies.ts";
 import { CLASSIFIER_PROMPT, intentHints, topicSignals } from "./topics.ts";
 import { reserveModelCall } from "../routes/quota.ts";
+import {
+  billingIntent,
+  comparePrepayment,
+  replacementModel,
+  uncertainDevice,
+} from "./commercial-intents.ts";
+import { adviceForHomeNetwork } from "./home-network.ts";
 
 const SAFE_OUT_OF_SCOPE_REPLY =
   "Я консультант SkyNet и помогаю только с проверкой адреса, подбором домашнего тарифа, проверкой роутера и оформлением заявки. Подскажите ваш адрес или вопрос по подключению.";
@@ -281,6 +289,7 @@ async function handleClientAction(
     nextState = {
       ...state,
       keepCurrentRouter: true,
+      equipmentChangePending: false,
       selectedEquipmentIds: keepOntOnly,
       confirmed: false,
     };
@@ -322,6 +331,7 @@ async function handleClientAction(
       nextState = {
         ...state,
         selectedEquipmentIds,
+        equipmentChangePending: false,
         keepCurrentRouter,
         confirmed: false,
       };
@@ -389,6 +399,7 @@ async function handleClientAction(
       tariff: "выбранный тариф",
       valid_tariff: "доступный тариф",
       equipment: "комплект оборудования",
+      equipment_choice: "подтверждённая модель для замены",
       ont_mode: "покупка, аренда или собственный терминал ONT",
     };
     reply = prepared.ready
@@ -480,6 +491,10 @@ export async function runChatTurn(params: {
       "Поставьте роутер на открытую полку ближе к центру квартиры, подальше от металлического шкафа и микроволновки. Проверьте связь в комнате, где чаще работаете: через несколько стен сигнал обычно слабее.",
     );
   }
+  const unknownOwnRouter =
+    /(?:^|[.!?]\s*)(?:я |теперь |точно )?(?:не знаю|не помню|не уверен[а]?).{0,20}(?:модел|роутер)|(?:модель (?:моего )?роутера|мой роутер)[, —-]{0,4}(?:(?:я |пока |точно )?не (?:знаю|помню))/.test(
+      text,
+    );
   const askForPhoto =
     /не знаю.{0,14}(?:модель|роутер)|(?:роутер|модель).{0,12}не знаю|коробочк|мигает|фото.{0,12}роутер|проверить роутер/.test(
       text,
@@ -498,19 +513,52 @@ export async function runChatTurn(params: {
   const tariffName = text.match(
     /(?:^|[^а-яa-z0-9])([тtmм])\s*[- ]\s*(\d{2,4})(?:\s*(про|pro))?(?![a-z0-9])/,
   );
-  const period = text.match(/(?:^|\D)(30|90|180|365)\s*(?:дн|ден|сут)/)?.[1];
+  const billing = billingIntent(text);
+  const period =
+    billing.target ??
+    (/оплат|(?:на|за) (?:год|месяц|полгода|квартал)/.test(text)
+      ? billing.periods[0]
+      : undefined) ??
+    text.match(/(?:^|\D)(30|90|180|365)\s*(?:дн|ден|сут)/)?.[1];
   const addr = readAddress(text, result.state);
+  const retention =
+    /дорог[оа]|дороговат|переплач|уйду|ухожу|конкурент|друг(?:ой|ого) провайдер/.test(
+      text,
+    );
+  const replacement = replacementModel(
+    text,
+    Boolean(result.state.equipmentChangePending),
+  );
+  const cancelEquipmentChange =
+    result.state.equipmentChangePending &&
+    /остав[а-я]* (?:вс[её] )?как было|отмен[а-я]* замен[уы]|не (?:надо )?менять роутер/.test(
+      text,
+    );
+  const uncertain = uncertainDevice(text);
+  const protectedEnquiry =
+    (!!result.state.selectedTariffId &&
+      !addr &&
+      (retention ||
+        /скидк|(?:цену|ценник) сниз|подешевле|дешевле/.test(text))) ||
+    billing.compare ||
+    cancelEquipmentChange ||
+    replacement === false;
   const profile = readProfile(text, result.state);
-  const revision = text.match(
-    /(?:rev(?:ision)?|ver(?:sion)?|ревизия|версия|v)\.?\s*([0-9]{1,2}(?:\.[0-9]{1,2})?)/i,
-  )?.[1];
+  // Model names in a shopping request describe the desired purchase, not the device the customer owns.
+  if (replacement !== undefined || uncertain) delete profile.routerModel;
+  const ownerStatement = currentDeviceStatement(text);
+  const ownerEvidence = /у меня|у нас|мой роутер|моя модель|наш роутер|на (?:мо[её]й )?наклейке|(?:списал|проверил|прочитал|посмотрел)[а-я]* (?:на |с )?наклейк|ошиб(?:ся|лась)|перепутал|уточняю модель/.test(ownerStatement);
   // Questions about hypothetical devices/tariffs never replace a visitor's own setup.
   const informative =
     asking &&
-    !/у меня|у нас|жив[уе]|переех|по адресу|мой роутер/.test(text) &&
+    !ownerEvidence && !/жив[уе]|переех|по адресу/.test(text) &&
     !addr &&
     !commit;
-  const profileChanged = Object.keys(profile).length > 0 && !informative;
+  const revision = !informative && !protectedEnquiry && replacement === undefined && !uncertain
+    ? ownerStatement.match(/(?<![а-яa-z0-9])(?:rev(?:ision)?|ver(?:sion)?|ревизия|версия|v)\.?\s*([0-9]{1,4}(?:\.[a-z0-9]{1,6})*[a-z0-9-]*)(?![a-z0-9])/i)?.[1]
+    : undefined;
+  const profileChanged =
+    Object.keys(profile).length > 0 && !informative && !protectedEnquiry;
   if (addr && !/у сосед|по сосед/.test(text))
     await run("resolve_address", { ...addr });
   if (profileChanged) await run("update_needs", profile);
@@ -563,6 +611,58 @@ export async function runChatTurn(params: {
       return finish(question);
     }
   }
+  if (cancelEquipmentChange) {
+    result.state = { ...result.state, equipmentChangePending: false };
+    return finish(
+      "Оставил прежний комплект. Перед отправкой проверьте его в сводке.",
+    );
+  }
+  if (replacement === false)
+    return finish(
+      "Состав заказа прежний. Если захотите заменить роутер, назовите выбранную модель.",
+    );
+  if (replacement !== undefined) {
+    if (!result.state.selectedTariffId)
+      return finish(
+        "Сначала выберите тариф, затем я помогу подобрать комплект.",
+      );
+    const device = replacement
+      ? await getRouterSpecs(env.DB, replacement)
+      : null;
+    if (!device?.offer || device.device_role !== "router") {
+      result.state = {
+        ...result.state,
+        confirmed: false,
+        equipmentChangePending: true,
+      };
+      return finish(
+        "Какую конкретно модель добавить вместо прежней? Назовите модель из каталога или выберите её в карточке. До уточнения оформление приостановлено.",
+      );
+    }
+    await run("select_equipment", { equipmentIds: [device.id] });
+    result.state = { ...result.state, equipmentChangePending: false };
+    return finish(
+      "В комплекте один роутер «" +
+        device.model +
+        "»" +
+        (device.offer.price_rub != null
+          ? " за " + device.offer.price_rub + " ₽."
+          : ".") +
+        " Обновлённые условия можно проверить перед отправкой.",
+    );
+  }
+  if (uncertain) {
+    result.state = {
+      ...result.state,
+      clientRouter: null,
+      routerCheck: null,
+      keepCurrentRouter: false,
+      confirmed: false,
+    };
+    return finish(
+      "На наклейке домашнего роутера найдите строку Model. Какая там модель? Можно приложить фото или пропустить проверку.",
+    );
+  }
   if (/акци|промо|хочу скай[н]?[еэ]т/.test(text)) {
     const answer = await promotionAnswer(env, result.state, text);
     if (answer) {
@@ -580,7 +680,18 @@ export async function runChatTurn(params: {
       "Скорость тарифа указывают в мегабитах. В одном мегабайте восемь мегабит: 100 Мбит/с — это до 12,5 МБ/с, 1000 Мбит/с — до 125 МБ/с. На практике скорость ниже, особенно по Wi-Fi. Разница заметнее при больших скачиваниях; для одного фильма гигабит обычно избыточен.",
     );
   }
-  if (askForPhoto && !profile.routerModel) return finish(ROUTER_QUESTION);
+  if ((askForPhoto || unknownOwnRouter) && !profile.routerModel) {
+    if (unknownOwnRouter) {
+      result.state = {
+        ...result.state,
+        clientRouter: null,
+        routerCheck: null,
+        keepCurrentRouter: false,
+        confirmed: false,
+      };
+    }
+    return finish(ROUTER_QUESTION);
+  }
   if (
     /заявк|оформим подключение|готов.{0,8}подключиться/.test(text) &&
     !asking &&
@@ -611,10 +722,7 @@ export async function runChatTurn(params: {
     /(?:отсортир|сортиров|по возрастанию|сам[а-я]* дешев|дешевле|дорого|дороговат|переплач|уйду)/.test(
       text,
     );
-  const leaving =
-    /дорог[оа]|дороговат|переплач|уйду|ухожу|друг(?:ой|ого) провайдер|к конкурент/.test(
-      text,
-    );
+  const leaving = retention;
   if (leaving && !hasCoverage) {
     return finish(
       "Проверю, есть ли более недорогой тариф или действующая акция именно для вашего дома. Подскажите город, улицу и дом.",
@@ -668,7 +776,7 @@ export async function runChatTurn(params: {
       );
     }
   }
-  if (lowestPrice && hasCoverage) {
+  if (lowestPrice && hasCoverage && !billing.compare) {
     const options = await getAvailableOffers({
       db: env.DB,
       zoneId: resolution.zoneId!,
@@ -730,13 +838,27 @@ export async function runChatTurn(params: {
       return finish(
         "Этот тариф нельзя оформить по вашему адресу. Могу показать доступные варианты.",
       );
-    if (commit) {
+    if (billing.compare) {
+      const comparison = comparePrepayment(tariff.tariff, billing.periods);
+      if (comparison) return finish(comparison);
+    }
+    if (billing.periods.length > 1 && !billing.target && !billing.hypothetical)
+      return finish(
+        "Какой один срок оплаты выбрать? Предыдущие условия пока сохранены.",
+      );
+    if (
+      (commit && !(billing.periods.length && billing.hypothetical)) ||
+      billing.target
+    ) {
       const chosen = await act({
         type: "select_tariff",
         tariffId: tariff.tariff.id,
         periodDays: pickedPeriod,
       });
-      if (/новый (?:cudy )?wr3000|добав[а-я]* (?:cudy )?wr3000/.test(text))
+      if (
+        !result.state.selectedEquipmentIds.includes("cudy-wr3000") &&
+        /новый (?:cudy )?wr3000|добав[а-я]* (?:cudy )?wr3000/.test(text)
+      )
         await act({ type: "toggle_equipment", equipmentId: "cudy-wr3000" });
       if (/новый .{0,22}\+ ont|покуп[а-я]* (?:терминал|ont)/.test(text))
         await act({ type: "set_ont_mode", ontMode: "buy" });
@@ -745,9 +867,17 @@ export async function runChatTurn(params: {
     result.cards.push(evaluatedTariffToCard(tariff, true));
     return finish(offerReply(result.cards, result.state));
   }
-  if (period && hasCoverage && asking && result.state.selectedTariffId) {
+  if (
+    (billing.compare || (period && !billing.target)) &&
+    hasCoverage &&
+    result.state.selectedTariffId
+  ) {
     const current = await getTariffById(env.DB, result.state.selectedTariffId);
     if (current) {
+      if (billing.compare) {
+        const comparison = comparePrepayment(current, billing.periods);
+        if (comparison) return finish(comparison);
+      }
       const quote = evaluateTariffForAddress({
         tariff: current,
         zone: resolution.zone,
@@ -772,7 +902,7 @@ export async function runChatTurn(params: {
       );
     }
   }
-  if (period && hasCoverage && !asking && !profileChanged) {
+  if (billing.target && hasCoverage) {
     return finish(
       await act({ type: "select_period", periodDays: pickedPeriod }),
     );
@@ -810,11 +940,22 @@ export async function runChatTurn(params: {
       : primary?.type === "tariff"
         ? primary.downloadMbps
         : null;
+    if (revision && revision !== result.state.clientRouter?.hardware_revision) {
+      result.state = { ...result.state, keepCurrentRouter: false, confirmed: false };
+    }
     await run("check_router_compatibility", {
       hardwareRevision: revision,
       tariffSpeedMbps: speed,
     });
+    if ((profile.routerModel || revision) && !result.state.routerCheck?.router && result.state.routerCheck?.status === "unknown") {
+      return finish("По этой модели или ревизии не могу подтвердить скорость портов. Какая полная маркировка указана в строках Model и Ver. на наклейке? Можно прислать её фото для чтения в браузере.");
+    }
   }
+  const advice =
+    !commit && !billing.target
+      ? adviceForHomeNetwork(text, result.state)
+      : null;
+  if (advice) return finish(advice);
   if (wantsKeep) {
     const kept = await act({ type: "keep_current_router" });
     return finish(

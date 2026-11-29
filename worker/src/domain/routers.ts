@@ -68,7 +68,9 @@ export async function getRouterSpecs(
     const base = router.model.replace(/\s*\(\d+[- ]pack\)\s*$/i, "");
     const withoutBrand = base.slice(base.indexOf(" ") + 1);
     const modelCode = withoutBrand.replace(/^(?:Archer\s+|TL-)/i, "");
-    const aliases = [base, router.model, router.id, withoutBrand, modelCode];
+    const variants = [base, withoutBrand, modelCode];
+    const pack = router.model.slice(base.length);
+    const aliases = [router.id, ...variants, ...(pack ? variants.map((variant) => variant + pack) : [])];
     return aliases.some((alias) => normalizeModelQuery(alias).replace(/\s+/g, "") === compactQuery);
   });
   if (matches.length !== 1) return null;

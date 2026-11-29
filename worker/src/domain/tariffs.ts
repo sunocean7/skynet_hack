@@ -140,6 +140,12 @@ export function evaluateTariffForAddress(params: {
     isAvailableForAddress = false;
     canOrderDirectly = false;
     availabilityReason = "Тариф не подтверждён для зоны и технологии этого дома.";
+  } else if (zone?.property_type === "private_house" &&
+      (connectionFeeRub === null || !Number.isFinite(connectionFeeRub) || connectionFeeRub < 0)) {
+    isAvailableForAddress = false;
+    canOrderDirectly = false;
+    availabilityReason = "Нужно уточнить разовую стоимость подключения дома для выбранного срока.";
+    unknownConditions.push(availabilityReason);
   } else if (selectedPaymentRub === null || (tariff.type === "promo" && unknownConditions.length > 0)) {
     canOrderDirectly = false;
     if (isAvailableForAddress) availabilityReason = unknownConditions.join(" ") || "Условия оплаты требуют уточнения.";

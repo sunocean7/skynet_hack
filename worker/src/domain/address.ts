@@ -57,9 +57,10 @@ function normalizeHouse(house: string | null | undefined): string {
 }
 
 function normalizeBuilding(building: string | null | undefined): string {
-  return normalizeText(building)
-    .replace(/^(корпус|корп|к|строение|стр)\s*/i, "")
-    .trim();
+  const value = normalizeText(building);
+  // The registry stores корпус numbers without a label. Строение 2 is a different object.
+  if (/^(?:строение|стр)\s*\d/.test(value)) return value.replace(/^(?:строение|стр)\s*/, "строение ");
+  return value.replace(/^(?:корпус|корп|к)\s*(?=\d)/i, "").trim();
 }
 
 function inferRegionAndLocality(input: AddressInput): {
@@ -220,7 +221,7 @@ export function formatAddressText(input: {
   }
   if (input.street) parts.push(input.street);
   if (input.house) parts.push(`д. ${input.house}`);
-  if (input.building) parts.push(`корп. ${input.building}`);
+  if (input.building) parts.push(/^(?:строение|стр\.?)\s*\d/i.test(input.building) ? input.building : "корп. " + input.building);
   return parts.join(", ");
 }
 
