@@ -1,0 +1,479 @@
+{
+  "revision": "6a30f3140af1e94b05f94fa4cf6c490a554d390a",
+  "baseline": "392752156a9fddd30f0eb6acc0ab9d1883b89d8d",
+  "sealSha256": "696243e4d4b59eb2f64e5e2d0196ccada45250df02ffe981aac826f3e1c6ef83",
+  "runnerSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652",
+  "deliveryRunnerSha256": "52561e4e7dc21eda0c6a763859119acc9dfaf39823336e6c041832663afb5712",
+  "gradesSha256": "acfb0af7fee44d94367dab0ddb423b54d4e1386d7436cd689fe57b7d73337e52",
+  "evidenceSha256": "de7d6d189602b04e67ddf0db8ec9ff0a6291250d0e26ba20c60dd19537a7198c",
+  "provider": "offline",
+  "outboundAttempts": 0,
+  "exactWidgetDeliveryMatchedSessions": 100,
+  "sealedSessions": 100,
+  "sealedSteps": 176,
+  "gradeCounts": {
+    "full": 59,
+    "partial": 15,
+    "fail": 26
+  },
+  "byGroup": {
+    "подбор": {
+      "full": 9,
+      "partial": 7,
+      "fail": 2
+    },
+    "деньги": {
+      "partial": 2,
+      "full": 5,
+      "fail": 7
+    },
+    "покрытие": {
+      "full": 11,
+      "fail": 1
+    },
+    "роутер": {
+      "full": 4,
+      "fail": 7,
+      "partial": 1
+    },
+    "акции": {
+      "partial": 1,
+      "full": 4,
+      "fail": 5
+    },
+    "оформление": {
+      "partial": 4,
+      "full": 11,
+      "fail": 1
+    },
+    "техзаявка": {
+      "full": 8,
+      "fail": 2
+    },
+    "справка": {
+      "full": 7,
+      "fail": 1
+    }
+  },
+  "expensiveRisks": [
+    "A028",
+    "A076"
+  ],
+  "changedGrades": [
+    {
+      "case": "A002",
+      "before": "full",
+      "after": "partial"
+    },
+    {
+      "case": "A004",
+      "before": "partial",
+      "after": "full"
+    },
+    {
+      "case": "A007",
+      "before": "partial",
+      "after": "fail"
+    },
+    {
+      "case": "A008",
+      "before": "full",
+      "after": "partial"
+    },
+    {
+      "case": "A028",
+      "before": "partial",
+      "after": "fail"
+    },
+    {
+      "case": "A087",
+      "before": "full",
+      "after": "fail"
+    },
+    {
+      "case": "A095",
+      "before": "fail",
+      "after": "full"
+    },
+    {
+      "case": "A097",
+      "before": "fail",
+      "after": "full"
+    },
+    {
+      "case": "A099",
+      "before": "fail",
+      "after": "full"
+    }
+  ],
+  "checkout": {
+    "openedApplicationForms": 16,
+    "requestedApplications": 14,
+    "requestedCoverage": 9,
+    "idempotentRepeats": 2
+  },
+  "unfilled": [],
+  "ownRouterDetailMissing": [
+    "A078"
+  ],
+  "applications": [
+    {
+      "case": "A067",
+      "receipt": "app-85bff198-e634-406f-a356-a73a7377609b",
+      "expectedAmount": 850,
+      "expectedPurchase": false,
+      "addressId": "address-film-10",
+      "tariff": "spb-t100",
+      "days": 30,
+      "total": 850,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "Cudy WR3000",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A068",
+      "receipt": "app-f31382f2-bab8-4cef-8760-113d32cf554c",
+      "expectedAmount": 2850,
+      "expectedPurchase": false,
+      "addressId": "address-01",
+      "tariff": "spb-t400",
+      "days": 90,
+      "total": 2850,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "TP-Link Archer C64",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A069",
+      "receipt": "app-b45f9947-2805-441d-855b-64ae632edf88",
+      "expectedAmount": 1700,
+      "expectedPurchase": false,
+      "addressId": "address-02",
+      "tariff": "spb-t500",
+      "days": 30,
+      "total": 1700,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "Cudy WR3000",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": true,
+        "keepCurrentRouter": true,
+        "ontMode": "client_has_ont"
+      }
+    },
+    {
+      "case": "A070",
+      "receipt": "app-00e9ebb2-a31e-43ee-a014-356fb5aeceff",
+      "expectedAmount": 4350,
+      "expectedPurchase": true,
+      "addressId": "address-01",
+      "tariff": "spb-t100",
+      "days": 30,
+      "total": 4350,
+      "equipment": [
+        {
+          "id": "cudy-wr3000",
+          "model": "Cudy WR3000",
+          "role": "router",
+          "acquisitionType": "purchase",
+          "priceRub": 3500
+        }
+      ],
+      "clientRouter": {
+        "clientModel": null,
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": false,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A071",
+      "receipt": "app-12b31f0e-ea6b-46fc-8b69-338d852eb3fd",
+      "expectedAmount": 12000,
+      "expectedPurchase": false,
+      "addressId": "address-film-10",
+      "tariff": "spb-t800",
+      "days": 365,
+      "total": 12000,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "Cudy WR3000",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A072",
+      "receipt": "app-00935185-39eb-44ff-b116-0c6b987f235f",
+      "expectedAmount": 5500,
+      "expectedPurchase": true,
+      "addressId": "address-02",
+      "tariff": "spb-t1000",
+      "days": 30,
+      "total": 5500,
+      "equipment": [
+        {
+          "id": "cudy-wr3000",
+          "model": "Cudy WR3000",
+          "role": "router",
+          "acquisitionType": "purchase",
+          "priceRub": 3500
+        }
+      ],
+      "clientRouter": {
+        "clientModel": null,
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": true,
+        "keepCurrentRouter": false,
+        "ontMode": "client_has_ont"
+      }
+    },
+    {
+      "case": "A073",
+      "receipt": "app-56dccc23-c318-432f-a74b-fb052a1261f6",
+      "expectedAmount": 4500,
+      "expectedPurchase": false,
+      "addressId": "address-01",
+      "tariff": "spb-t100",
+      "days": 180,
+      "total": 4500,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "TP-Link Archer C64",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A074",
+      "receipt": "app-f5348619-c00b-4283-a911-9f9e85d55355",
+      "expectedAmount": 2400,
+      "expectedPurchase": false,
+      "addressId": "address-film-10",
+      "tariff": "spb-t100",
+      "days": 90,
+      "total": 2400,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "Cudy WR3000",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A075",
+      "receipt": "app-50176de5-1de4-4ee4-aedb-b457bc0fb681",
+      "expectedAmount": 2400,
+      "expectedPurchase": false,
+      "addressId": "address-02",
+      "tariff": "spb-t250",
+      "days": 90,
+      "total": 2400,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "cudy",
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": true,
+        "keepCurrentRouter": true,
+        "ontMode": "client_has_ont"
+      }
+    },
+    {
+      "case": "A076",
+      "receipt": "app-37b3bd7e-2be8-4fa1-81a7-1d10011a2da2",
+      "expectedAmount": 5200,
+      "expectedPurchase": true,
+      "addressId": "address-01",
+      "tariff": "spb-t400",
+      "days": 30,
+      "total": 1700,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "cudy",
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": false,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A078",
+      "receipt": "app-7922af96-295a-4897-9b32-f4503ffabafb",
+      "expectedAmount": 3300,
+      "expectedPurchase": false,
+      "addressId": "address-01",
+      "tariff": "spb-t800",
+      "days": 90,
+      "total": 3300,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": null,
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": false,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A079",
+      "receipt": "app-70f98c51-22ca-4653-9df8-73c7961c0a06",
+      "expectedAmount": 5400,
+      "expectedPurchase": false,
+      "addressId": "address-02",
+      "tariff": "spb-t500",
+      "days": 180,
+      "total": 5400,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "Cudy WR3000",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": true,
+        "keepCurrentRouter": true,
+        "ontMode": "client_has_ont"
+      }
+    },
+    {
+      "case": "A080",
+      "receipt": "app-478e5a4a-3a8d-4f9d-8039-e1925c84737b",
+      "expectedAmount": 8400,
+      "expectedPurchase": false,
+      "addressId": "address-01",
+      "tariff": "spb-t100",
+      "days": 365,
+      "total": 8400,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "Cudy WR3000",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      }
+    },
+    {
+      "case": "A081",
+      "receipt": "app-d46c2a52-c2f4-4581-8b43-f694f23a15f9",
+      "expectedAmount": 1700,
+      "expectedPurchase": false,
+      "addressId": "address-film-10",
+      "tariff": "spb-t400",
+      "days": 30,
+      "total": 1700,
+      "equipment": [],
+      "clientRouter": {
+        "clientModel": "TP-Link Archer C64",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      }
+    }
+  ],
+  "technicalChecks": [
+    {
+      "case": "A083",
+      "receipt": "cov-76e851ff-11f0-465a-aa00-9f4156994432",
+      "address": "Санкт-Петербург, улица Бумажных Змеев, дом 16"
+    },
+    {
+      "case": "A085",
+      "receipt": "cov-a9caf5d0-7ee0-4811-b91d-7c4d17aa96d3",
+      "address": "Выборг, Демо-улица, дом 1"
+    },
+    {
+      "case": "A086",
+      "receipt": "cov-e86678e9-6c06-4b55-a57f-10f0d4a90430",
+      "address": "Санкт-Петербург, улица Липовых Аллей, дом 71"
+    },
+    {
+      "case": "A088",
+      "receipt": "cov-9949c3d0-a6a9-4af3-b0c9-b167bde18f51",
+      "address": "Выборг, Демо-улица, дом 2"
+    },
+    {
+      "case": "A089",
+      "receipt": "cov-de6b2308-9a68-4e5d-bb5d-bde86331c9ef",
+      "address": "Санкт-Петербург, улица Звонких Ключей, дом 46"
+    },
+    {
+      "case": "A090",
+      "receipt": "cov-359250b8-d6a4-4223-83d9-5c5d457c2881",
+      "address": "Санкт-Петербург, Демо-улица, дом 98"
+    },
+    {
+      "case": "A092",
+      "receipt": "cov-c1fb9e1f-2ecb-48c9-ad84-b77aec4cb488",
+      "address": "Санкт-Петербург, улица Янтарных Ручьёв, дом 25"
+    }
+  ],
+  "events": {
+    "buyer": 151,
+    "visible_control_before_message": 5,
+    "visible_control": 19,
+    "open_application_control": 16,
+    "lead": 14,
+    "visible_missing_ont_control": 2,
+    "reopen_application_control": 2,
+    "repeat": 2,
+    "coverage": 9
+  }
+}

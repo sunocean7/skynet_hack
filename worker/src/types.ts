@@ -328,6 +328,13 @@ export interface SessionState {
   awaitingRephrase?: boolean;
   displayedOffers?: { addressId: string; tariffIds: string[]; period: PeriodDays; periodsById?: Record<string, PeriodDays> };
   speedComparison?: { addressId: string; tariffIds: string[] };
+  lastBasketEstimate?: {
+    addressId: string;
+    tariffId: string;
+    periodDays: PeriodDays;
+    equipmentIds: string[];
+    ontMode: "buy" | "rent" | "client_has_ont" | null;
+  };
   generalConsultation?: boolean;
   awaitingRouterAge?: boolean;
   pendingAddressField?: "street" | "street_spelling" | "street_confirmation" | "house" | "building" | "locality" | "property_type" | null;

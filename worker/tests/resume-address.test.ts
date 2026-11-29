@@ -223,10 +223,25 @@ test("Заявка техпроверки хранит город и идент�
   assert.equal(info.state.resolvedAddress?.address?.id, "address-04");
   assert.equal(info.state.resolvedAddress?.coverageStatus, "unknown");
   const receipt = await person.submitCoverage(info.state.resolvedAddress!.formattedAddress);
-  const row = await db.prepare("SELECT address_id, address_text FROM coverage_requests WHERE id=?").bind(receipt.id).first<{address_id: string; address_text: string}>();
+  const row = await db.prepare("SELECT address_id, address_text, reason FROM coverage_requests WHERE id=?").bind(receipt.id).first<{address_id: string; address_text: string; reason: string}>();
   assert.equal(row?.address_id, "address-04");
+  assert.equal(row.reason, "unknown_coverage");
   assert.match(row!.address_text, /Выборг/u);
   assert.doesNotMatch(row!.address_text, /у нас|квартира,/iu);
+});
+
+test("Именованная деревня, которой нет в каталоге, сохраняется для техпроверки", async () => {
+  const db = createApiTestDb();
+  const person = await session(db);
+  const info = await person.chat("Проверим частный дом. Деревня Сосновая Роща, улица Берёзовая, дом 18.");
+  const address = info.addressDraft?.formattedAddress;
+  assert.ok(address);
+  assert.match(address, /сосновая роща/iu);
+  const receipt = await person.submitCoverage(address);
+  const row = await db.prepare("SELECT address_id, address_text, reason FROM coverage_requests WHERE id=?").bind(receipt.id).first<{address_id: string | null; address_text: string; reason: string}>();
+  assert.equal(row?.address_id, null);
+  assert.equal(row.reason, "address_not_in_db");
+  assert.match(row.address_text, /сосновая роща/iu);
 });
 
 test("Вводные слова и тип жилья перед улицей не становятся населённым пунктом", async () => {

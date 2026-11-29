@@ -242,6 +242,69 @@ test("Две доступные карточки с одной скорость�
   assert.equal((await submitCurrentSelection(chat)).totalDueNowRub,2100);
 });
 
+test("«С вашим новым Cudy» блокирует заявку без модели и использует ранее выбранную покупку", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, улица Липовых Аллей, дом 10. Оформите Т-400 на 30 дней.");
+  const old = await chat.quote();
+  const request = "Нам Т-400 на 30 дней с вашим новым Cudy. Готов заполнить заявку.";
+  const pending = await chat.say(request);
+  assert.equal(pending.state.equipmentChangePending, true);
+  assert.equal((await chat.quote()).ready,false);
+  assert.match(pending.reply,/WR3000.*3500.*M3000.*4500/u);
+  const wrong = await chat.post("applications", {consent:true, customerName:"Гость", customerPhone:"+70000000001",
+    idempotencyKey:"missing-cudy", quoteVersion:old.quoteVersion});
+  assert.equal(wrong.status,409);
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"),0);
+  await chat.say("Выбираю Cudy M3000.");
+  await chat.say(request);
+  const other = await chat.say("Нам Т-400 на 30 дней с вашим другим Cudy. Подготовьте форму.");
+  assert.equal(other.state.equipmentChangePending,true);
+  assert.equal((await chat.quote()).ready,false);
+  await chat.say("Выбираю Cudy M3000.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.totalDueNowRub,6200);
+  assert.deepEqual(saved.equipment.map(e=>[e.id,e.priceRub]),[["cudy-m3000",4500]]);
+});
+
+test("Условная смета с покупкой уточняет модель и рассчитывает полную сумму отдельно от заказа", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, улица Липовых Аллей, дом 10. Беру Т-400 на 30 дней.");
+  const old = await chat.quote();
+  const question = "Санкт-Петербург, улица Липовых Аллей, дом 10. Если взять Т-100 и купить у вас Cudy, сколько заплачу за первый месяц вместе с роутером? И сколько потом без покупки?";
+  const clarify = await chat.say(question);
+  assert.match(clarify.reply,/модель.*WR3000.*3500.*M3000.*4500/u);
+  assert.doesNotMatch(clarify.reply,/850\s*₽/u);
+  const known = await chat.say(question.replace("купить у вас Cudy,", "купить у вас Cudy WR3000,"));
+  assert.match(known.reply,/4350 ₽/u);
+  assert.match(known.reply,/следующий месяц — 850 ₽/u);
+  assert.equal((await chat.quote()).quoteVersion,old.quoteVersion);
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"),0);
+});
+
+test("Покупка поставщика и собственный новый роутер с таким же названием не сливаются", async () => {
+  const chat = await openChat();
+  await chat.say("СПб, улица Липовых Аллей, дом 10. Беру Т-400 и покупаю Cudy WR3000.");
+  await chat.say("Нам Т-400 на 30 дней со своим новым Cudy WR3000. Готов заполнить заявку.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.totalDueNowRub,1700);
+  assert.equal(saved.router.keepCurrentRouter,true);
+  assert.deepEqual(saved.equipment,[]);
+});
+
+test("Название бренда в форме сохраняет точную модель, ранее согласованную кнопкой", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, Демо-улица, дом 20, корпус 1");
+  await chat.say("Своего роутера нет, выбираю полгигабита.");
+  await chat.say({type:"select_tariff",tariffId:"spb-t500",periodDays:30});
+  await chat.say({type:"toggle_equipment",equipmentId:"cudy-wr3000",selected:true});
+  const turn = await chat.say("Мне форму на Т-500 с оплатой раз в месяц, купить Cudy и арендовать терминал. Подписать хочу чуть позже.");
+  assert.equal(turn.actionRequired,"open_application_form");
+  const bill = (await chat.quote()).snapshot;
+  assert.equal(bill?.totalDueNowRub,5300);
+  assert.deepEqual(bill?.equipment.map(e=>[e.id,e.acquisitionType,e.priceRub]), [["cudy-wr3000","purchase",3500],["eltex-ntu-1l","rent",100]]);
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"),0);
+});
+
 test("Тариф, срок и покупка из одного сообщения сохраняются вместе в заявке", async () => {
   const chat = await openChat();
   await chat.say("Санкт-Петербург, Демо-улица, дом 10. Интернет для мамы, никакого роутера у неё сейчас нет.");

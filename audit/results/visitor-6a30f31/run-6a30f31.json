@@ -1,0 +1,12 @@
+{
+  "revision": "6a30f3140af1e94b05f94fa4cf6c490a554d390a",
+  "archiveSha256": "da0227994fb60e0f77465749515e92ff86bb1a9f9628edb346da64289f48a2bc",
+  "runnerSha256": "2c42a3d8b428effb4360551576684260fd0ac703a3d49cc8e362ff6d765c1a68",
+  "casesSha256": "08bda16f071470ae5558b106d07280516d097ef8dc4de6d9cc2ea7c918d86dac",
+  "rawSha256": "b74a19f283c7d68d52525be19c26164976d4f0e4e3e5f5afeed9ffdca858ee00",
+  "outboundAttempts": 0,
+  "provider": "offline",
+  "runtime": "v24.22.3",
+  "scenarioDate": "2026-11-29",
+  "completed": "2026-11-29T05:14:10.387Z"
+}

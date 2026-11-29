@@ -48,3 +48,26 @@ test("A withdrawn address invalidates a prior selection; household size alone is
     assert.equal(fresh.selectedTariffId, null, message);
   }
 });
+
+test("An ordinal can specify a single building before a follow-up question; a choice cannot", async () => {
+  const db = createApiTestDb();
+  const initial = createInitialSessionState();
+  const old = readAddress(normalizePhrase("СПб, Демо-улица, дом 20"), initial)!;
+  const state = { ...applyAddressToSessionState(initial, old, await resolveAddress(db, old)), pendingAddressField: "building" as const };
+  for (const [message, building] of [
+    ["Второй корпус. Можно уже выбрать интернет?", "2"],
+    ["Корпус первый, Санкт-Петербург", "1"],
+    ["В третьем корпусе.", "3"],
+  ]) {
+    const next = readAddress(normalizePhrase(message), state);
+    assert.equal(next?.house, "20", message);
+    assert.equal(next?.building, building, message);
+  }
+  for (const message of ["Первый или второй корпус", "Корпус второй либо первый", "Не второй корпус"]) {
+    assert.ok(!readAddress(normalizePhrase(message), state)?.building, message);
+  }
+  for (const [message, house] of [
+    ["СПб, Демо-улица, двадцать первый дом.", "21"],
+    ["СПб, на Демо-улице 10: нужен интернет.", "10"],
+  ]) assert.equal(readAddress(normalizePhrase(message), initial)?.house, house, message);
+});

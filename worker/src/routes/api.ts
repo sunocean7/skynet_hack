@@ -654,7 +654,7 @@ export async function handleApiRequest(
               reason:
                 checked.coverageStatus === "unavailable"
                   ? "no_available_offers"
-                  : "address_not_in_db",
+                  : checked.address ? "unknown_coverage" : "address_not_in_db",
             });
           } catch (e) {
             handleValidation(e);

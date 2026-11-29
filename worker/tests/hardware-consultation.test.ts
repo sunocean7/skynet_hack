@@ -15,6 +15,22 @@ function conversation() {
   };
 }
 
+test("Radio coverage and a product warranty lead to different advice", async () => {
+  const say = conversation();
+  const signal = await say("Cudy WR3000 точно покроет дальнюю комнату через две стены?");
+  assert.match(signal.reply, /заранее гарантировать сигнал.*стены/iu);
+  const warranty = await say("Какой срок гарантии у Cudy WR3000?");
+  assert.match(warranty.reply, /гаранти/u);
+  assert.doesNotMatch(warranty.reply, /гарантировать сигнал/u);
+});
+
+test("Equipment consultation distinguishes an optical terminal from wireless radio rates", async () => {
+  const say = conversation();
+  assert.match((await say("Eltex NTU-1L умеет раздавать вайфай?")).reply, /Ethernet.*отдельный роутер/u);
+  assert.match((await say("AX3000 означает скорость 3000 Мбит у телефона с Cudy WR3000?")).reply,
+    /суммарную.*телефон не получает.*WAN до 1000 Мбит/u);
+});
+
 test("A reported computer link caps that computer even when the named tariff and router support more", async () => {
   const say = conversation();
   await say("У меня Cudy WR3000. Санкт-Петербург, улица Липовых Аллей, дом 10");

@@ -1,0 +1,714 @@
+{
+  "revision": "6a30f3140af1e94b05f94fa4cf6c490a554d390a",
+  "sealSha256": "696243e4d4b59eb2f64e5e2d0196ccada45250df02ffe981aac826f3e1c6ef83",
+  "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652",
+  "archiveSha256": "da0227994fb60e0f77465749515e92ff86bb1a9f9628edb346da64289f48a2bc",
+  "sourceDifferences": [],
+  "runtime": "v24.22.3",
+  "date": "2026-11-29T05:14:18.683Z",
+  "scenarioTime": "2026-11-29T09:00:00.000Z",
+  "provider": "offline",
+  "externalAttempts": 0,
+  "sessions": [
+    {
+      "id": "A001",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A002",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A003",
+      "events": 3,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A004",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A005",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A006",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A007",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A008",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A009",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A010",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A011",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A012",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A013",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A014",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A015",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A016",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A017",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A018",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A019",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A020",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A021",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A022",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A023",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A024",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A025",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A026",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A027",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A028",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A029",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A030",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A031",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A032",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A033",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A034",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A035",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A036",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A037",
+      "events": 4,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A038",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A039",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A040",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A041",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A042",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A043",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A044",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A045",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A046",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A047",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A048",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A049",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A050",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A051",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A052",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A053",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A054",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A055",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A056",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A057",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A058",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A059",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A060",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A061",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A062",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A063",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A064",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A065",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A066",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A067",
+      "events": 7,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A068",
+      "events": 6,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A069",
+      "events": 8,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A070",
+      "events": 4,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A071",
+      "events": 5,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A072",
+      "events": 6,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A073",
+      "events": 7,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A074",
+      "events": 7,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A075",
+      "events": 5,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A076",
+      "events": 5,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A077",
+      "events": 4,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A078",
+      "events": 5,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A079",
+      "events": 8,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A080",
+      "events": 4,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A081",
+      "events": 7,
+      "applications": 1,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A082",
+      "events": 5,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A083",
+      "events": 3,
+      "applications": 0,
+      "coverage": 1,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A084",
+      "events": 3,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A085",
+      "events": 3,
+      "applications": 0,
+      "coverage": 1,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A086",
+      "events": 3,
+      "applications": 0,
+      "coverage": 1,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A087",
+      "events": 2,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A088",
+      "events": 3,
+      "applications": 0,
+      "coverage": 1,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A089",
+      "events": 3,
+      "applications": 0,
+      "coverage": 1,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A090",
+      "events": 3,
+      "applications": 0,
+      "coverage": 1,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A091",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A092",
+      "events": 4,
+      "applications": 0,
+      "coverage": 1,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A093",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A094",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A095",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A096",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A097",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A098",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A099",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    },
+    {
+      "id": "A100",
+      "events": 1,
+      "applications": 0,
+      "coverage": 0,
+      "adapterSha256": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+    }
+  ]
+}

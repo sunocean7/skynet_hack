@@ -53,6 +53,25 @@ function wifiAdvice(text: string): string {
     (placement ? " Если связь ухудшается только в дальней комнате, туда можно провести кабель и подключить дополнительную точку доступа или узел Mesh." : "");
 }
 
+/** Physical radio coverage, a router's advertised class and a store warranty answer different questions. */
+export async function radioPerformanceQuestion(env: Env, text: string): Promise<EquipmentAnswer | null> {
+  if (!question.test(text) || chosenAction.test(text) || /цен[ауые]|стоимост|рассрочк|заказ|оформ|сколько стоит|срок гарантии/u.test(text)) return null;
+  if (room.test(text) && /гарантир|точно.{0,20}(?:покроет|поймает|ловит|достанет)/u.test(text))
+    return {reply: "Заранее гарантировать сигнал в каждой комнате нельзя. " + wifiAdvice(text), sources: []};
+  if (wifi.test(text) && /ntu[ -]?1l(?![a-z0-9-])/u.test(text) && /разда|встроен|поддержива|точк[ау] доступ/u.test(text)) {
+    const fact = await equipmentFact(env, "eltex-ntu-1l");
+    return {reply: "Eltex NTU-1L принимает оптоволокно и даёт гигабитный выход Ethernet. Для Wi-Fi в квартире подключите к нему отдельный роутер или точку доступа.", sources: fact ? [fact.source] : []};
+  }
+  if (/(?<![a-z0-9])(?:ax|ac|be)\d{3,5}(?![a-z0-9])/u.test(text) && /телефон|одном устройстве|планшет|ноутбук/u.test(text) && /скорост|мбит|гигабит|означает|значит/u.test(text)) {
+    const model = readRouterModel(text);
+    const router = model ? await getRouterSpecs(env.DB, model) : null;
+    const fact = router ? await equipmentFact(env, router.id) : null;
+    return {reply: "Маркировка класса Wi-Fi описывает суммарную номинальную скорость радиодиапазонов. Один телефон не получает всю эту сумму. Его скорость зависит от тарифа, диапазона, возможностей телефона и расстояния." +
+      (router?.wan_port_mbps ? " У " + router.model + " вход WAN до " + router.wan_port_mbps + " Мбит/с." : ""), sources: fact ? [fact.source] : []};
+  }
+  return null;
+}
+
 function compareMeasurements(text: string): string | null {
   if (!wifi.test(text) || !/(?:по |через |на )?(?:кабел|провод|ethernet)/u.test(text)) return null;
   const wifiRate = /(?:wi[ -]?fi|вай[ -]?фай)[^,.;!?\d]{0,20}(\d+(?:[.,]\d+)?)(?:\s*(мбит|мегабит|mbps|гбит|гигабит|gbps))?/u.exec(text);

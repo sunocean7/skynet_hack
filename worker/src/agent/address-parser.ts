@@ -59,6 +59,18 @@ const NUMERALS: Record<string, number> = {
 };
 
 const numberWords = Object.keys(NUMERALS).sort((a, b) => b.length - a.length).join("|");
+const ordinalNumbers: Record<string, number> = {
+  перв: 1, втор: 2, трет: 3, четверт: 4, пят: 5, шест: 6, седьм: 7, восьм: 8, девят: 9, десят: 10,
+  одиннадцат: 11, двенадцат: 12, тринадцат: 13, четырнадцат: 14, пятнадцат: 15, шестнадцат: 16,
+  семнадцат: 17, восемнадцат: 18, девятнадцат: 19, двадцат: 20, тридцат: 30, сороков: 40, сот: 100,
+};
+const ordinalWord = "(" + Object.keys(ordinalNumbers).sort((a,b) => b.length - a.length).join("|") + ")(?:ый|ой|ий|ом|ем|ьем|ого|его|ьего)";
+const ordinalPhrase = "((?:(?:" + numberWords + ")\\s+){0,2}" + ordinalWord + ")";
+const ordinalLabel = "(дом(?:е)?|корпус(?:е)?)";
+const ordinalBefore = new RegExp("(?<![а-я-])" + ordinalPhrase + "\\s+" + ordinalLabel + "(?![а-я-])", "gu");
+const ordinalAfter = new RegExp("(?<![а-я-])" + ordinalLabel + "\\s+" + ordinalPhrase + "(?![а-я-])", "gu");
+const choiceNumber = "(?:\\d{1,4}|" + ordinalWord + ")";
+const componentChoice = new RegExp("(?<![а-я])(?:" + ordinalLabel + "\\s+" + choiceNumber + "\\s+(?:или|либо)\\s+(?:" + ordinalLabel + "\\s+)?" + choiceNumber + "|" + choiceNumber + "\\s+(?:или|либо)\\s+" + ordinalLabel + "\\s+" + choiceNumber + ")(?![а-я\\d])", "u");
 const spokenNumber = new RegExp(
   "(?<![а-я])(дом(?:е)?|корпус(?:е)?|строение|дробь)\\s+((?:" + numberWords +
   ")(?:\\s+(?:" + numberWords + ")){0,2})(?![а-я])", "g",
@@ -84,12 +96,19 @@ function numberAfterLabel(_: string, label: string, words: string): string {
 }
 
 function normalizeNumbers(text: string) {
+  const ordinalPart = (label: string, phrase: string, stem: string) => {
+    const tokens = phrase.split(" ");
+    tokens[tokens.length - 1] = Object.keys(NUMERALS).find(key => NUMERALS[key] === ordinalNumbers[stem])!;
+    return numberAfterLabel("", label.startsWith("корпус") ? "корпус" : "дом", tokens.join(" "));
+  };
   return text
     .replace(/(?<![а-я-])(ул|пер|пр-кт|пр-т|пр|наб|б-р|ш|д|корп|стр)(?:\.\s*|\s+(?=[а-я\d]))/gu,
       (_, label: string) => addressAbbreviations[label] + " ")
     .replace(/(?:№|(?:^|\s)no)\s*(?=\d)/gi, " ")
     .replace(/(?<![а-я])номер(?:ом)? дома\s+/g, "дом ")
     .replace(/(?<![а-я])(дом(?:е)?|корпус(?:е)?)\s+номер\s+/g, "$1 ")
+    .replace(ordinalBefore, (_, phrase, stem, label) => ordinalPart(label, phrase, stem))
+    .replace(ordinalAfter, (_, label, phrase, stem) => ordinalPart(label, phrase, stem))
     .replace(spokenNumber, numberAfterLabel)
     .replace(/(\d+)\s+дробь\s+(\d+)/g, "$1/$2")
     .replace(/(\d+(?:\/\d+)?)[,\s]+(?:лит(?:ера|ер|\.?)|буква|буквой)\s*[«"]?([а-яa-z])(?=$|[\s»,.!?"])/g, "$1$2");
@@ -179,6 +198,7 @@ export function serviceAddressUpdate(text: string): string | null | undefined {
 // undefined: ordinary turn; null: previous destination withdrawn; string: the explicitly intended destination.
 function intendedLocation(text: string): string | null | undefined {
   if (informationalLocation(text)) return undefined;
+  if (componentChoice.test(text)) return null;
   const deniedCity = /(?<![а-я])не\s+(?:(?:из|в)\s+)?(?:(?:город[еа]?|поселк[еа])\s+|(?:санкт[- ]?)?петербург|питер|спб|выборг)|не\s+в\s+[а-я-]{2,},?\s+а\s+в\s+/u.exec(text);
   if (deniedCity) {
     const clause = text.slice(deniedCity.index);
@@ -272,7 +292,10 @@ export function readAddress(
     if (yes) return { ...previous, street: state.resolvedAddress.suggestedStreet, house: yes[1] ?? null, building: null };
     if (/^(?:нет|не она|другая улица)[.!]?$/u.test(text)) return { ...previous, street: null, house: null, building: null };
   }
-  const explicitCity = text.match(
+  const namedSettlement = text.match(
+    /(?:^|[ ,;.!?])(?:в\s+)?(?:деревн[ея]|сел[ое]|пос[её]л(?:ок|ке)|пос[её]лке городского типа)\s+([а-я][а-я-]{1,34}(?:\s+[а-я][а-я-]{1,34}){0,2})\s*(?=[,;.!?]|$)/u,
+  )?.[1];
+  const explicitCity = localityComponent(namedSettlement) ?? text.match(
     /(?:^|[,; ])(?:г\.|город(?:е)?|пос[её]лок|пос\.)\s*([а-я][а-я-]{2,30})(?=[.,:;!? ]|$)/,
   )?.[1];
   const localBeforeStreet = text.match(
@@ -333,7 +356,7 @@ export function readAddress(
   )?.[1];
   const noBuilding = /(?:без корпуса|корпуса нет|нет корпуса)(?![а-я])/u.test(text);
   const labelledHouse = text.match(
-    /(?:^|[\s,])(?:дом(?:е|ом)?|д\.)\s*(\d{1,4}(?:[\/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/,
+    /(?:^|[\s,])(?:дом(?:е|ом)?|д\.)\s*(\d{1,4}(?:[\/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.:;!?]|к\.?\s*\d)/,
   );
   const houseTail = labelledHouse ? text.slice(labelledHouse.index! + labelledHouse[0].length) : "";
   const houseWord = labelledHouse && !/^\s*(?:[.,]\d|м(?:2|²)|кв\.?\s*м|квадрат|этаж|комнат|прибор|устройств|человек)/u.test(houseTail) ? labelledHouse[1] : undefined;
@@ -341,7 +364,8 @@ export function readAddress(
   const correctingBuilding = previous?.street && previous.house &&
     /исправля|уточня|поправк|вместо|по документам|в документах|в договоре|по договору|правильн[а-я]* (?:номер|корпус)|перепутал|ошиб[а-я]* (?:с )?корпус|дом (?:остался |остается )?(?:тот же|прежний|без изменений)/u.test(text) &&
     /(?:корпус|строение|к\.)\s*\d{1,3}[а-я]?(?=[,;.!?]|$)/u.test(text);
-  const buildingInAddress = locationDeclared || !!houseWord || field === "house" || buildingOnly || correctingBuilding ||
+  const explicitBuildingReply = field === "building" && /^(?:(?:это|у нас|наш)\s+)?(?:корпус|строение)\s+\d{1,3}[а-я]?(?=[,;.!?]|$)/u.test(text);
+  const buildingInAddress = locationDeclared || !!houseWord || field === "house" || buildingOnly || explicitBuildingReply || correctingBuilding ||
     (field === "building" && !topicSignals(text).some(topic => topic !== "coverage")) ||
     /улиц[аеыу]|проспект|переулок|бульвар|набережн|шоссе|липовых аллей/u.test(text);
   const parsedBuilding = structure ? "стр. " + structure : building ?? (noBuilding ? "без корпуса" : undefined);
@@ -377,11 +401,11 @@ export function readAddress(
     const rest = text.slice((known.index ?? 0) + known[0].length);
     house =
       rest.match(
-        /^[ ,]*(?:(?:д(?:ом)?\.?)\s*)?(\d{1,4}(?:[\/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/,
+        /^[ ,]*(?:(?:д(?:ом)?\.?)\s*)?(\d{1,4}(?:[\/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.:;!?]|к\.?\s*\d)/,
       )?.[1] ?? houseWord;
   } else {
     const marked = text.match(
-      /(?:^|[\s,])((?:улиц[аеуы]|проспект(?:е)?|переул(?:ок|ке)|бульвар(?:е)?|набережн(?:ая|ой)|шоссе)\s+[а-яa-z][а-яa-z -]{1,64}?)\s*,?\s*(?:д(?:ом)?\.?\s*)?(\d{1,4}(?:[\/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/,
+      /(?:^|[\s,])((?:улиц[аеуы]|проспект(?:е)?|переул(?:ок|ке)|бульвар(?:е)?|набережн(?:ая|ой)|шоссе)\s+[а-яa-z][а-яa-z -]{1,64}?)\s*,?\s*(?:д(?:ом)?\.?\s*)?(\d{1,4}(?:[\/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.:;!?]|к\.?\s*\d)/,
     );
     const correction =
       !!previous &&
@@ -399,10 +423,10 @@ export function readAddress(
     const acceptsUnlabelledStreet = Boolean(locationIntent || standalone);
     const plain = !marked && !correction && acceptsUnlabelledStreet &&
       text.match(
-        /(?:^|[,;]\s*|(?:живу|переехал[аи]?|адрес)\s+(?:на\s+)?)([а-я][а-я -]{1,45}?)\s*,?\s*(?:дом\s+|д\.\s*|,\s*|\s+)(\d{1,4}(?:[/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/,
+        /(?:^|[,;]\s*|(?:живу|переехал[аи]?|адрес)\s+(?:на\s+)?)([а-я][а-я -]{1,45}?)\s*,?\s*(?:дом\s+|д\.\s*|,\s*|\s+)(\d{1,4}(?:[/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.:;!?]|к\.?\s*\d)/,
       );
     // «А какой тариф на Невском, дом 10?» supplies a new street even in a tariff question.
-    const locativeStreet = !marked && acceptsUnlabelledStreet && text.match(/(?:^|[\s,])на\s+([а-я][а-я-]*(?:\s+[а-я-]+){0,3}?)\s*,?\s+(?:дом\s*|д\.\s*)?(\d{1,4}(?:[/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.!?]|к\.?\s*\d)/u);
+    const locativeStreet = !marked && acceptsUnlabelledStreet && text.match(/(?:^|[\s,])на\s+([а-я][а-я-]*(?:\s+[а-я-]+){0,3}?)\s*,?\s+(?:дом\s*|д\.\s*)?(\d{1,4}(?:[/-]\d+)?(?:[а-яa-z](?!\d))?)(?=$|[\s,.:;!?]|к\.?\s*\d)/u);
     const found = marked ?? (locativeStreet && !/^(?:этом|этой|той|том|моей|нашей)(?:\s|$)/u.test(locativeStreet[1]) ? locativeStreet : null) ?? plain;
     if (
       found &&

@@ -1,0 +1,593 @@
+[
+  {
+    "visitor": "01",
+    "action": "submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": {
+      "snapshotDate": "2026-11-29",
+      "address": {
+        "id": "address-film-10",
+        "text": "Санкт-Петербург, улица Липовых Аллей, д. 10",
+        "zoneId": "spb-apartment",
+        "technology": "Ethernet",
+        "coverageStatus": "demo_confirmed",
+        "promoEligibility": "demo_ineligible"
+      },
+      "tariff": {
+        "id": "spb-t100",
+        "name": "T-100",
+        "type": "standard",
+        "downloadMbps": 100,
+        "periodDays": 30,
+        "paymentRub": 850,
+        "advertisedFromMonthlyRub": 700,
+        "connectionFeeRub": null,
+        "services": {
+          "tv": true,
+          "ivi": null,
+          "externalIp": null
+        },
+        "promotion": null,
+        "unknownConditions": []
+      },
+      "router": {
+        "clientModel": null,
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": false,
+        "ontMode": null
+      },
+      "equipment": [],
+      "totalEquipmentPurchaseRub": 0,
+      "totalEquipmentMonthlyRub": 0,
+      "totalDueNowRub": 850
+    },
+    "displayedCoverageAddress": null,
+    "requestReason": null,
+    "receipt": {
+      "created": true,
+      "application": {
+        "id": "app-e171175b-55b5-43d5-885f-f0d6f9e82313",
+        "status": "demo_saved"
+      }
+    },
+    "sqliteApplications": [
+      {
+        "id": "app-e171175b-55b5-43d5-885f-f0d6f9e82313",
+        "idempotency_key": "8f60567080d4c8172c94584867c68863741e30102646fa2f0d4e764f857614f3",
+        "session_id": "sess-8239cfb6-7e23-46db-8221-8dea0d9a8fbe",
+        "address_id": "address-film-10",
+        "address_text": "Санкт-Петербург, улица Липовых Аллей, д. 10",
+        "tariff_id": "spb-t100",
+        "period_days": 30,
+        "total_payment_rub": 850,
+        "router_model": null,
+        "selected_equipment_json": "[]",
+        "snapshot_json": "{\"snapshotDate\":\"2026-11-29\",\"address\":{\"id\":\"address-film-10\",\"text\":\"Санкт-Петербург, улица Липовых Аллей, д. 10\",\"zoneId\":\"spb-apartment\",\"technology\":\"Ethernet\",\"coverageStatus\":\"demo_confirmed\",\"promoEligibility\":\"demo_ineligible\"},\"tariff\":{\"id\":\"spb-t100\",\"name\":\"T-100\",\"type\":\"standard\",\"downloadMbps\":100,\"periodDays\":30,\"paymentRub\":850,\"advertisedFromMonthlyRub\":700,\"connectionFeeRub\":null,\"services\":{\"tv\":true,\"ivi\":null,\"externalIp\":null},\"promotion\":null,\"unknownConditions\":[]},\"router\":{\"clientModel\":null,\"hardwareRevision\":null,\"cableStatus\":\"unknown\",\"cableLimitMbps\":null,\"wifiStatus\":\"unknown\",\"requiresOnt\":false,\"keepCurrentRouter\":false,\"ontMode\":null},\"equipment\":[],\"totalEquipmentPurchaseRub\":0,\"totalEquipmentMonthlyRub\":0,\"totalDueNowRub\":850}",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000001",
+        "comment": null,
+        "status": "demo_saved",
+        "created_at": "2026-11-29T09:00:00.100Z"
+      }
+    ],
+    "sqliteCoverageRequests": []
+  },
+  {
+    "visitor": "02",
+    "action": "submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": {
+      "snapshotDate": "2026-11-29",
+      "address": {
+        "id": "address-01",
+        "text": "Санкт-Петербург, Демо-улица, д. 10",
+        "zoneId": "spb-apartment",
+        "technology": "Ethernet",
+        "coverageStatus": "demo_confirmed",
+        "promoEligibility": "demo_ineligible"
+      },
+      "tariff": {
+        "id": "spb-t400",
+        "name": "T-400",
+        "type": "standard",
+        "downloadMbps": 400,
+        "periodDays": 30,
+        "paymentRub": 1700,
+        "advertisedFromMonthlyRub": 850,
+        "connectionFeeRub": null,
+        "services": {
+          "tv": true,
+          "ivi": null,
+          "externalIp": true
+        },
+        "promotion": null,
+        "unknownConditions": []
+      },
+      "router": {
+        "clientModel": null,
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": false,
+        "ontMode": null
+      },
+      "equipment": [
+        {
+          "id": "cudy-wr3000",
+          "model": "Cudy WR3000",
+          "role": "router",
+          "acquisitionType": "purchase",
+          "priceRub": 3500
+        }
+      ],
+      "totalEquipmentPurchaseRub": 3500,
+      "totalEquipmentMonthlyRub": 0,
+      "totalDueNowRub": 5200
+    },
+    "displayedCoverageAddress": null,
+    "requestReason": null,
+    "receipt": {
+      "created": true,
+      "application": {
+        "id": "app-54335931-d48b-46cc-9421-fe7d28d12044",
+        "status": "demo_saved"
+      }
+    },
+    "sqliteApplications": [
+      {
+        "id": "app-54335931-d48b-46cc-9421-fe7d28d12044",
+        "idempotency_key": "89bc314f21b6595e87964be6e2865ae38a967b849c7b33e767790a6281542ff0",
+        "session_id": "sess-db45ba78-5e05-4164-bcf5-9a61b850e517",
+        "address_id": "address-01",
+        "address_text": "Санкт-Петербург, Демо-улица, д. 10",
+        "tariff_id": "spb-t400",
+        "period_days": 30,
+        "total_payment_rub": 5200,
+        "router_model": null,
+        "selected_equipment_json": "[{\"id\":\"cudy-wr3000\",\"model\":\"Cudy WR3000\",\"role\":\"router\",\"acquisitionType\":\"purchase\",\"priceRub\":3500}]",
+        "snapshot_json": "{\"snapshotDate\":\"2026-11-29\",\"address\":{\"id\":\"address-01\",\"text\":\"Санкт-Петербург, Демо-улица, д. 10\",\"zoneId\":\"spb-apartment\",\"technology\":\"Ethernet\",\"coverageStatus\":\"demo_confirmed\",\"promoEligibility\":\"demo_ineligible\"},\"tariff\":{\"id\":\"spb-t400\",\"name\":\"T-400\",\"type\":\"standard\",\"downloadMbps\":400,\"periodDays\":30,\"paymentRub\":1700,\"advertisedFromMonthlyRub\":850,\"connectionFeeRub\":null,\"services\":{\"tv\":true,\"ivi\":null,\"externalIp\":true},\"promotion\":null,\"unknownConditions\":[]},\"router\":{\"clientModel\":null,\"hardwareRevision\":null,\"cableStatus\":\"unknown\",\"cableLimitMbps\":null,\"wifiStatus\":\"unknown\",\"requiresOnt\":false,\"keepCurrentRouter\":false,\"ontMode\":null},\"equipment\":[{\"id\":\"cudy-wr3000\",\"model\":\"Cudy WR3000\",\"role\":\"router\",\"acquisitionType\":\"purchase\",\"priceRub\":3500}],\"totalEquipmentPurchaseRub\":3500,\"totalEquipmentMonthlyRub\":0,\"totalDueNowRub\":5200}",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000002",
+        "comment": null,
+        "status": "demo_saved",
+        "created_at": "2026-11-29T09:00:00.117Z"
+      }
+    ],
+    "sqliteCoverageRequests": []
+  },
+  {
+    "visitor": "05",
+    "action": "submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": {
+      "snapshotDate": "2026-11-29",
+      "address": {
+        "id": "address-02",
+        "text": "Санкт-Петербург, Демо-улица, д. 20, корп. 1",
+        "zoneId": "spb-apartment",
+        "technology": "PON",
+        "coverageStatus": "demo_confirmed",
+        "promoEligibility": "unknown"
+      },
+      "tariff": {
+        "id": "spb-t1000",
+        "name": "T-1000",
+        "type": "standard",
+        "downloadMbps": 1000,
+        "periodDays": 30,
+        "paymentRub": 2000,
+        "advertisedFromMonthlyRub": 1000,
+        "connectionFeeRub": null,
+        "services": {
+          "tv": true,
+          "ivi": null,
+          "externalIp": true
+        },
+        "promotion": null,
+        "unknownConditions": []
+      },
+      "router": {
+        "clientModel": "TP-Link Archer C64",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": true,
+        "keepCurrentRouter": true,
+        "ontMode": "client_has_ont"
+      },
+      "equipment": [],
+      "totalEquipmentPurchaseRub": 0,
+      "totalEquipmentMonthlyRub": 0,
+      "totalDueNowRub": 2000
+    },
+    "displayedCoverageAddress": null,
+    "requestReason": null,
+    "receipt": {
+      "created": true,
+      "application": {
+        "id": "app-8056c644-1d52-40ee-9fe4-e678b9a38629",
+        "status": "demo_saved"
+      }
+    },
+    "sqliteApplications": [
+      {
+        "id": "app-8056c644-1d52-40ee-9fe4-e678b9a38629",
+        "idempotency_key": "0f683bae052fa0325ae079061380e537482ceabeb69bb1d194df419f4055cc30",
+        "session_id": "sess-f5a95f15-6556-47ee-82bd-730b815466ac",
+        "address_id": "address-02",
+        "address_text": "Санкт-Петербург, Демо-улица, д. 20, корп. 1",
+        "tariff_id": "spb-t1000",
+        "period_days": 30,
+        "total_payment_rub": 2000,
+        "router_model": "TP-Link Archer C64",
+        "selected_equipment_json": "[]",
+        "snapshot_json": "{\"snapshotDate\":\"2026-11-29\",\"address\":{\"id\":\"address-02\",\"text\":\"Санкт-Петербург, Демо-улица, д. 20, корп. 1\",\"zoneId\":\"spb-apartment\",\"technology\":\"PON\",\"coverageStatus\":\"demo_confirmed\",\"promoEligibility\":\"unknown\"},\"tariff\":{\"id\":\"spb-t1000\",\"name\":\"T-1000\",\"type\":\"standard\",\"downloadMbps\":1000,\"periodDays\":30,\"paymentRub\":2000,\"advertisedFromMonthlyRub\":1000,\"connectionFeeRub\":null,\"services\":{\"tv\":true,\"ivi\":null,\"externalIp\":true},\"promotion\":null,\"unknownConditions\":[]},\"router\":{\"clientModel\":\"TP-Link Archer C64\",\"hardwareRevision\":null,\"cableStatus\":\"ok\",\"cableLimitMbps\":1000,\"wifiStatus\":\"unknown\",\"requiresOnt\":true,\"keepCurrentRouter\":true,\"ontMode\":\"client_has_ont\"},\"equipment\":[],\"totalEquipmentPurchaseRub\":0,\"totalEquipmentMonthlyRub\":0,\"totalDueNowRub\":2000}",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000005",
+        "comment": null,
+        "status": "demo_saved",
+        "created_at": "2026-11-29T09:00:00.151Z"
+      }
+    ],
+    "sqliteCoverageRequests": []
+  },
+  {
+    "visitor": "08",
+    "action": "submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": {
+      "snapshotDate": "2026-11-29",
+      "address": {
+        "id": "address-film-10",
+        "text": "Санкт-Петербург, улица Липовых Аллей, д. 10",
+        "zoneId": "spb-apartment",
+        "technology": "Ethernet",
+        "coverageStatus": "demo_confirmed",
+        "promoEligibility": "demo_ineligible"
+      },
+      "tariff": {
+        "id": "spb-t100",
+        "name": "T-100",
+        "type": "standard",
+        "downloadMbps": 100,
+        "periodDays": 30,
+        "paymentRub": 850,
+        "advertisedFromMonthlyRub": 700,
+        "connectionFeeRub": null,
+        "services": {
+          "tv": true,
+          "ivi": null,
+          "externalIp": null
+        },
+        "promotion": null,
+        "unknownConditions": []
+      },
+      "router": {
+        "clientModel": null,
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": false,
+        "ontMode": null
+      },
+      "equipment": [
+        {
+          "id": "cudy-wr3000",
+          "model": "Cudy WR3000",
+          "role": "router",
+          "acquisitionType": "purchase",
+          "priceRub": 3500
+        }
+      ],
+      "totalEquipmentPurchaseRub": 3500,
+      "totalEquipmentMonthlyRub": 0,
+      "totalDueNowRub": 4350
+    },
+    "displayedCoverageAddress": null,
+    "requestReason": null,
+    "receipt": {
+      "created": true,
+      "application": {
+        "id": "app-1ad9a1d5-bebb-46b9-b68f-3235dbbc2729",
+        "status": "demo_saved"
+      }
+    },
+    "sqliteApplications": [
+      {
+        "id": "app-1ad9a1d5-bebb-46b9-b68f-3235dbbc2729",
+        "idempotency_key": "ca5215a307d270a14e12b7f6f53642004a73b0e12b3f80d72082bbf5ebaae2bd",
+        "session_id": "sess-25dbe4bb-1044-43e8-ad7a-11c6e5b528fe",
+        "address_id": "address-film-10",
+        "address_text": "Санкт-Петербург, улица Липовых Аллей, д. 10",
+        "tariff_id": "spb-t100",
+        "period_days": 30,
+        "total_payment_rub": 4350,
+        "router_model": null,
+        "selected_equipment_json": "[{\"id\":\"cudy-wr3000\",\"model\":\"Cudy WR3000\",\"role\":\"router\",\"acquisitionType\":\"purchase\",\"priceRub\":3500}]",
+        "snapshot_json": "{\"snapshotDate\":\"2026-11-29\",\"address\":{\"id\":\"address-film-10\",\"text\":\"Санкт-Петербург, улица Липовых Аллей, д. 10\",\"zoneId\":\"spb-apartment\",\"technology\":\"Ethernet\",\"coverageStatus\":\"demo_confirmed\",\"promoEligibility\":\"demo_ineligible\"},\"tariff\":{\"id\":\"spb-t100\",\"name\":\"T-100\",\"type\":\"standard\",\"downloadMbps\":100,\"periodDays\":30,\"paymentRub\":850,\"advertisedFromMonthlyRub\":700,\"connectionFeeRub\":null,\"services\":{\"tv\":true,\"ivi\":null,\"externalIp\":null},\"promotion\":null,\"unknownConditions\":[]},\"router\":{\"clientModel\":null,\"hardwareRevision\":null,\"cableStatus\":\"unknown\",\"cableLimitMbps\":null,\"wifiStatus\":\"unknown\",\"requiresOnt\":false,\"keepCurrentRouter\":false,\"ontMode\":null},\"equipment\":[{\"id\":\"cudy-wr3000\",\"model\":\"Cudy WR3000\",\"role\":\"router\",\"acquisitionType\":\"purchase\",\"priceRub\":3500}],\"totalEquipmentPurchaseRub\":3500,\"totalEquipmentMonthlyRub\":0,\"totalDueNowRub\":4350}",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000008",
+        "comment": null,
+        "status": "demo_saved",
+        "created_at": "2026-11-29T09:00:00.177Z"
+      }
+    ],
+    "sqliteCoverageRequests": []
+  },
+  {
+    "visitor": "13",
+    "action": "submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": {
+      "snapshotDate": "2026-11-29",
+      "address": {
+        "id": "address-01",
+        "text": "Санкт-Петербург, Демо-улица, д. 10",
+        "zoneId": "spb-apartment",
+        "technology": "Ethernet",
+        "coverageStatus": "demo_confirmed",
+        "promoEligibility": "demo_ineligible"
+      },
+      "tariff": {
+        "id": "spb-t800",
+        "name": "T-800",
+        "type": "standard",
+        "downloadMbps": 800,
+        "periodDays": 30,
+        "paymentRub": 2000,
+        "advertisedFromMonthlyRub": 1000,
+        "connectionFeeRub": null,
+        "services": {
+          "tv": true,
+          "ivi": null,
+          "externalIp": true
+        },
+        "promotion": null,
+        "unknownConditions": []
+      },
+      "router": {
+        "clientModel": "Cudy WR3000",
+        "hardwareRevision": null,
+        "cableStatus": "ok",
+        "cableLimitMbps": 1000,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": true,
+        "ontMode": null
+      },
+      "equipment": [],
+      "totalEquipmentPurchaseRub": 0,
+      "totalEquipmentMonthlyRub": 0,
+      "totalDueNowRub": 2000
+    },
+    "displayedCoverageAddress": null,
+    "requestReason": null,
+    "receipt": {
+      "created": true,
+      "application": {
+        "id": "app-b39e0048-c954-4dbe-9af2-5d6a69a3b7b1",
+        "status": "demo_saved"
+      }
+    },
+    "sqliteApplications": [
+      {
+        "id": "app-b39e0048-c954-4dbe-9af2-5d6a69a3b7b1",
+        "idempotency_key": "90eeb1e3270e7acd71c81fadfa9a4f548c8c9f0e814b0a898b159e65081c86a8",
+        "session_id": "sess-daa865a6-617d-4685-9633-962f110066de",
+        "address_id": "address-01",
+        "address_text": "Санкт-Петербург, Демо-улица, д. 10",
+        "tariff_id": "spb-t800",
+        "period_days": 30,
+        "total_payment_rub": 2000,
+        "router_model": "Cudy WR3000",
+        "selected_equipment_json": "[]",
+        "snapshot_json": "{\"snapshotDate\":\"2026-11-29\",\"address\":{\"id\":\"address-01\",\"text\":\"Санкт-Петербург, Демо-улица, д. 10\",\"zoneId\":\"spb-apartment\",\"technology\":\"Ethernet\",\"coverageStatus\":\"demo_confirmed\",\"promoEligibility\":\"demo_ineligible\"},\"tariff\":{\"id\":\"spb-t800\",\"name\":\"T-800\",\"type\":\"standard\",\"downloadMbps\":800,\"periodDays\":30,\"paymentRub\":2000,\"advertisedFromMonthlyRub\":1000,\"connectionFeeRub\":null,\"services\":{\"tv\":true,\"ivi\":null,\"externalIp\":true},\"promotion\":null,\"unknownConditions\":[]},\"router\":{\"clientModel\":\"Cudy WR3000\",\"hardwareRevision\":null,\"cableStatus\":\"ok\",\"cableLimitMbps\":1000,\"wifiStatus\":\"unknown\",\"requiresOnt\":false,\"keepCurrentRouter\":true,\"ontMode\":null},\"equipment\":[],\"totalEquipmentPurchaseRub\":0,\"totalEquipmentMonthlyRub\":0,\"totalDueNowRub\":2000}",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000013",
+        "comment": null,
+        "status": "demo_saved",
+        "created_at": "2026-11-29T09:00:00.217Z"
+      }
+    ],
+    "sqliteCoverageRequests": []
+  },
+  {
+    "visitor": "22",
+    "action": "submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": {
+      "snapshotDate": "2026-11-29",
+      "address": {
+        "id": "address-film-10",
+        "text": "Санкт-Петербург, улица Липовых Аллей, д. 10",
+        "zoneId": "spb-apartment",
+        "technology": "Ethernet",
+        "coverageStatus": "demo_confirmed",
+        "promoEligibility": "demo_ineligible"
+      },
+      "tariff": {
+        "id": "spb-t800",
+        "name": "T-800",
+        "type": "standard",
+        "downloadMbps": 800,
+        "periodDays": 30,
+        "paymentRub": 2000,
+        "advertisedFromMonthlyRub": 1000,
+        "connectionFeeRub": null,
+        "services": {
+          "tv": true,
+          "ivi": null,
+          "externalIp": true
+        },
+        "promotion": null,
+        "unknownConditions": []
+      },
+      "router": {
+        "clientModel": null,
+        "hardwareRevision": null,
+        "cableStatus": "unknown",
+        "cableLimitMbps": null,
+        "wifiStatus": "unknown",
+        "requiresOnt": false,
+        "keepCurrentRouter": false,
+        "ontMode": null
+      },
+      "equipment": [
+        {
+          "id": "cudy-m3000",
+          "model": "Cudy M3000 (1-Pack)",
+          "role": "router",
+          "acquisitionType": "purchase",
+          "priceRub": 4500
+        }
+      ],
+      "totalEquipmentPurchaseRub": 4500,
+      "totalEquipmentMonthlyRub": 0,
+      "totalDueNowRub": 6500
+    },
+    "displayedCoverageAddress": null,
+    "requestReason": null,
+    "receipt": {
+      "created": true,
+      "application": {
+        "id": "app-7b14d31a-2363-4f6a-89ac-c2bdc50b9739",
+        "status": "demo_saved"
+      }
+    },
+    "sqliteApplications": [
+      {
+        "id": "app-7b14d31a-2363-4f6a-89ac-c2bdc50b9739",
+        "idempotency_key": "2f6580e335aa449e51f1bf3f9934e7f8b121b7923679ab2a393c60010553a87f",
+        "session_id": "sess-6006b0ed-3ca0-49c4-a05b-db34bcb9af1e",
+        "address_id": "address-film-10",
+        "address_text": "Санкт-Петербург, улица Липовых Аллей, д. 10",
+        "tariff_id": "spb-t800",
+        "period_days": 30,
+        "total_payment_rub": 6500,
+        "router_model": null,
+        "selected_equipment_json": "[{\"id\":\"cudy-m3000\",\"model\":\"Cudy M3000 (1-Pack)\",\"role\":\"router\",\"acquisitionType\":\"purchase\",\"priceRub\":4500}]",
+        "snapshot_json": "{\"snapshotDate\":\"2026-11-29\",\"address\":{\"id\":\"address-film-10\",\"text\":\"Санкт-Петербург, улица Липовых Аллей, д. 10\",\"zoneId\":\"spb-apartment\",\"technology\":\"Ethernet\",\"coverageStatus\":\"demo_confirmed\",\"promoEligibility\":\"demo_ineligible\"},\"tariff\":{\"id\":\"spb-t800\",\"name\":\"T-800\",\"type\":\"standard\",\"downloadMbps\":800,\"periodDays\":30,\"paymentRub\":2000,\"advertisedFromMonthlyRub\":1000,\"connectionFeeRub\":null,\"services\":{\"tv\":true,\"ivi\":null,\"externalIp\":true},\"promotion\":null,\"unknownConditions\":[]},\"router\":{\"clientModel\":null,\"hardwareRevision\":null,\"cableStatus\":\"unknown\",\"cableLimitMbps\":null,\"wifiStatus\":\"unknown\",\"requiresOnt\":false,\"keepCurrentRouter\":false,\"ontMode\":null},\"equipment\":[{\"id\":\"cudy-m3000\",\"model\":\"Cudy M3000 (1-Pack)\",\"role\":\"router\",\"acquisitionType\":\"purchase\",\"priceRub\":4500}],\"totalEquipmentPurchaseRub\":4500,\"totalEquipmentMonthlyRub\":0,\"totalDueNowRub\":6500}",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000022",
+        "comment": null,
+        "status": "demo_saved",
+        "created_at": "2026-11-29T09:00:00.283Z"
+      }
+    ],
+    "sqliteCoverageRequests": []
+  },
+  {
+    "visitor": "30",
+    "action": "coverage_submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": null,
+    "displayedCoverageAddress": "Санкт-Петербург, улице бумажных фонарей, д. 41",
+    "requestReason": "address_not_in_db",
+    "receipt": {
+      "created": true,
+      "coverageRequest": {
+        "id": "cov-20098f5c-240f-45f4-a866-c64a5b30844c",
+        "status": "pending_technical_check"
+      }
+    },
+    "sqliteApplications": [],
+    "sqliteCoverageRequests": [
+      {
+        "id": "cov-20098f5c-240f-45f4-a866-c64a5b30844c",
+        "idempotency_key": "b698b925947f8c50c4e628eb37c21359b6e122544c2a79f1bac0258f8113d931",
+        "session_id": "sess-831dce25-759e-4ba3-8ba4-a1afa2bbf468",
+        "address_id": null,
+        "address_text": "Санкт-Петербург, улице бумажных фонарей, д. 41",
+        "reason": "address_not_in_db",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000030",
+        "comment": null,
+        "snapshot_json": "{\"addressId\":null,\"addressText\":\"Санкт-Петербург, улице бумажных фонарей, д. 41\",\"location\":{\"locality\":\"Санкт-Петербург\",\"street\":\"улице бумажных фонарей\",\"house\":\"41\",\"building\":null},\"reason\":\"address_not_in_db\",\"createdAt\":\"2026-11-29T09:00:00.325Z\"}",
+        "status": "pending_technical_check",
+        "created_at": "2026-11-29T09:00:00.325Z"
+      }
+    ]
+  },
+  {
+    "visitor": "31",
+    "action": "coverage_submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": null,
+    "displayedCoverageAddress": "Выборг, Выборгский район Ленинградской области, Демо-улица, д. 1",
+    "requestReason": "unknown_coverage",
+    "receipt": {
+      "created": true,
+      "coverageRequest": {
+        "id": "cov-123fbca0-94b0-4d4e-8be7-f7ef3e415d7e",
+        "status": "pending_technical_check"
+      }
+    },
+    "sqliteApplications": [],
+    "sqliteCoverageRequests": [
+      {
+        "id": "cov-123fbca0-94b0-4d4e-8be7-f7ef3e415d7e",
+        "idempotency_key": "8ec538363547bcea4cb62f435d766fe18035f542d8a3e6c1fe32c21b89447e6a",
+        "session_id": "sess-16796313-47d9-4f91-b1e1-a9a3cee26701",
+        "address_id": "address-04",
+        "address_text": "Выборг, Выборгский район Ленинградской области, Демо-улица, д. 1",
+        "reason": "address_not_in_db",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000031",
+        "comment": null,
+        "snapshot_json": "{\"addressId\":\"address-04\",\"addressText\":\"Выборг, Выборгский район Ленинградской области, Демо-улица, д. 1\",\"location\":{\"locality\":\"Выборг\",\"street\":\"Демо-улица\",\"house\":\"1\",\"building\":null},\"reason\":\"address_not_in_db\",\"createdAt\":\"2026-11-29T09:00:00.334Z\"}",
+        "status": "pending_technical_check",
+        "created_at": "2026-11-29T09:00:00.334Z"
+      }
+    ]
+  },
+  {
+    "visitor": "32",
+    "action": "coverage_submit",
+    "httpStatus": 201,
+    "consent": true,
+    "displayedApplication": null,
+    "displayedCoverageAddress": "Учебный посёлок, Учебный район, Демо-улица, д. 1",
+    "requestReason": "unknown_coverage",
+    "receipt": {
+      "created": true,
+      "coverageRequest": {
+        "id": "cov-18f973bd-3014-45fd-8e1b-c899e04d635b",
+        "status": "pending_technical_check"
+      }
+    },
+    "sqliteApplications": [],
+    "sqliteCoverageRequests": [
+      {
+        "id": "cov-18f973bd-3014-45fd-8e1b-c899e04d635b",
+        "idempotency_key": "8d425e82c9a2c2885fb0b51790672d78a1d4c293f7056497560931369d45621d",
+        "session_id": "sess-5edffe2c-2331-4bdc-ad14-7c77e31b3c36",
+        "address_id": "address-05",
+        "address_text": "Учебный посёлок, Учебный район, Демо-улица, д. 1",
+        "reason": "address_not_in_db",
+        "customer_name": "Учебный Посетитель",
+        "customer_phone": "+70000000032",
+        "comment": null,
+        "snapshot_json": "{\"addressId\":\"address-05\",\"addressText\":\"Учебный посёлок, Учебный район, Демо-улица, д. 1\",\"location\":{\"locality\":\"Учебный посёлок\",\"street\":\"Демо-улица\",\"house\":\"1\",\"building\":null},\"reason\":\"address_not_in_db\",\"createdAt\":\"2026-11-29T09:00:00.341Z\"}",
+        "status": "pending_technical_check",
+        "created_at": "2026-11-29T09:00:00.341Z"
+      }
+    ]
+  }
+]

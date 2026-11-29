@@ -64,11 +64,11 @@ import {
   replacementModel,
   uncertainDevice,
 } from "./commercial-intents.ts";
-import { adviceForHomeNetwork, answerEquipmentQuestion, followsDeviceStatement } from "./home-network.ts";
+import { adviceForHomeNetwork, answerEquipmentQuestion, followsDeviceStatement, radioPerformanceQuestion } from "./home-network.ts";
 import { asksClientConnections } from "./client-connections.ts";
-import { applyRouterOrder, applyTerminalOrder, keepsOwnRouter, requestsOrderForm, routerOrder, terminalOrder } from "./equipment-order.ts";
+import { applyRouterOrder, applyTerminalOrder, keepsOwnRouter, providerRouterChoice, requestsOrderForm, routerOrder, terminalOrder } from "./equipment-order.ts";
 import { addTariffRouterWarning } from "./tariff-router-warning.ts";
-import { answerTotalQuestion, asksBasketTotal, asksServiceEstimate, basketBillingText, basketPaymentAnswer } from "./quote-question.ts";
+import { asksBasketTotal, asksCurrentBasketTotal, asksServiceEstimate, basketBillingText, basketPaymentAnswer, estimateEquipmentBundle, onlyQuotePeriodChanges } from "./quote-question.ts";
 import { speedAdvice } from "./speed-advice.ts";
 import { answerCatalogQuestion, withCatalogRequirements } from "./catalog-dialog.ts";
 import { answerPromotionInquiry, changesPromotionSubject, hasPromotionInquiry, promotionSubscriber } from "./promotion-consultation.ts";
@@ -515,7 +515,8 @@ export async function runChatTurn(params: ChatParams): Promise<ChatTurnResult> {
     modelDecision ??= turn.modelDecision;
     degraded ||= !!turn.degraded;
     state = { ...state, catalogDiscussion: turn.state.catalogDiscussion, awaitingRephrase: turn.state.awaitingRephrase,
-      speedComparison: turn.state.speedComparison, displayedOffers: turn.state.displayedOffers };
+      speedComparison: turn.state.speedComparison, displayedOffers: turn.state.displayedOffers,
+      lastBasketEstimate: turn.state.lastBasketEstimate };
   }
   const shown = displayedOffers(state, cards);
   if (shown) state = { ...state, displayedOffers: shown };
@@ -529,7 +530,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   let terminalOrderNote = "";
   const today = getCurrentDateIso(env);
   const result: ChatTurnResult = {
-    state: { ...params.state, awaitingRephrase: false },
+    state: { ...params.state, awaitingRephrase: false, lastBasketEstimate: undefined },
     cards: [],
     sources: [],
     actionRequired: "none",
@@ -614,6 +615,10 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const replacementAddress = serviceAddressUpdate(text) !== undefined || correctedNumber ? suppliedAddress : null;
   const locationChanged = replacementAddress !== null && result.state.addressInput !== null;
   if (locationChanged) await run("resolve_address", { ...replacementAddress });
+  if (!suppliedAddress?.street && !requestsOrderForm(text)) {
+    const radio = await radioPerformanceQuestion(env, text);
+    if (radio) { result.sources = radio.sources; return finish(radio.reply, true); }
+  }
   const choice = chosenOffer(text, result.state);
   if (choice)
     return finish(await act({ type: "select_tariff", tariffId: choice, periodDays: result.state.displayedOffers?.periodsById?.[choice] ?? result.state.displayedOffers?.period }));
@@ -625,7 +630,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   )
     return finish(SAFE_OUT_OF_SCOPE_REPLY);
   if (
-    /отлож|подумаю|все обдумать|пока (?:просто )?смотрю|вернусь (?:вечером|позже)/.test(text) ||
+    /подумаю|все обдумать|пока (?:просто )?смотрю|вернусь (?:вечером|позже)/.test(text) ||
+    /отлож/u.test(text) && !asksBasketTotal(text) ||
     text.split(/[.!?;]/u).some(clause => /не (?:надо |хочу )?отправл/u.test(clause) &&
       (!fileUpload.test(clause) || /заявк|заказ|форму|обращени/u.test(clause)))
   ) {
@@ -656,21 +662,60 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     order = { kind: "purchase", model: state.chosenRouterPurchaseId, price: Number(amount.replace(/ /g, "")) };
   }
   const commercialRouter = Boolean(order && order.kind !== "enquiry" || terminal);
-  const basketQuestion = asksBasketTotal(text) && (commercialRouter || !asksServiceEstimate(text, state));
+  const quotedRouter = speech.enquiry ? providerRouterChoice(speech.enquiry) : undefined;
+  const quotedBundle = !!quotedRouter && (names.length > 0 || !!state.selectedTariffId) &&
+    /сколько|сумм|плат[её]ж|заплачу|итого|обойдется|выйдет|посчита/u.test(speech.enquiry);
+  const basketQuestion = (asksBasketTotal(text) || quotedBundle) && (commercialRouter || !asksServiceEstimate(text, state));
   const declaredBasket = basketQuestion && commercialRouter && names.length === 1 &&
     namedTariffs(speech.statements).includes(names[0]) && billingIntent(speech.statements).periods.length === 1 &&
     !/если|сравн|вместо|(?:^|\s)(?:не|или|либо)\s/u.test(speech.statements);
-  const commit = (correctedTariff !== null || !!speedOrder || selectsTariff(speech.statements) || declaredBasket || order?.kind === "purchase" && requestsOrderForm(text)) && names.length <= 1;
+  const namedForm = names.length === 1 && namedTariffs(speech.statements).includes(names[0]) && requestsOrderForm(text);
+  const commit = (correctedTariff !== null || !!speedOrder || selectsTariff(speech.statements) || declaredBasket || namedForm ||
+    order?.kind === "purchase" && requestsOrderForm(text)) && names.length <= 1;
   const billing = billingIntent(basketQuestion ? basketBillingText((commit || commercialRouter) && speech.statements ? speech.statements : text) : text);
   const finishBasket = async (quoteState = result.state, hypothetical = false, conditionalPromo = false) => {
-    const summary = await basketPaymentAnswer(env, quoteState, today, conditionalPromo);
+    if (hypothetical && quotedRouter) {
+      const estimate = await applyRouterOrder(env, quoteState, quotedRouter, true);
+      if (estimate.blocked) return finish(estimate.reply);
+      quoteState = estimate.state;
+    }
+    const bundle = await estimateEquipmentBundle(env, quoteState, text);
+    if (bundle.question) return finish(bundle.question);
+    const prepared = await prepareApplication(env.DB, bundle.state, today);
+    const summary = (bundle.note ?? "") + basketPaymentAnswer(bundle.state, prepared, conditionalPromo);
+    const snap = prepared.snapshot;
+    if ((hypothetical || bundle.note) && prepared.ready && snap?.address.id && snap.tariff.periodDays &&
+        snap.address.coverageStatus === "demo_confirmed" && !snap.tariff.promotion) {
+      result.state = { ...result.state, lastBasketEstimate: {
+        addressId: snap.address.id, tariffId: snap.tariff.id, periodDays: snap.tariff.periodDays,
+        equipmentIds: snap.equipment.map(item => item.id), ontMode: snap.router.ontMode,
+      } };
+    }
     if (!quoteState.equipmentChangePending && !quoteState.pendingTerminalOrder && quoteState.selectedTariffId) {
       routerOrderNote = "";
       terminalOrderNote = "";
     }
-    const prefix = conditionalPromo ? "Если условия акции подтвердятся, ориентир по корзине такой. " : hypothetical ? "Если взять этот вариант, расчёт будет таким. " : "";
+    const prefix = conditionalPromo ? "Если условия акции подтвердятся, ориентир по корзине такой. " : hypothetical && !bundle.note ? "Если взять этот вариант, расчёт будет таким. " : "";
     return finish(prefix + summary);
   };
+  const reference = params.state.lastBasketEstimate;
+  const sameItems = /(?:тот|та|те|то|тем|теми|такой)\s+же\s+(?:сам[а-я]*\s+)?(?:роутер|тариф|комплект|набор|позиц|оборудован|услови)|прежн[а-я]*\s+комплект/u.test(text);
+  const periodOnly = /^(?:а\s+)?(?:если\s+)?(?:посчитать\s+)?(?:на|за)\s+(?:30|90|180|365|квартал|полгода|год|месяц)(?:\s+(?:дней|дня|суток))?\s*[?!.]*$/u.test(text);
+  if (!locationChanged && !suppliedAddress && !commit && !commercialRouter && !names.length &&
+      billing.periods.length === 1 && (sameItems || reference && periodOnly) &&
+      !/\b(?:cudy|eltex|tp-link|deco)\b|без\s|вместо|друг[а-я]*\s+(?:тариф|роутер)|добав|убра|исключ|оформ|подключите/u.test(text)) {
+    if (!reference || reference.addressId !== state.resolvedAddress?.address?.id ||
+        state.resolvedAddress.coverageStatus !== "demo_confirmed")
+      return finish("Какой тариф и какое оборудование взять для справочного расчёта на другой срок?");
+    if (!onlyQuotePeriodChanges(text))
+      return finish("Какой тариф и какое оборудование учесть на новом сроке? Уточните, меняется ли ещё что-то в комплекте.");
+    const purchase = reference.equipmentIds.find(id => id !== "eltex-ntu-1l");
+    const estimate = applyTariffToSessionState(state, reference.tariffId, billing.periods[0]);
+    return finishBasket({ ...estimate, selectedEquipmentIds: [...reference.equipmentIds],
+      chosenRouterPurchaseId: purchase, equipmentChangePending: false, pendingTerminalOrder: undefined,
+      ontMode: reference.ontMode, keepCurrentRouter: !purchase && state.keepCurrentRouter }, true);
+  }
+  if (quotedBundle && !commercialRouter && !commit && !names.length) return finishBasket(result.state, true);
   if (names.length > 1 && !asking && requestsOrderForm(text)) {
     result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
     return finish("Вы назвали несколько тарифов. Какой один указать в заявке? Можно написать название или нажать его карточку.");
@@ -740,8 +785,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   }
   if (!commercialRouter && /(?:входит|включена?|включается|оплачивается|отдельно|бесплатн[а-я]*).{0,32}(?:покупка |стоимость )?(?:роутер|оборудован)|(?:покупка |стоимость )?(?:роутер|оборудован)[а-я]*.{0,28}(?:входит|включен|за отдельн|оплачивается отдельно)/u.test(text) && (names.length || /тариф|стоимость интернета|абонентск/u.test(text)))
     return finish("Покупка роутера рассчитывается отдельно от платежа за интернет-тариф. В смете появится выбранная вами модель по цене каталога. Можно подключиться и со своим совместимым роутером.");
-  const total = commercialRouter || commit || names.length || billing.target ? null : await answerTotalQuestion(env, result.state, text, today);
-  if (total) return finish(total);
+  if (!commercialRouter && !commit && !names.length && !billing.target && asksCurrentBasketTotal(text, result.state))
+    return finishBasket();
   const consultSpeed = async () => {
     if (asksClientConnections(text)) return null;
     const advice = await speedAdvice(env, result.state, text, today);
@@ -1233,7 +1278,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
         tariffId: tariff.tariff.id,
         periodDays: pickedPeriod,
       });
-      const replies = [chosen];
+      const replies = [result.state.selectedTariffId === tariff.tariff.id && result.state.equipmentChangePending && routerOrderNote ?
+        "Выбран тариф «" + tariff.tariff.name + "» на " + pickedPeriod + " дней." : chosen];
       if (result.state.selectedTariffId === tariff.tariff.id) {
         if (wantsKeep || tariffIdBySpeed && state.keepCurrentRouter && result.state.routerCheck?.cableStatus === "ok" &&
             !result.state.chosenRouterPurchaseId && !result.state.equipmentChangePending) routerOrderNote = await keepRouter();

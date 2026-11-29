@@ -16,18 +16,20 @@ const asksForm = /(?:откр[а-я]*|покаж[иа-т]*|подготов[а-�
 
 export function requestsOrderForm(text: string): boolean {
   const instruction = interpretUtterance(text).statements;
-  return (asksForm.test(instruction) || /(?:хочу|хотим|дайте|пришлите|можно сразу) (?:уже |сразу )?(?:форму|оформиться)|(?:можно|давайте|готов[аы]?) (?:уже |сразу )?оформ(?:ляться|лять|ить|иться)(?=$|[\s,.!])/u.test(instruction)) &&
+  return (asksForm.test(instruction) || /(?:хочу|хотим|дайте|пришлите|можно сразу|мне|нам) (?:уже |сразу )?(?:форму|оформиться)|(?:можно|давайте|готов[аы]?) (?:уже |сразу )?оформ(?:ляться|лять|ить|иться)(?=$|[\s,.!])/u.test(instruction)) &&
     !/не (?:нужно |надо |хочу )?(?:откр|оформ|отправ)|не (?:хочу|надо) форму|как (?:открыть|оформить|заполнить)|можно ли/u.test(instruction);
 }
 
 export function keepsOwnRouter(statement: string): boolean {
   if (!statement || /(?:не (?:буду |хочу )?(?:остав|сохран)|передумал[аи]? остав|сомневаюсь|не уверен)/u.test(statement)) return false;
+  if (/(?:со своим|с моим|с нашим)\s+(?:(?:новым|домашним|старым)\s+)?(?:роутером|маршрутизатором|cudy|archer|deco|tp-link|wr\d)/u.test(statement) &&
+      (namedTariffs(statement).length || requestsOrderForm(statement) || selectsTariff(statement))) return true;
   if (/(?:^|[,;.!]\s*)со своим(?:\s+(?:роутером|маршрутизатором))?(?=$|[,;.!])/u.test(statement)) return true;
   return /(?:оставля[юе]|оставлю|оставим|оставьте|сохраня[юе]|сохраню|сохраним|сохраните|подключу|использую|буду использовать|продолжу использовать|хочу оставить)[а-я]*\s+(?:пока |все же )?(?:свой|мой|наш|старый|текущий)(?:\s+(?:(?:старый|домашний|текущий) )?(?:роутер|маршрутизатор)|(?=$|[,!.]|\s+и\s))|(?:свой|мой)\s+(?:роутер|маршрутизатор)[а-я]*\s+(?:оставляю|оставлю|сохраняю)|обойдусь своим|останусь со своим/u.test(statement);
 }
 
 type RouterOrder =
-  | { kind: "purchase"; model: string; price?: number }
+  | { kind: "purchase"; model: string; price?: number; differentModel?: boolean }
   | { kind: "unclear" | "cancel" | "enquiry" };
 
 function statedPurchasePrice(afterModel: string): number | undefined {
@@ -37,6 +39,29 @@ function statedPurchasePrice(afterModel: string): number | undefined {
     /(?:^|\s)за\s+(\d{2,6})(?=\s*(?:$|[,.;!]))/u.exec(clause);
   if (!amount) return undefined;
   return Number(amount[1].replace(/\s/g, "").replace(",", ".")) * (amount[2] ? 1000 : 1);
+}
+
+/** Identify the provider's side of an equipment request, independently of whether it is an order or an estimate. */
+export function providerRouterChoice(text: string): RouterOrder | undefined {
+  const choices: RouterOrder[] = [];
+  for (const part of text.split(/[,;!?]|\.(?=\s|$)|\s+(?:но|а)\s+|\s+и\s+(?=(?:куп|приобрет|терминал|ont|eltex))/u)) {
+    if (!device.test(part) || /(?:со?\s+сво[еия]|(?:мой|наш)\s+(?:новый |старый )?(?:роутер|cudy)|без (?:нового |покупки )?роутера|у (?:нас|меня) (?:он |уже )?есть)|не\s+(?:(?:буду|хочу|надо|нужно)\s+)?(?:купи|покуп|беру|добав|приобрет)|не нужен/u.test(part)) continue;
+    const seller = /(?:с|со)\s+(?:ваш[а-я]*|нов[а-я]*\s+от вас)|(?:роутер|маршрутизатор|cudy|deco)[^,.!?]{0,23}(?:у вас|от вас|провайдера|из каталога)/u.test(part);
+    const acquisition = /(?<![а-я])(?:купить|куплю|купим|покупа(?:ю|ем)|покупк[уойа]+|приобрести|приобрет[уе]м?|заказать у вас|взять у вас)(?![а-я])/u.test(part);
+    if (!seller && !acquisition) continue;
+    const mentions = deviceMentions(part);
+    const model = mentions[0]?.value ?? readRouterModel(part);
+    if (!model || mentions.length > 1 || /\s(?:или|либо)\s/u.test(part)) {
+      choices.push({kind: "unclear"});
+      continue;
+    }
+    const after = mentions[0]?.end ?? part.indexOf(model.toLowerCase()) + model.length;
+    const price = statedPurchasePrice(part.slice(after));
+    choices.push({kind: "purchase", model, ...(price === undefined ? {} : {price}),
+      ...(/друг(?:ой|им|ую|ого|ая)|вместо ранее выбран/u.test(part) ? {differentModel:true} : {})});
+  }
+  if (choices.length > 1) return {kind: "unclear"};
+  return choices[0];
 }
 
 export function routerOrder(text: string, state: SessionState): { order?: RouterOrder; owner?: string } {
@@ -50,7 +75,7 @@ export function routerOrder(text: string, state: SessionState): { order?: Router
   // A genuine exchange has a separate source and destination (“replace A with B”).
   const swap = replacementModel(text, false);
   const clauses = text.split(/[,;!?](?!\d)|\.(?=\s+[а-я])|\s+(?:но|а|зато)\s+|\s+(?:и|\+)\s+(?=(?:не |у меня|мой |со своим|возьму|беру|новый |роутер |маршрутизатор |терминал|ont|онт|eltex|добав|куп|откр|оформ|откажусь))/u);
-  const all: { model: string; price?: number }[] = [];
+  const all: { model: string; price?: number; differentModel?: boolean }[] = [];
   let owner: string | undefined, enquiry = false, rejected = false, ambiguous = false;
   let tariffOrder = false;
   for (const clause of clauses) {
@@ -90,7 +115,7 @@ export function routerOrder(text: string, state: SessionState): { order?: Router
     }
     if (owned && model && (!knownBuy || /(?:со своим|мой роутер|мой старый|уже купил|уже есть)/u.test(clause))) {
       owner = model;
-      if (state.chosenRouterPurchaseId && /со своим/u.test(clause) && (tariffOrder || /останусь|подключ[а-я]*|продолж[а-я]*/u.test(clause))) {
+      if (state.chosenRouterPurchaseId && /со своим|с моим|с нашим/u.test(clause) && (tariffOrder || namedTariffs(clause).length || requestsOrderForm(text) || /останусь|подключ[а-я]*|продолж[а-я]*/u.test(clause))) {
         rejected = true; all.length = 0;
       }
       continue;
@@ -98,7 +123,9 @@ export function routerOrder(text: string, state: SessionState): { order?: Router
     const wantsModel = /(?:хочу|нужен|рассматриваю|смотрю на|интересует|понравился).{0,32}(?:роутер|маршрутизатор|cudy|archer|deco|wr\d|m3000)/u.test(clause);
     const confirmsPending = !!state.equipmentChangePending && !state.chosenRouterPurchaseId && !!model &&
       !owned && /подтвержда[ею]|выбира[ею]|(?:оформ|бер[еу]м|беру)|давайте|(?:^|[,.])\s*(?:cudy|tp-link|archer|deco|wr\d|m3000)/u.test(text);
-    const orderContext = knownBuy || confirmsPending || wantsModel && /(?:хочу|нужен)/u.test(clause) && /(?:за \d|в заказ|к заявке|в покупку)/u.test(clause) ||
+    const providerChoice = providerRouterChoice(clause);
+    const orderContext = knownBuy || confirmsPending || !!providerChoice && (tariffOrder || requestsOrderForm(text) || selectsTariff(text) || namedTariffs(clause).length > 0) ||
+      wantsModel && /(?:хочу|нужен)/u.test(clause) && /(?:за \d|в заказ|к заявке|в покупку)/u.test(clause) ||
       tariffOrder && (purchaseHardware.test(clause) || !!model && /\+|\sи\s|\sс\s/u.test(text)) ||
       requestsOrderForm(text) && purchaseHardware.test(clause);
     if (!orderContext) {
@@ -109,7 +136,8 @@ export function routerOrder(text: string, state: SessionState): { order?: Router
     const code = mentions[0]?.value ?? model;
     const priceText = clause.slice(mentions[0]?.end ?? 0);
     const price = statedPurchasePrice(priceText) ?? (mentions[0] ? statedPurchasePrice(clause.slice(0, mentions[0].start)) : undefined);
-    all.push({ model: code, ...(price !== undefined ? { price } : {}) });
+    all.push({ model: code, ...(price !== undefined ? { price } : {}),
+      ...(providerChoice?.kind === "purchase" && providerChoice.differentModel ? {differentModel:true} : {}) });
   }
   if (swap !== undefined && swap !== false) {
     if (!swap || ambiguous && all.length > 1) return { order: { kind: "unclear" }, owner };
@@ -175,7 +203,7 @@ export async function applyTerminalOrder(env: Env, state: SessionState, order: T
     reply: own ? "Записал ваш собственный терминал." : ont.model + ": " + (order.mode === "rent" ? "аренда " + price + " ₽/мес." : "покупка " + price + " ₽.")};
 }
 
-export async function applyRouterOrder(env: Env, state: SessionState, order: RouterOrder): Promise<{ state: SessionState; reply: string; blocked?: boolean }> {
+export async function applyRouterOrder(env: Env, state: SessionState, order: RouterOrder, forEstimate = false): Promise<{ state: SessionState; reply: string; blocked?: boolean }> {
   if (order.kind === "enquiry") return { state, reply: "" };
   const retained = state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l");
   if (order.kind === "cancel") return { state: { ...state, selectedEquipmentIds: retained,
@@ -184,22 +212,26 @@ export async function applyRouterOrder(env: Env, state: SessionState, order: Rou
   const offers = !spec ? (await getRouterOffers(env.DB, 0)).filter(item =>
     item.offer?.price_rub != null && (item.offer.type === "purchase" || item.offer.type === "purchase_or_rent")) : [];
   let choices = offers;
-  if (!spec && order.kind === "purchase" && order.price !== undefined && /^[a-z]+(?:-[a-z]+)?$/iu.test(order.model)) {
+  if (!spec && order.kind === "purchase" && /^[a-z]+(?:-[a-z]+)?$/iu.test(order.model)) {
     const brand = order.model.toLowerCase();
     const branded = offers.filter(item => item.model.split(/\s/u)[0].toLowerCase() === brand);
-    const matches = branded.filter(item => item.offer?.price_rub === order.price);
+    const previouslyChosen = !order.differentModel && !state.equipmentChangePending ? state.chosenRouterPurchaseId : undefined;
+    const matches = order.price === undefined ? branded.filter(item => item.id === previouslyChosen) :
+      branded.filter(item => item.offer?.price_rub === order.price);
     if (matches.length === 1) spec = matches[0];
+    else if (previouslyChosen) spec = matches.find(item => item.id === previouslyChosen) ?? null;
     choices = matches.length ? matches : branded.length ? branded : offers;
   }
   if (spec?.device_role !== "router" || spec.offer?.price_rub == null || !["purchase", "purchase_or_rent"].includes(spec.offer.type)) return {
     state: { ...state, chosenRouterPurchaseId: undefined, equipmentChangePending: true, pendingFormForOnt: false, confirmed: false },
-    reply: "Какую одну модель добавить к заявке? " + choices.slice(0, 3).map(item => item.model + " — " + item.offer!.price_rub + " ₽").join(", ") +
-      (choices.length ? ". " : "") + "До выбора покупка не согласована.", blocked: true };
+    reply: (forEstimate ? "Какую модель учесть в расчёте с покупкой роутера? " : "Какую одну модель добавить к заявке? ") +
+      choices.slice(0, 3).map(item => item.model + " — " + item.offer!.price_rub + " ₽").join(", ") +
+      (choices.length ? ". " : "") + (forEstimate ? "Итог за первый месяц зависит от выбранной модели." : "До выбора покупка не согласована."), blocked: true };
   const price = spec.offer.price_rub;
   if (order.kind === "purchase" && order.price !== undefined && order.price !== price) return {
     state: { ...state, chosenRouterPurchaseId: spec.id, selectedEquipmentIds: retained, equipmentChangePending: true, pendingFormForOnt: false, confirmed: false },
-    reply: "В каталоге «" + spec.model + "» стоит " + price + " ₽ за покупку. Подтвердите покупку этой модели за " + price +
-      " ₽ или продолжите без неё. До подтверждения её стоимость не включена.", blocked: true };
+    reply: "В каталоге «" + spec.model + "» стоит " + price + " ₽ за покупку. " + (forEstimate ? "Посчитать общую стоимость с этой ценой?" :
+      "Подтвердите покупку этой модели за " + price + " ₽ или продолжите без неё. До подтверждения её стоимость не включена."), blocked: true };
   return { state: { ...state, chosenRouterPurchaseId: spec.id, equipmentChangePending: false, pendingFormForOnt: false, keepCurrentRouter: false,
     confirmed: false, selectedEquipmentIds: state.selectedTariffId ? [spec.id, ...retained] : retained },
     reply: "Вы выбрали «" + spec.model + "» за " + price + " ₽ разово. " +

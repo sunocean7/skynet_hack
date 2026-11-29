@@ -1,10 +1,10 @@
-import { prepareApplication } from "../domain/applications.ts";
 import { publishedRubles } from "../domain/money.ts";
 import { getPaymentForPeriod, getConnectionFeeRub } from "../domain/tariffs.ts";
 import { catalogFacts, catalogParagraphs } from "../rag/catalog-facts.ts";
-import type { CatalogDiscussion, CatalogEstimate, ChatSourceRef, Env, SessionState } from "../types.ts";
+import type { CatalogDiscussion, CatalogEstimate, ChatSourceRef, Env, PreparedApplication, SessionState } from "../types.ts";
 import type { PublicTariff } from "./tariff-consultation.ts";
-import { namedTariffs } from "./commercial-intents.ts";
+import { deviceMentions, namedTariffs } from "./commercial-intents.ts";
+import { applyRouterOrder, applyTerminalOrder } from "./equipment-order.ts";
 
 export function asksServiceEstimate(text: string, state: SessionState): boolean {
   if (/в (?:форме|заявке|заказе|корзине)|по (?:заявке|заказу)/u.test(text) && !/если|добавить/u.test(text)) return false;
@@ -89,8 +89,9 @@ export async function serviceEstimateAnswer(env: Env, estimate: CatalogEstimate,
 
 export function asksBasketTotal(text: string): boolean {
   const total = /итого|итогов[а-я]* сумм|общ[а-я]* (?:сумм|стоимост)|во сколько (?:все |мне )?(?:обойдется|выйдет)|сколько.{0,25}(?:на старте|при подключении|получится в сумме|за все|платить сразу)|что входит в (?:расчет|сумму)|разбер[иите]*.{0,12}по (?:цене|сумме)/u;
+  const wholeOrder = /(?:общ[а-я]*|итогов[а-я]*) платеж|(?:сумм[ауы]|заплачу|выйдет) (?:сразу|сейчас|вместе|без оборудован)|сколько (?:денег )?(?:приготовить|подготовить|отложить|всего|вместе|сразу|сейчас)|расчет.{0,38}(?:с покупкой|с роутером|с терминалом|с cudy|с deco|с eltex)/u;
   const billingTime = /(?:перв|втор|следующ)[а-я]* (?:месяц|платеж|списани|продлен)|через (?:месяц|30 дней)|при продлении/u;
-  return total.test(text) || billingTime.test(text) && /сколько|обойдет|заплачу|платить|спишут|сумм|выйдет|посчита|како[йе].{0,30}(?:платеж|списание)/u.test(text);
+  return total.test(text) || wholeOrder.test(text) || billingTime.test(text) && /сколько|обойдет|заплачу|платить|спишут|сумм|выйдет|посчита|како[йе].{0,30}(?:платеж|списание)/u.test(text);
 }
 
 /** Relative months describe when a bill arrives, not the internet prepayment period. */
@@ -98,11 +99,55 @@ export function basketBillingText(text: string) {
   return text.replace(/(?:перв|втор|следующ)[а-я]*\s+месяц[а-я]*|через (?:месяц|30 дней)/gu, " ");
 }
 
+// A previously calculated basket may be reused only when the period is the sole new input.
+// Unrecognised words may denote a new product or purchase condition and require clarification.
+const quotePeriodWords = new Set(
+  ("а и если бы в на за при с со то что мне это тот та те тем теми такой же сколько сразу всего " +
+   "вместе итого будет стоит выйдет заплачу получится обойдется подключении старте день дней суток " +
+   "три шесть один полгода 30 90 180 365").split(" "),
+);
+export function onlyQuotePeriodChanges(text: string): boolean {
+  const words = text.match(/[\p{L}\p{N}-]+/gu) ?? [];
+  const item = /^(?:сам|прежн|тариф|роутер|комплект|набор|позиц|оборудовани|услови)[а-я]*$/u;
+  const period = /^(?:посчита|пересчита|оплат|предоплат|срок|дн|месяц|квартал|год)[а-я]*$/u;
+  return words.every(word => quotePeriodWords.has(word) || item.test(word) || period.test(word));
+}
+
+/** A quotation may include equipment the customer has not yet added to the order. */
+export async function estimateEquipmentBundle(env: Env, state: SessionState, text: string) {
+  const together = /(?:оба|обе|оба устройства|и то и другое)\s+(?:купить|покупа[ею]|выкупить)|купить\s+(?:их\s+)?оба/u.test(text);
+  const reference = /(?:расчет|посчита[а-я]*|смет[ау]).{0,48}\sс\s+(?:роутер|комплект|cudy|tp-link|deco)|(?:хочу|нужен)\s+(?:именно\s+)?(?:набор|комплект)/u.test(text);
+  if ((!together && !reference) || /(?:^|\s)(?:не|без|или|либо|вместо)\s|со своим/u.test(text))
+    return { state, note: "" };
+  if (/\d\s*(?:₽|руб)/u.test(text))
+    return {state, question: "Уточните, пожалуйста, к какой позиции относится указанная цена. Сверю её с каталогом перед общим расчётом."};
+  const mentions = deviceMentions(text);
+  if (mentions.length !== 1) return {state, question: "Какую одну модель роутера и какой комплект учесть в общей сумме?"};
+  let model = mentions[0].value;
+  const quantity = text.match(/(?:из\s+)?(одн[а-я]*|двух|два|две|трех|три|четырех|четыре|\d+)\s+(?:штук|узл|устройств)/u)?.[1];
+  if (quantity) {
+    const count = /^одн/u.test(quantity) ? 1 : /^(?:двух|два|две)$/u.test(quantity) ? 2 :
+      /^(?:трех|три)$/u.test(quantity) ? 3 : /^(?:четырех|четыре)$/u.test(quantity) ? 4 : Number(quantity);
+    model += " (" + count + "-Pack)";
+  }
+  const router = await applyRouterOrder(env, state, {kind: "purchase", model}, true);
+  if (router.blocked) return {state, question: router.reply};
+  let quote = router.state;
+  if (together) {
+    if (!/(?:терминал|eltex|онт|\bont\b)/u.test(text))
+      return {state, question: "Роутер учту. Какое второе устройство и в каком количестве прибавить к расчёту?"};
+    const terminalLabel = text.match(/(?:терминал[а-я]*|онт|\bont\b)\s+([a-z][a-z0-9-]*(?:\s+[a-z][a-z0-9-]*)*)/u)?.[1];
+    const terminal = await applyTerminalOrder(env, quote, {mode: "buy", modelLabel: terminalLabel});
+    if (terminal.state.pendingTerminalOrder) return {state, question: terminal.reply};
+    quote = terminal.state;
+  }
+  return {state: quote, note: "Если покупать указанное оборудование у SkyNet, расчёт такой. "};
+}
+
 /** Read the checkout snapshot after the customer's choices have been applied. */
-export async function basketPaymentAnswer(env: Env, state: SessionState, date: string, conditionalPromo = false): Promise<string> {
+export function basketPaymentAnswer(state: SessionState, prepared: PreparedApplication, conditionalPromo = false): string {
   if (!state.selectedTariffId)
     return "Какой тариф и срок оплаты посчитать? Можно назвать их для справки. В первый платёж войдут предоплата за интернет и выбранное оборудование.";
-  const prepared = await prepareApplication(env.DB, state, date);
   const snap = prepared.snapshot;
   const missing = new Set(prepared.missingFields);
   if (missing.has("tariff_confirmation")) return "Какой тариф и срок оплаты взять для расчёта? Предыдущий выбор требует подтверждения.";
@@ -142,7 +187,6 @@ export async function basketPaymentAnswer(env: Env, state: SessionState, date: s
   return lines.join(" ");
 }
 
-export async function answerTotalQuestion(env: Env, state: SessionState, text: string, date: string): Promise<string | null> {
-  if (!asksBasketTotal(text) || asksServiceEstimate(text, state) || /если|вместо|сравн|друг[а-я]* тариф/u.test(text)) return null;
-  return basketPaymentAnswer(env, state, date);
+export function asksCurrentBasketTotal(text: string, state: SessionState): boolean {
+  return asksBasketTotal(text) && !asksServiceEstimate(text, state) && !/если|вместо|сравн|друг[а-я]* тариф/u.test(text);
 }
