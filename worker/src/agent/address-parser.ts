@@ -97,7 +97,7 @@ function normalizeNumbers(text: string) {
 
 const cityWord = /(?<![а-я])(?:(?:санкт[- ]?)?петербург[ае]?|питер[ае]?|спб|выборг[ае]?)(?![а-я])/gu;
 const canonicalCity = (city: string) => /выборг/u.test(city) ? "Выборг" : "Санкт-Петербург";
-const addressNoun = "(?:адрес[аеу]?|дом[еау]?|город[аеу]?|улиц[еуая])";
+const addressNoun = "(?<![а-я])(?:адрес[аеу]?|дом[еау]?|город[аеу]?|улиц[еуая])(?![а-я])";
 // Determine the object and polarity separately. Visitors can put the object
 // before or after a verb, qualify it, or refer to the earlier entry as «там».
 function rejectsInstallationLocation(text: string): boolean {
@@ -113,7 +113,7 @@ function rejectsInstallationLocation(text: string): boolean {
   return false;
 }
 const withdrawal = new RegExp([
-  "(?:забуд|отмен|сброс|удал|убер|отзыва|отозв|аннулир)[а-я]*\\s+(?:\\S+\\s+){0,3}" + addressNoun,
+  "(?:забуд|отмен|сброс|удал|убер|отзыва|отозв|аннулир)[а-я]*\\s+(?:[а-яa-z0-9-]+\\s+){0,3}" + addressNoun,
   addressNoun + "(?:\\s+(?:этот|тот|уже|больше|теперь|был|совсем|просто|точно|пока|на самом деле)){0,4}\\s+(?:не\\s+(?:мой|наш|то[тм]|подходит|актуал|действител|верен|нужен|подключ|жив|для подключ)|невер|неправил|ошибоч|неактуал|изменил|поменял|устарел|отзыва|отменя|друг(?:ой|ая))",
   "(?:ошибся|ошиблась|ошибка|перепутал[аи]?)\\s+(?:с |в |при вводе )?(?:адрес[а-я]*|город[а-я]*|домом|улицей)",
   "(?<![а-я])не\\s+(?:по|на|в)\\s+(?:этому|этом|этой|указанн[а-я]*|прежн[а-я]*|стар[а-я]*|том|моем|нашем)\\s+" + addressNoun,
@@ -342,7 +342,7 @@ export function readAddress(
   // An extra part of a street name must stay in the actual lookup, e.g. «Новыми Липовыми Аллеями».
   const known =
     alias && completeAlias &&
-    (!prefixWord ||
+    (!prefixWord || /(?:^|\s)(?:для (?:квартиры|дома)|живу (?:в квартире|в доме)|мой дом|моя квартира)\s*$/u.test(aliasPrefix) ||
       /^(?:ул|улиц[аеуы]|на|адрес|адресу|проспект[е]?|пр-т|пр-кт|пр|пер|переулок|переулке|бульвар[е]?|б-р|наб|набережная|набережной|шоссе|проверить|проверьте|проверь)$/.test(
         prefixWord,
       ))

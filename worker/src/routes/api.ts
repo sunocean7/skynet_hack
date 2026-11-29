@@ -20,7 +20,8 @@ import type { ChatClientAction, ChatTurnResult, Env, SessionState } from "../typ
 import { takeQuota } from "./quota.ts";
 
 type Body = Record<string, unknown>;
-type Session = { id: string; state: SessionState; addressDraftHash?: string; coverageAddressHash?: string };
+type TurnProof = { id: string; payload: string };
+type Session = { id: string; state: SessionState; chatRevision: string | null; turnProof?: TurnProof; addressDraftHash?: string; coverageAddressHash?: string };
 type AddressDraft = { input: NonNullable<SessionState["addressInput"]>; formattedAddress: string };
 
 class HttpError extends Error {
@@ -166,8 +167,8 @@ async function authorize(
   if (!row) throw new HttpError("Сессия не найдена.", 404);
   if ((await digest(token)) !== row.session_token_hash)
     throw new HttpError("Ключ сессии не подходит.", 403);
-  const { addressVersion, addressDraftHash, coverageAddressHash, chatWriteId: _writeId, ...stored } = JSON.parse(row.state_json) as
-    SessionState & { addressVersion?: number; addressDraftHash?: string; coverageAddressHash?: string; chatWriteId?: string };
+  const { addressVersion, addressDraftHash, coverageAddressHash, chatWriteId, turnProof, ...stored } = JSON.parse(row.state_json) as
+    SessionState & { addressVersion?: number; addressDraftHash?: string; coverageAddressHash?: string; chatWriteId?: string; turnProof?: TurnProof };
   const previous = stored.resolvedAddress;
   if (addressVersion !== addressStorageVersion && stored.addressInput && previous && !previous.address) {
     // Old rows sometimes contain the first indexed city or omit a building qualifier.
@@ -181,7 +182,7 @@ async function authorize(
           street: first.street, house: first.house, building: null, property_type: first.property_type }
       : { locality: unknownCity, property_type: stored.addressInput.property_type };
   }
-  return { id, state: await resumableState(db, stored), addressDraftHash, coverageAddressHash };
+  return { id, state: await resumableState(db, stored), chatRevision: chatWriteId ?? null, turnProof, addressDraftHash, coverageAddressHash };
 }
 
 async function saveChatTurn(
@@ -192,6 +193,7 @@ async function saveChatTurn(
   turn: ChatTurnResult,
   addressDraftHash?: string,
   coverageAddressHash?: string,
+  turnProof?: TurnProof,
 ) {
   const update = db
     .prepare(
@@ -200,7 +202,7 @@ async function saveChatTurn(
     AND ${holdsSessionLease}
   `,
     )
-    .bind(JSON.stringify({ ...state, addressDraftHash, coverageAddressHash, addressVersion: addressStorageVersion, chatWriteId: owner }), new Date().toISOString(), id, id, owner);
+    .bind(JSON.stringify({ ...state, addressDraftHash, coverageAddressHash, addressVersion: addressStorageVersion, chatWriteId: owner, turnProof }), new Date().toISOString(), id, id, owner);
   // A late turn cannot emit business events. A failed event rolls back the turn too.
   const [result] = await db.batch([update, ...chatMetricWrites(db, id, owner, turn)]);
   if (result.meta.changes !== 1)
@@ -388,7 +390,7 @@ export async function handleApiRequest(
       const id = field(body, "sessionId", 100, false);
       if (id) {
         try {
-          const { state } = await authorize(
+          const { state, chatRevision } = await authorize(
             env.DB,
             id,
             req.headers.get("X-Session-Token"),
@@ -396,6 +398,7 @@ export async function handleApiRequest(
           return jsonResponse({
             sessionId: id,
             resumed: true,
+            chatRevision,
             state,
             messages: [],
           });
@@ -439,7 +442,7 @@ export async function handleApiRequest(
         ).bind(sessionId),
       ]);
       return jsonResponse(
-        { sessionId, sessionToken, resumed: false, state, messages: [] },
+        { sessionId, sessionToken, resumed: false, chatRevision: null, state, messages: [] },
         201,
       );
     }
@@ -460,13 +463,37 @@ export async function handleApiRequest(
         req,
         env,
         body,
-        async ({ id, state, addressDraftHash, coverageAddressHash }, owner) => {
+        async ({ id, state, addressDraftHash, coverageAddressHash, chatRevision, turnProof }, owner) => {
           // The open tab may return the previous address. Only recover the exact draft
           // issued to this session and still associated with its latest turn.
-          const draftFingerprint = (draft: unknown) => digest(JSON.stringify([req.headers.get("X-Session-Token"), draft]));
-          if (state.resolvedAddress && addressDraftHash && body.addressDraft &&
-              await draftFingerprint(body.addressDraft) === addressDraftHash) {
-            const draft = body.addressDraft as AddressDraft;
+          const fingerprint = (value: unknown) => digest(JSON.stringify([req.headers.get("X-Session-Token"), value]));
+          const draft = addressDraftHash && body.addressDraft && await fingerprint(body.addressDraft) === addressDraftHash
+            ? body.addressDraft as AddressDraft : null;
+          let nextProof: TurnProof | undefined;
+          if (body.clientTurnId !== undefined) {
+            const uuid = /^[\da-f]{8}-[\da-f]{4}-4[\da-f]{3}-[89ab][\da-f]{3}-[\da-f]{12}$/i;
+            const turnId = field(body, "clientTurnId", 36);
+            if (!uuid.test(turnId) || (body.previousChatRevision !== null &&
+                (typeof body.previousChatRevision !== "string" || !uuid.test(body.previousChatRevision))))
+              throw new HttpError("Обновите диалог перед повтором.", 400);
+            nextProof = { id: await fingerprint(turnId),
+              payload: await fingerprint([turnId, body.previousChatRevision, raw, action, body.addressDraft ?? null]) };
+            const applied = nextProof.id === turnProof?.id;
+            if (applied && nextProof.payload !== turnProof?.payload)
+              throw new HttpError("Содержимое повторного запроса изменилось. Проверьте сообщение и отправьте его заново.", 409, "turn_id_conflict");
+            if (applied || body.previousChatRevision !== chatRevision) {
+              const receipt = state.lastApplicationId ?? state.lastCoverageRequestId;
+              const summary = receipt ? "Номер вашего обращения — " + receipt + "." :
+                state.selectedTariffId ? "Проверить сохранённые условия можно кнопкой «Оформить»." :
+                state.resolvedAddress?.coverageStatus === "demo_confirmed" ? "Чтобы увидеть варианты ещё раз, напишите «Покажи тарифы»." : "";
+              const reply = applied
+                ? (action ? "Предыдущее действие уже выполнено." : "Предыдущее сообщение уже обработано. Если нужен текст пропущенного ответа, задайте вопрос ещё раз.")
+                : "С момента запроса диалог изменился. Я восстановил актуальный подбор. Если действие ещё нужно, выберите его заново.";
+              return jsonResponse({ sessionId: id, state, chatRevision, addressDraft: draft, cards: [], sources: [],
+                degraded: false, actionRequired: "none", recovery: applied ? "applied" : "changed", reply: [reply, summary].filter(Boolean).join(" ") });
+            }
+          }
+          if (state.resolvedAddress && draft) {
             state.addressInput = draft.input;
             state.resolvedAddress.formattedAddress = draft.formattedAddress;
           }
@@ -502,8 +529,8 @@ export async function handleApiRequest(
           const locationKey = coverageLocationKey(input);
           const checkedThisTurn = turn.analyticsEvents.some(event => event.eventType === "address_checked");
           const coverageHash = checkedThisTurn
-            ? (locationKey ? await draftFingerprint(locationKey) : undefined) : coverageAddressHash;
-          await saveChatTurn(env.DB, id, owner, next, turn, addressDraft ? await draftFingerprint(addressDraft) : undefined, coverageHash);
+            ? (locationKey ? await fingerprint(locationKey) : undefined) : coverageAddressHash;
+          await saveChatTurn(env.DB, id, owner, next, turn, addressDraft ? await fingerprint(addressDraft) : undefined, coverageHash, nextProof);
           if (turn.modelDecision) {
             try {
               await countModelDecision(env.DB, turn.modelDecision);
@@ -513,6 +540,7 @@ export async function handleApiRequest(
           }
           return jsonResponse({
             sessionId: id,
+            chatRevision: owner,
             reply: turn.reply,
             state: next,
             addressDraft,

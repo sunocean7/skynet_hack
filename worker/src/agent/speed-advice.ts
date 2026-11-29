@@ -1,6 +1,6 @@
 import type { ChatCard, Env, NeedsProfile, SessionState } from "../types.ts";
 import { getAvailableOffers } from "../domain/tariffs.ts";
-import { namedTariffs, normalizeTariff } from "./commercial-intents.ts";
+import { billingIntent, namedTariffs, normalizeTariff } from "./commercial-intents.ts";
 import { readWorkload } from "./language.ts";
 import { evaluatedTariffToCard } from "./tools.ts";
 
@@ -26,6 +26,47 @@ function minutes(gigabytes: number, mbps: number): string {
   return mins >= 120 ? Math.floor(mins / 60) + " ч " + mins % 60 + " мин" : mins + " мин";
 }
 
+const mbpsPair = /(?:между|сравни[а-я]*|скорости?|варианты|тарифы)\s+(?:тарифами\s+|планами\s+)?(?:до\s+)?(\d{2,4})\s*(?:мбит(?:\/с)?|мегабит[а-я]*|mbps)?\s*(?:и|или|либо|с|против|\/)\s*(?:до\s+)?(\d{2,4})(?!\d)(?!\s*(?:₽|руб|дн|ден|сут|месяц|год|гб|тыс))/u;
+
+type SpeedAdvice = { reply: string; cards: ChatCard[]; comparison?: SessionState["speedComparison"] };
+
+async function comparePlans(env: Env, state: SessionState, text: string, date: string): Promise<SpeedAdvice | null> {
+  const home = state.resolvedAddress;
+  if (!home?.address || !home.zoneId || home.coverageStatus !== "demo_confirmed") return null;
+  const pair = mbpsPair.exec(text);
+  const saved = state.speedComparison?.addressId === home.address.id ? state.speedComparison.tariffIds : [];
+  const size = transferSize(text);
+  const followsPair = /доплач|доплат|на сколько дороже|разниц[ауы]|следующ[а-я]+ тариф|из этих|между ними|у обоих|из двух/u.test(text) ||
+    size && /минут|скач|оценить|забирать|забираем|час[а-я]*|врем[яе]/u.test(text);
+  if ((!pair && !(saved.length === 2 && followsPair)) || namedTariffs(text).length ||
+      /(?:роутер|гаранти|аренд|акци|телевид|иви|пакет|установ|монтаж|подключение стоит)/u.test(text)) return null;
+  const billing = billingIntent(text);
+  const period = billing.periods.length === 1 ? billing.periods[0] : state.selectedPeriodDays ?? 30;
+  const offers = await getAvailableOffers({ db: env.DB, zoneId: home.zoneId, resolution: home, needs: state.needs, periodDays: period, currentDateIso: date });
+  const available = offers.availableTariffs.filter(item => item.canOrderDirectly && item.tariff.type === "standard" && item.selectedPaymentRub != null);
+  const target = pair ? [Number(pair[1]), Number(pair[2])] : null;
+  const rows = target
+    ? target.map(rate => available.find(row => row.tariff.download_mbps === rate))
+    : saved.map(id => available.find(row => row.tariff.id === id));
+  if (!rows[0] || !rows[1] || rows[0].tariff.id === rows[1].tariff.id) {
+    if (!pair) return null;
+    return { reply: "По вашему адресу не могу подтвердить два тарифа с указанными скоростями на этот срок. Могу показать доступные варианты.", cards: [] };
+  }
+  const choices = [rows[0], rows[1]];
+  const cards = choices.map(row => evaluatedTariffToCard(row));
+  const labels = choices.map(row => "«" + row.tariff.name + "» — до " + row.tariff.download_mbps + " Мбит/с за " + row.selectedPaymentRub + " ₽");
+  let reply = labels.join(", ") + ". Оба платежа за " + period + " дней.";
+  const [slow, fast] = [...choices].sort((a,b) => a.tariff.download_mbps - b.tariff.download_mbps);
+  const difference = fast.selectedPaymentRub! - slow.selectedPaymentRub!;
+  reply += difference > 0 ? " Доплата за «" + fast.tariff.name + "» — " + difference + " ₽ за тот же срок."
+    : difference < 0 ? " Более быстрый вариант дешевле на " + Math.abs(difference) + " ₽ за тот же срок." : " Стоимость одинакова.";
+  if (size && !uploading.test(text)) reply += " Для скачивания " + size.amount + " " + size.unit + " при полной скорости: " +
+    choices.map(row => row.tariff.name + " — около " + minutes(size.gigabytes, row.tariff.download_mbps)).join(", ") +
+    ". Время увеличится, если сервер, кабель или устройство медленнее.";
+  else if (size) reply += " Скорость отдачи в каталоге не опубликована. Время передачи на сервер по этим входящим скоростям рассчитать нельзя.";
+  return { reply, cards, comparison: { addressId: home.address.id, tariffIds: choices.map(row => row.tariff.id) } };
+}
+
 function explain(needs: NeedsProfile, text: string): string {
   const reasons: string[] = [];
   if (needs.simultaneousCalls) reasons.push("Для созвона важна стабильная связь. Нескольким звонкам одновременно нужен запас скорости.");
@@ -38,8 +79,9 @@ function explain(needs: NeedsProfile, text: string): string {
   return reasons.join(" ") || "Для почты, новостей и переписки базовой скорости обычно достаточно.";
 }
 
-export async function speedAdvice(env: Env, state: SessionState, text: string, date: string):
-  Promise<{ reply: string; cards: ChatCard[] } | null> {
+export async function speedAdvice(env: Env, state: SessionState, text: string, date: string): Promise<SpeedAdvice | null> {
+  const comparison = await comparePlans(env, state, text, date);
+  if (comparison) return comparison;
   if (hardwareQuestion.test(text) || /период|скидк|промокод|сколько стоит|сколько платить|входит ли/u.test(text)) return null;
   const asksGuarantee = /гарант[а-я]*|минимальн[а-я]*|стабильно (?:будет|получу)|симметрич[а-я]*|в обе стороны/u.test(text);
   if (asksGuarantee && (uploading.test(text) || /симметрич|в обе стороны/u.test(text)))

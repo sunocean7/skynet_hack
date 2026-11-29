@@ -75,17 +75,22 @@ function collectUnknownConditions(
     if (publishedRubles(tariff.promotion.monthly_price_rub) === null ||
         publishedRubles(tariff.promotion.activation_topup_rub) === null)
       unknown.push("Точный платёж за активацию и ежемесячную стоимость акции нужно уточнить.");
-    if (tariff.promotion.duration_months === null) {
-      unknown.push("Длительность промопериода не опубликована (null).");
+    const duration = tariff.promotion.duration_months;
+    if (typeof duration !== "number" || !Number.isSafeInteger(duration) || duration < 1) {
+      unknown.push(duration == null ? "Длительность промопериода не опубликована (null)." : "Длительность промопериода нужно уточнить.");
     }
     if (publishedRubles(tariff.promotion.after_promo_price_rub) === null) {
       unknown.push("Цена и тариф после окончания промопериода не опубликованы (null).");
     }
     if (tariff.promotion.new_subscriber_required === true) {
       unknown.push("Требуется подтверждение статуса нового абонента по адресу.");
+    } else if (tariff.promotion.new_subscriber_required !== false) {
+      unknown.push("Нужно уточнить, доступна ли акция действующим абонентам.");
     }
-    if (tariff.promotion.promo_code_required) {
+    if (tariff.promotion.promo_code_required === true) {
       unknown.push("Для подключения требуется действующий промокод.");
+    } else if (tariff.promotion.promo_code_required !== false) {
+      unknown.push("Нужно уточнить, требуется ли промокод.");
     }
     if (resolution && resolution.promoEligibility === "unknown") {
       unknown.push("Применимость акции к конкретному дому требует проверки.");

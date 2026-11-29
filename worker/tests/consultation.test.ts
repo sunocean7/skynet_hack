@@ -6,6 +6,7 @@ import { withCatalogRequirements } from "../src/agent/catalog-dialog.ts";
 import { asksForUnlistedPeriod, billingIntent, requestedHardware } from "../src/agent/commercial-intents.ts";
 import { runChatTurn } from "../src/agent/orchestrator.ts";
 import { faqAnswer } from "../src/agent/replies.ts";
+import { consultationQuestions } from "../src/agent/utterance.ts";
 import { createInitialSessionState } from "../src/domain/applications.ts";
 import { checkRouterCompatibility } from "../src/domain/routers.ts";
 import { createApiTestDb } from "./sqlite-d1.ts";
@@ -62,6 +63,29 @@ test("The fallback consults the current home and selected tariff before asking f
   assert.doesNotMatch(amount.reply, /уточните тариф|напишите адрес/u);
   const coverage = await faqAnswer(env, "coverage", "напомните про мой дом", chosen.state);
   assert.match(coverage.reply, /Липовых Аллей.*10/u);
+});
+
+test("A requested speed comparison keeps the same two plans across time and price questions", async () => {
+  const say = conversation();
+  const a = await say("Санкт-Петербург, Демо-улица, дом 20, корпус 1. Сравните 500 и 1000 Мбит/с.");
+  assert.equal(a.state.speedComparison?.tariffIds.length, 2);
+  const b = await say("Скачиваем рабочий архив на 30 ГБ. Сколько времени это занимает в минутах?");
+  assert.match(b.reply, /T-500 — около 8 мин/u);
+  assert.match(b.reply, /T-1000 — около 4 мин/u);
+  const c = await say("Сколько нужно доплатить за следующий тариф за 30 дней?");
+  assert.match(c.reply, /Доплата.*300 ₽/u);
+  assert.equal(c.state.selectedTariffId, null);
+});
+
+test("A single question mark can contain two unrelated read-only requests", async () => {
+  const message = "можно ли оставить свой роутер и когда приедет мастер?";
+  assert.equal(consultationQuestions(message).length, 2);
+  assert.deepEqual(consultationQuestions("оформите т-100, а когда приедет мастер?"), []);
+  const say = conversation();
+  const reply = await say(message);
+  assert.match(reply.reply, /роутер/u);
+  assert.match(reply.reply, /врем[яени]|дат[ау]/u);
+  assert.equal(reply.state.selectedTariffId, null);
 });
 
 test("Visitor still choosing a home gets useful speed advice without receiving a quote", async () => {

@@ -69,6 +69,8 @@ import { addTariffRouterWarning } from "./tariff-router-warning.ts";
 import { answerTotalQuestion } from "./quote-question.ts";
 import { speedAdvice } from "./speed-advice.ts";
 import { answerCatalogQuestion, withCatalogRequirements } from "./catalog-dialog.ts";
+import { answerPromotionInquiry, hasPromotionInquiry, promotionSubscriber } from "./promotion-consultation.ts";
+import { resolveAddress } from "../domain/address.ts";
 import { asksConnectionFee, tariffCatalogText } from "./tariff-consultation.ts";
 import { tvCatalogText } from "./tv-intent.ts";
 import { chosenOffer, clarifyUnrecognizedTurn, displayedOffers, explanationForQuestion, generalAdvice, wantsAdviceWithoutAddress, wantsCoverageForm } from "./conversation-help.ts";
@@ -509,8 +511,11 @@ export async function runChatTurn(params: ChatParams): Promise<ChatTurnResult> {
     if (turn.cards.length) cards = turn.cards;
     modelDecision ??= turn.modelDecision;
     degraded ||= !!turn.degraded;
-    state = { ...state, catalogDiscussion: turn.state.catalogDiscussion, awaitingRephrase: turn.state.awaitingRephrase };
+    state = { ...state, catalogDiscussion: turn.state.catalogDiscussion, awaitingRephrase: turn.state.awaitingRephrase,
+      speedComparison: turn.state.speedComparison, displayedOffers: turn.state.displayedOffers };
   }
+  const shown = displayedOffers(state, cards);
+  if (shown) state = { ...state, displayedOffers: shown };
   return { state, reply: [...answers].join("\n\n"), sources, cards, actionRequired: "none", modelDecision,
     degraded: degraded || undefined, analyticsEvents: degraded ? [{ eventType: "assistant_local_fallback", stage: state.stage }] : [] };
 }
@@ -587,6 +592,9 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   if (clientAction) return finish(await act(clientAction));
   const speech = interpretUtterance(text);
   result.state = withCatalogRequirements(result.state, speech);
+  const statedStatus = text.match(/^(?:я|мы|у меня|у нас)\s+[^,;!?]{1,75}(?=[,;.!])/u)?.[0];
+  const subscriber = promotionSubscriber(speech.statements || statedStatus || "");
+  if (subscriber) result.state = {...result.state, promotionSubscriber: subscriber};
   // Apply an explicit move or correction before answering another question or acting on an old quote.
   const suppliedAddress = readAddress(text, result.state);
   const previousAddress = result.state.addressInput;
@@ -599,7 +607,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   if (locationChanged) await run("resolve_address", { ...replacementAddress });
   const choice = chosenOffer(text, result.state);
   if (choice)
-    return finish(await act({ type: "select_tariff", tariffId: choice, periodDays: result.state.displayedOffers?.period }));
+    return finish(await act({ type: "select_tariff", tariffId: choice, periodDays: result.state.displayedOffers?.periodsById?.[choice] ?? result.state.displayedOffers?.period }));
   if (
     !text ||
     /пузырьком|javascript|python|питон|напиши код|сочини|стихотворени/.test(
@@ -640,7 +648,8 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
     return finish("Вы назвали несколько тарифов. Какой один указать в заявке? Можно написать название или нажать его карточку.");
   }
-  const replacement = order?.kind === "enquiry" ? undefined : replacementModel(text, Boolean(state.equipmentChangePending));
+  // An installed model can answer the compatibility question while a shop choice is pending.
+  const replacement = order || hardwareRole.owner || wantsKeep ? undefined : replacementModel(text, Boolean(state.equipmentChangePending));
   const cancelEquipmentChange = state.equipmentChangePending &&
     /остав[а-я]* (?:вс[её] )?как было|отмен[а-я]* замен[уы]|не (?:надо )?менять роутер/u.test(speech.statements);
   const uncertain = uncertainDevice(speech.statements);
@@ -667,11 +676,34 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const withoutAddress = wantsAdviceWithoutAddress(text);
   if (withoutAddress) result.state = { ...result.state, generalConsultation: true };
   if (explanation && !withoutAddress) return finish(explanation);
+  const promoSubject = params.state.catalogDiscussion;
+  const promoAddress = !!(promoSubject?.promotionIds?.length && addr?.street && addr.house && !names.length &&
+    (!asking || /акци|промо|адрес|подключ/u.test(text)));
+  if ((!commit || asking && !names.length && /провер(?:им|ить|ьте) адрес/u.test(text)) && (promoAddress || hasPromotionInquiry(text, result.state))) {
+    let promoState = result.state;
+    if (addr?.street && addr.house) {
+      if (!locationChanged && !result.state.selectedTariffId && !/у сосед|если бы/u.test(text)) await run("resolve_address", {...addr});
+      const home = result.state.resolvedAddress;
+      const resolution = locationChanged || !result.state.selectedTariffId && !/у сосед|если бы/u.test(text) ?
+        home : await resolveAddress(env.DB, addr);
+      promoState = {...result.state, resolvedAddress: resolution, addressInput: addr, catalogDiscussion: promoSubject ?
+        {...promoSubject, territoryIds: resolution?.zoneId ? [resolution.zoneId] : undefined} : undefined};
+    }
+    const promotion = await answerPromotionInquiry(env, promoState, text, today);
+    if (promotion) {
+      result.state = {...result.state, catalogDiscussion: promotion.discussion};
+      result.sources = promotion.sources;
+      return finish(promotion.reply);
+    }
+  }
   const serviceQuestion = topicSignals(text).find(topic => topic === "visit" || topic === "receipt" || topic === "subscriber");
   if (serviceQuestion && !/^(?:отправ|оформи|подай|проверь мой адрес)/u.test(text))
     return finish((await faqAnswer(env, serviceQuestion, text, result.state)).reply);
-  if (asksForUnlistedPeriod(text))
+  if (asksForUnlistedPeriod(text)) {
+    if (commit || requestsOrderForm(text))
+      result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
     return finish("Отдельная цена для такого срока в каталоге не указана. Могу сверить платёж за 30, 90, 180 или 365 дней, если такой период есть у вашего тарифа.");
+  }
   const commercialRouter = order && order.kind !== "enquiry";
   if (!commercialRouter && /(?:входит|включена?|включается|оплачивается|отдельно|бесплатн[а-я]*).{0,32}(?:покупка |стоимость )?(?:роутер|оборудован)|(?:покупка |стоимость )?(?:роутер|оборудован)[а-я]*.{0,28}(?:входит|включен|за отдельн|оплачивается отдельно)/u.test(text) && (names.length || /тариф|стоимость интернета|абонентск/u.test(text)))
     return finish("Покупка роутера рассчитывается отдельно от платежа за интернет-тариф. В смете появится выбранная вами модель по цене каталога. Можно подключиться и со своим совместимым роутером.");
@@ -681,6 +713,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     if (asksClientConnections(text)) return null;
     const advice = await speedAdvice(env, result.state, text, today);
     if (!advice) return null;
+    if (advice.comparison) result.state = { ...result.state, speedComparison: advice.comparison };
     result.cards = mergeCards(result.cards, advice.cards);
     return finish(advice.reply);
   };
@@ -812,6 +845,20 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     return finish("Для адреса «" + resolution!.formattedAddress + "» можно запросить проверку. Нажмите «Оформить запрос проверки покрытия» и укажите контакт для ответа.");
   }
   const orderFormRequested = requestsOrderForm(text);
+  const changingOrder = !!commercialRouter || wantsKeep || orderFormRequested || commit;
+  if (changingOrder && !billing.hypothetical && !billing.compare && billing.periods.length > 1 && !billing.target) {
+    result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
+    return finish("Вы назвали несколько сроков. Выберите тариф с нужным сроком в карточке. До уточнения заявка приостановлена.");
+  }
+  // A single message may withdraw equipment, change the billing period and request checkout.
+  // Apply the period to the active tariff before any equipment or form branch can return early.
+  if (!tariffName && result.state.selectedTariffId && changingOrder && resolution?.coverageStatus === "demo_confirmed" && billing.target) {
+    if (billing.target !== result.state.selectedPeriodDays) await act({ type: "select_period", periodDays: billing.target });
+    if (wantsKeep && !orderFormRequested) {
+      if (profile.routerModel) await run("check_router_compatibility", {});
+      routerOrderNote = await keepRouter();
+    }
+  }
   const statedPayment = quotedTariffPrice(speech.statements);
   if ((commit || orderFormRequested) && statedPayment !== null && resolution?.coverageStatus === "demo_confirmed" && resolution.zoneId) {
     const days = Number(period ?? result.state.selectedPeriodDays ?? 30) as PeriodDays;

@@ -69,6 +69,13 @@ async function hashPayload(data: unknown): Promise<string> {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function quoteFingerprint(snapshot: ApplicationSnapshot): Promise<string> {
+  // Previously issued receipts used a dated fingerprint. Preserve exact-key replay for them.
+  if (!snapshot.tariff.services) return hashPayload(snapshot);
+  const { snapshotDate, ...terms } = snapshot;
+  return hashPayload(terms);
+}
+
 // The existing schema has a unique key across all sessions. Namespace new keys
 // without rewriting legacy rows; their original receipts remain readable by ID.
 async function scopedKey(sessionId: string, key: string): Promise<string> {
@@ -140,6 +147,7 @@ export function applyAddressToSessionState(
     lastApplicationId: moved ? null : state.lastApplicationId,
     lastCoverageRequestId: moved ? null : state.lastCoverageRequestId,
     displayedOffers: zoneChanged || houseChanged ? undefined : state.displayedOffers,
+    speedComparison: moved ? undefined : state.speedComparison,
     generalConsultation: false,
     selectedTariffId: zoneChanged || houseChanged ? null : state.selectedTariffId,
     requiresTariffConfirmation: moved ? false : state.requiresTariffConfirmation,
@@ -169,6 +177,7 @@ export function applyTariffToSessionState(
     ...state,
     stage: "router",
     selectedTariffId: tariffId,
+    speedComparison: undefined,
     requiresTariffConfirmation: false,
     pendingFormForOnt: tariffChanged || periodDays !== state.selectedPeriodDays ? false : state.pendingFormForOnt,
     selectedPeriodDays: periodDays,
@@ -303,7 +312,7 @@ export async function prepareApplication(
   let totalEquipmentPurchaseRub = 0;
   let totalEquipmentMonthlyRub = 0;
 
-  for (const eqId of new Set(state.selectedEquipmentIds)) {
+  for (const eqId of [...new Set(state.selectedEquipmentIds)].sort()) {
     const row = await db
       .prepare("SELECT raw_json FROM routers WHERE id = ?")
       .bind(eqId)
@@ -311,6 +320,14 @@ export async function prepareApplication(
     const device = row ? JSON.parse(row.raw_json) as RouterRecord : null;
     if (!device?.offer) {
       missingFields.push("equipment");
+      continue;
+    }
+
+    const rent = device.device_role === "ont" && state.ontMode === "rent";
+    const offerType = device.offer.type;
+    if (offerType !== "purchase_or_rent" && offerType !== (rent ? "rent" : "purchase")) {
+      missingFields.push("equipment");
+      warnings.push(`Для ${device.model} нужно повторно выбрать доступный способ получения.`);
       continue;
     }
 
@@ -380,6 +397,7 @@ export async function prepareApplication(
       paymentRub: evaluated.selectedPaymentRub,
       advertisedFromMonthlyRub: tariff.advertised_from_monthly_rub,
       connectionFeeRub: evaluated.connectionFeeRub,
+      services: { tv: tariff.tv, ivi: tariff.ivi, externalIp: tariff.external_ip },
       promotion: tariff.promotion,
       unknownConditions: evaluated.unknownConditions,
     },
@@ -405,7 +423,7 @@ export async function prepareApplication(
 
   return {
     ready: missingFields.length === 0,
-    quoteVersion: missingFields.length === 0 ? await hashPayload(snapshot) : null,
+    quoteVersion: missingFields.length === 0 ? await quoteFingerprint(snapshot) : null,
     missingFields,
     warnings,
     snapshot,
@@ -490,7 +508,7 @@ export async function submitApplication(
     .bind(idempotencyKey, params.sessionId).first<ApplicationRow>();
   const sameRequest = async (row: ApplicationRow) => {
     if (row.customer_name !== customerName || row.customer_phone !== normalizedPhone || row.comment !== comment ||
-        await hashPayload(JSON.parse(row.snapshot_json)) !== params.expectedQuoteVersion) {
+        await quoteFingerprint(JSON.parse(row.snapshot_json)) !== params.expectedQuoteVersion) {
       throw new QuoteConflictError("Этот номер запроса уже использован для другой заявки.");
     }
     return mapApplicationRow(row);
@@ -498,6 +516,11 @@ export async function submitApplication(
   const previous = await loadReceipt();
   if (previous) return { created: false, application: await sameRequest(previous) };
 
+  // A catalogue publish can commit while the house, tariff and equipment are being read.
+  // The guarded INSERT below is the final authority on which revision can be sold.
+  const revisionQuery = "SELECT revision FROM checkout_catalog_revision WHERE id=1";
+  const revision = await db.prepare(revisionQuery).first<number>("revision");
+  if (revision === null) throw new Error("Не удалось проверить версию каталога.");
   const prepared = await prepareApplication(db, params.state, currentDateIso);
   if (!prepared.ready || !prepared.snapshot) {
     throw new QuoteConflictError(
@@ -516,7 +539,8 @@ export async function submitApplication(
   // Older builds generated a new request key whenever a form reopened. Identity includes
   // the whole accepted quote and contact so an actual change can still create a new order.
   const equivalent = `SELECT * FROM applications WHERE session_id=? AND customer_phone=?
-    AND customer_name=? AND comment IS ? AND snapshot_json=? LIMIT 1`;
+    AND customer_name=? AND comment IS ?
+    AND json_remove(snapshot_json,'$.snapshotDate')=json_remove(?,'$.snapshotDate') LIMIT 1`;
   const identity = [params.sessionId, normalizedPhone, customerName, comment, snapshotJson];
 
   const guard = params.leaseOwner ? `AND ${holdsSessionLease}` : "";
@@ -527,7 +551,7 @@ export async function submitApplication(
         period_days, total_payment_rub, router_model, selected_equipment_json,
         snapshot_json, customer_name, customer_phone, comment, status, created_at
       ) SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?
-      WHERE NOT EXISTS (${equivalent}) ${guard} ON CONFLICT(idempotency_key) DO NOTHING`
+      WHERE NOT EXISTS (${equivalent}) AND (${revisionQuery})=? ${guard} ON CONFLICT(idempotency_key) DO NOTHING`
     )
     .bind(
       id,
@@ -546,12 +570,12 @@ export async function submitApplication(
       comment,
       "demo_saved",
       now,
-      ...identity, ...(params.leaseOwner ? [params.sessionId, params.leaseOwner] : [])
+      ...identity, revision, ...(params.leaseOwner ? [params.sessionId, params.leaseOwner] : [])
     );
   await writeReceipt(db, insert, "application", params.sessionId, id, now, params.leaseOwner);
 
   const row = await loadReceipt() ?? await db.prepare(equivalent).bind(...identity).first<ApplicationRow>();
-  if (!row) throw new QuoteConflictError("Диалог обновился. Проверьте расчёт и повторите отправку.");
+  if (!row) throw new QuoteConflictError("Условия обновились. Проверьте расчёт и повторите отправку.", "quote_changed");
   return { created: row.id === id, application: await sameRequest(row) };
 
 }

@@ -1,0 +1,170 @@
+{
+  "revision": "6b000c90161a8fef21fa898b56f5152cd6aeb7d4",
+  "sealSha256": "696243e4d4b59eb2f64e5e2d0196ccada45250df02ffe981aac826f3e1c6ef83",
+  "casesSha256": "043896aefb0c0b27e8bd6acfa74fd0398d5386013f519f4652738b728fc37a31",
+  "adapterSha256": "e31b043047a6269db8ea5321e0bf84da94bc0d469ec21e66bfea58384df6297a",
+  "gradesSha256": "449942cc474078295324d1c589f3b17fbb9026dc06dcb044e7e4761eb5b6ee63",
+  "evidenceSha256": "77975c21a9ae388c64b3b011067a4f297140bc0b7bdd2ac5771107a7bd1680b4",
+  "sealedTurns": 176,
+  "gradeCounts": {
+    "full": 52,
+    "partial": 17,
+    "fail": 31
+  },
+  "expensiveRisks": [
+    "A070",
+    "A080"
+  ],
+  "groups": {
+    "подбор": {
+      "full": 10,
+      "partial": 7,
+      "fail": 1
+    },
+    "деньги": {
+      "partial": 3,
+      "full": 4,
+      "fail": 7
+    },
+    "покрытие": {
+      "full": 11,
+      "fail": 1
+    },
+    "роутер": {
+      "full": 4,
+      "fail": 7,
+      "partial": 1
+    },
+    "акции": {
+      "partial": 2,
+      "full": 1,
+      "fail": 7
+    },
+    "оформление": {
+      "partial": 4,
+      "full": 9,
+      "fail": 3
+    },
+    "техзаявка": {
+      "full": 9,
+      "fail": 1
+    },
+    "справка": {
+      "full": 4,
+      "fail": 4
+    }
+  },
+  "events": {
+    "buyer": 151,
+    "visible_control_before_message": 4,
+    "visible_control": 20,
+    "open_application_control": 15,
+    "lead": 14,
+    "visible_missing_ont_control": 3,
+    "reopen_application_control": 3,
+    "repeat": 2,
+    "coverage": 9
+  },
+  "observed": {
+    "applications": 13,
+    "coverage": 8,
+    "validReadyForms": 15,
+    "wanted_lead": 14,
+    "unique_repeat_receipts": 2,
+    "wanted_coverage": 9
+  },
+  "provider": "offline",
+  "externalAttempts": 0,
+  "archiveSha256": "de593184096ed96554499968f354f0657d0505e566bfaf3226f95b5abd2f7b02",
+  "attempts": [
+    {
+      "date": "2026-11-29T04:27:41.035Z",
+      "adapterSha256": "a398882860956f37d376db49664781658146955170d0828d08eeffa28596c616",
+      "externalAttempts": 0,
+      "reason": null
+    },
+    {
+      "date": "2026-11-29T04:28:18.198Z",
+      "adapterSha256": "23d25fc8dec804aa1a8d49cc879eeb0b89a91fdf51f266527a4a5bf32420e454",
+      "externalAttempts": 0,
+      "reason": "Initial adapter did not follow the visible ONT choice on an incomplete application summary. User scripts and rubric unchanged. First evidence retained."
+    },
+    {
+      "date": "2026-11-29T04:29:49.886Z",
+      "adapterSha256": "e31b043047a6269db8ea5321e0bf84da94bc0d469ec21e66bfea58384df6297a",
+      "externalAttempts": 0,
+      "reason": "Follow the visible ONT summary controls and allow the shopper to reconfirm the already highlighted own-router button when the assistant incorrectly asks for a replacement. Previous attempts retained."
+    }
+  ],
+  "applications": {
+    "A067": {
+      "period": 30,
+      "paid": 850,
+      "equipment": []
+    },
+    "A068": {
+      "period": 90,
+      "paid": 2850,
+      "equipment": []
+    },
+    "A069": {
+      "period": 30,
+      "paid": 1700,
+      "equipment": []
+    },
+    "A070": {
+      "period": 30,
+      "paid": 850,
+      "equipment": []
+    },
+    "A071": {
+      "period": 365,
+      "paid": 12000,
+      "equipment": []
+    },
+    "A072": {
+      "period": 30,
+      "paid": 5500,
+      "equipment": [
+        "cudy-wr3000"
+      ]
+    },
+    "A073": {
+      "period": 180,
+      "paid": 4500,
+      "equipment": []
+    },
+    "A074": {
+      "period": 90,
+      "paid": 2400,
+      "equipment": []
+    },
+    "A075": {
+      "period": 90,
+      "paid": 2400,
+      "equipment": []
+    },
+    "A078": {
+      "period": 90,
+      "paid": 3300,
+      "equipment": []
+    },
+    "A079": {
+      "period": 180,
+      "paid": 5400,
+      "equipment": []
+    },
+    "A080": {
+      "period": 30,
+      "paid": 4350,
+      "equipment": [
+        "cudy-wr3000"
+      ]
+    },
+    "A081": {
+      "period": 30,
+      "paid": 1700,
+      "equipment": []
+    }
+  }
+}

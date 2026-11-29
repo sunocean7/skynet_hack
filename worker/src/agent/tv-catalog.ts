@@ -64,6 +64,7 @@ export async function tvCatalogAnswer(env: Env, text: string, options: {
   list: boolean;
   wantsIvi: boolean;
   ambiguousBundle?: boolean;
+  bundleExamples?: string[];
   previouslyAsked?: boolean;
   territory?: "city" | "region";
 }) {
@@ -118,9 +119,13 @@ export async function tvCatalogAnswer(env: Env, text: string, options: {
     lines.push("В справочнике есть число каналов. Для состава по названиям нужен актуальный список выбранного пакета.");
   if (setup)
     lines.push("На сайте откройте «ТВ и Кино» → «Как смотреть ТВ». Там можно выбрать способ просмотра для вашего устройства.");
-  if (options.ambiguousBundle && !options.previouslyAsked)
+  if (options.ambiguousBundle && !options.previouslyAsked) {
+    if (options.bundleExamples?.length)
+      lines.push("С домашним интернетом ТВ и Иви также есть в тарифах " + options.bundleExamples.join(" и ") + ". Условия подключения зависят от дома и статуса абонента.");
+    else if (options.bundleExamples)
+      lines.push("Среди подходящих интернет-тарифов включение Иви сейчас не подтверждено. Можно подобрать интернет отдельно.");
     lines.push("Вы ищете только ТВ с Иви или один тариф вместе с домашним интернетом?");
-  else if (options.wantsIvi && !withoutIvi && options.list && choices.length === 1 && !named.length && !options.scopedIds)
+  } else if (options.wantsIvi && !withoutIvi && options.list && choices.length === 1 && !named.length && !options.scopedIds)
     lines.push("Среди отдельных ТВ-пакетов включение Иви подтверждено только для этого варианта.");
   if (periods.includes(365) && choices.some(s => s.id === "tv-media"))
     lines.push("Перед оплатой «Медиа» на год сверьте итог в личном кабинете: в карточке также указана другая месячная цена.");

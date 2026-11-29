@@ -17,6 +17,11 @@ export interface StoredSessionCreds {
   sessionId: string;
   sessionToken: string;
 }
+export interface ChatDelivery {
+  clientTurnId: string;
+  previousChatRevision: string | null;
+  addressDraft?: ChatApiResponse["addressDraft"];
+}
 
 export class ApiClientError extends Error {
   status: number;
@@ -105,6 +110,7 @@ async function parseError(res: Response): Promise<ApiClientError> {
 
 export async function ensureSession(forceNew = false): Promise<{
   creds: StoredSessionCreds;
+  chatRevision: string | null;
   state: SessionState;
   messages: ChatMessageRecord[];
 }> {
@@ -138,6 +144,7 @@ export async function ensureSession(forceNew = false): Promise<{
 
   const data = (await res.json()) as {
     sessionId: string;
+    chatRevision?: string | null;
     sessionToken?: string;
     resumed: boolean;
     state: SessionState;
@@ -152,6 +159,7 @@ export async function ensureSession(forceNew = false): Promise<{
 
   return {
     creds,
+    chatRevision: data.chatRevision ?? null,
     state: data.state,
     messages: data.messages ?? [],
   };
@@ -161,7 +169,7 @@ export async function sendChatMessage(params: {
   creds: StoredSessionCreds;
   message?: string;
   clientAction?: ChatClientAction;
-  addressDraft?: ChatApiResponse["addressDraft"];
+  delivery: ChatDelivery;
 }): Promise<ChatApiResponse> {
   let res: Response;
   try {
@@ -176,7 +184,7 @@ export async function sendChatMessage(params: {
         sessionId: params.creds.sessionId,
         message: params.message ?? "",
         clientAction: params.clientAction,
-        addressDraft: params.addressDraft,
+        ...params.delivery,
       }),
     });
   } catch {

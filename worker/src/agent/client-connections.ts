@@ -3,6 +3,7 @@ import { catalogFacts, equipmentFact } from "../rag/catalog-facts.ts";
 import { getTariffById } from "../domain/tariffs.ts";
 import { readReportedPorts } from "./router-ports.ts";
 import { routerDiscussion } from "./product-facts.ts";
+import { namedTariffs, normalizeTariff } from "./commercial-intents.ts";
 
 const wired = /кабел|(?<!бес)провод(?!н[а-я]* (?:интернет|оператор))|ethernet|\blan\b|вит[а-я]+ пар|сетев[а-я]* (?:карт|адаптер)/u;
 const radio = /wi[ -]?fi|вай[ -]?фа|беспровод|по воздуху/u;
@@ -45,6 +46,14 @@ function minimum(...values: (number | null | undefined)[]): number | null {
   return rates.length ? Math.min(...rates) : null;
 }
 
+async function mentionedPlanSpeed(env: Env, text: string): Promise<number | null> {
+  const names = namedTariffs(text);
+  if (names.length !== 1) return null;
+  const rows = await env.DB.prepare("SELECT DISTINCT name, download_mbps FROM tariffs").all<{ name: string; download_mbps: number }>();
+  const speeds = new Set(rows.results.filter(plan => normalizeTariff(plan.name) === names[0]).map(plan => plan.download_mbps));
+  return speeds.size === 1 ? [...speeds][0] : null;
+}
+
 export async function answerClientConnections(env: Env, state: SessionState, text: string,
   router: RouterRecord | null, usesOwn: boolean) {
   const product = router ? await equipmentFact(env, router.id) : undefined;
@@ -56,7 +65,7 @@ export async function answerClientConnections(env: Env, state: SessionState, tex
   const unspecified = wan && lan ? null : report.routerReportedPortMbps ?? previous?.reported_port_mbps;
   const scenarioRate = /(?:тариф[а-я]*|лини[а-я]+|канал[а-я]*)\s*(?:скорост[а-я]* |до |на |в )*(\d+(?:[.,]\d+)?\s*(?:[гм]бит|мегабит|гигабит|[mg]bps))/u.exec(text);
   const selected = state.selectedTariffId ? await getTariffById(env.DB, state.selectedTariffId) : null;
-  const line = scenarioRate ? rate(scenarioRate[1]) : selected?.download_mbps;
+  const line = scenarioRate ? rate(scenarioRate[1]) : (await mentionedPlanSpeed(env, text)) ?? selected?.download_mbps;
   const shared = minimum(wan, line);
   const parts: string[] = [];
   if (router) parts.push(`У ${router.model} вход WAN ${router.wan_port_mbps ?? "не указан"}${router.wan_port_mbps ? " Мбит/с" : ""}, выход LAN ${router.max_lan_port_mbps ?? "не указан"}${router.max_lan_port_mbps ? " Мбит/с" : ""}.`);
@@ -92,9 +101,13 @@ export async function answerClientConnections(env: Env, state: SessionState, tex
   for (const name of wiredNames.split(", ").filter(Boolean)) perDevice.set(name, limit);
   for (const clause of endpointClauses(text)) {
     const link = /(?:сетев[а-я]* (?:карт[а-я]*|адаптер[а-я]*)|согласова[а-я]*|(?:порт|линк|соединение) (?:на |у |с )?(?:пк|компьютер[а-я]*|ноутбук[а-я]*|приставк[а-я]*))\s*(?:(?:на|до|в|только|показывает|скорости|работает|согласовался|согласовалось|поддерживает)\s+)*[:—-]?\s*(\d+(?:[.,]\d+)?\s*(?:[гм]бит|мегабит|гигабит|[mg]bps))/u.exec(clause);
-    if (link && !radio.test(clause)) {
+    const observed = clients.test(clause) && wired.test(clause) && !/если|долж[еа]н|обеща|возьм|тариф|хоч[уе]|нужна/u.test(clause) &&
+      /в (?:свойствах|статусе|настройках)|показыва|указан|написан|замер|скорость (?:соединения|линка)|согласова/u.test(clause)
+      ? rate(clause) : null;
+    const deviceRate = link ? rate(link[1]) : observed;
+    if (deviceRate && !radio.test(clause)) {
       const device = endpointNames(clause + " по кабелю", "wire");
-      perDevice.set(device, minimum(limit, rate(link[1])));
+      perDevice.set(device, minimum(limit, deviceRate));
     }
   }
   if (wired.test(text)) {

@@ -1,4 +1,4 @@
-import { getCurrentDateIso, isPromoExpired } from "../domain/date.ts";
+import { getCurrentDateIso, isPromoExpired, validCatalogDate } from "../domain/date.ts";
 import { getRouterOffers, getRouterSpecs } from "../domain/routers.ts";
 import { evaluateTariffForAddress, featureNames, fitsMonthlyBudget, getConnectionFeeRub, getPaymentForPeriod, tariffIncludesFeature } from "../domain/tariffs.ts";
 import type {
@@ -82,7 +82,7 @@ function referencedIds(discussion: CatalogDiscussion, text: string): string[] {
   return id ? [id] : [];
 }
 
-async function publicTariffs(env: Env): Promise<PublicTariff[]> {
+export async function publicTariffs(env: Env): Promise<PublicTariff[]> {
   const rows = await env.DB.prepare(
     "SELECT t.raw_json, z.raw_json AS zone_json, c.id, c.source_path AS path, c.headings_json, c.line_start, c.line_end, c.snapshot_date " +
     "FROM tariffs t JOIN zones z ON z.id=t.zone_id LEFT JOIN rag_chunks c ON c.source_path='TARIFS_RAG.md' AND json_extract(c.data_json, '$.tariff_id')=t.id " +
@@ -242,12 +242,30 @@ async function answerCatalogItem(env: Env, state: SessionState, text: string): P
   const nextTv = previous?.kind === "tv" && !otherSubject && (follow || tv.follow || list);
   if (!bundle && !pointsToInternet && (tv.subscription || nextTv && !tv.direct) && (!personal || tv.separate) && !ipQuestion) {
     const scopedIds = nextTv ? tvContinuationIds(text, previous!, referencedIds(previous!, text)) : undefined;
+    const ambiguousBundle = !!nextTv && list && !requested.length && !/тв|телев|пакет/u.test(text);
+    let bundleExamples: PublicTariff[] | undefined;
+    if (ambiguousBundle && !previous?.askedBundleChoice && previous?.features.includes("ivi")) {
+      const today = getCurrentDateIso(env);
+      const home = state.resolvedAddress?.coverageStatus === "demo_confirmed" ? state.resolvedAddress : null;
+      const plans = (await publicTariffs(env)).filter(plan => {
+        if (plan.status !== "published" || !zones.includes(plan.zone_id) ||
+            !tariffIncludesFeature(plan, "tv") || !tariffIncludesFeature(plan, "ivi")) return false;
+        if (plan.type === "promo" && (!validCatalogDate(plan.promotion?.connect_by) ||
+            isPromoExpired(plan.promotion.connect_by, today) ||
+            (plan.promotion.new_subscriber_required && state.promotionSubscriber === "existing"))) return false;
+        if (!home) return true;
+        const quote = evaluateTariffForAddress({ tariff: plan, zone: home.zone, resolution: home, periodDays: 30, currentDateIso: today });
+        return plan.zone_id === home.zoneId && quote.isAvailableForAddress && (plan.type === "standard" || quote.promoStatus === "applicable");
+      });
+      bundleExamples = samplePlans(plans, 2);
+    }
     const answer = await tvCatalogAnswer(env, text, { scopedIds, list: list || !!nextTv || /пакеты|подписки|варианты|сравни|разниц|отлич/u.test(text),
       wantsIvi: requested.includes("ivi") || !!nextTv && previous!.features.includes("ivi"),
       territory: tvTerritory(text, state) ?? (zones.length && !zones.includes("spb-apartment") ? "region" : undefined),
-      ambiguousBundle: !!nextTv && list && !requested.length && !/тв|телев|пакет/u.test(text),
+      ambiguousBundle, bundleExamples: bundleExamples?.map(plan => "«" + plan.name + "» (" + territories[plan.zone_id].toLowerCase() + ")"),
       previouslyAsked: nextTv ? previous?.askedBundleChoice : false });
-    return { ...answer, discussion: { ...answer.discussion, territoryIds: zones } };
+    return { ...answer, sources: [...answer.sources, ...(bundleExamples ?? []).flatMap(plan => plan.source ? [plan.source] : [])],
+      discussion: { ...answer.discussion, territoryIds: zones } };
   }
   const tariffFollow = follow && previous?.kind === "tariffs";
   const covered = state.resolvedAddress?.coverageStatus === "demo_confirmed" &&

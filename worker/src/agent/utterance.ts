@@ -1,3 +1,5 @@
+import { topicSignals } from "./topics.ts";
+
 export interface Utterance {
   statements: string;
   enquiry: string;
@@ -37,7 +39,15 @@ export function interpretUtterance(text: string): Utterance {
 
 /** Keep related sentences together unless each is a separate, explicitly informational question. */
 export function consultationQuestions(text: string): string[] {
-  const questions = text.trim().match(/[^?]+\?/gu)?.map(part => part.trim()) ?? [];
+  let questions = text.trim().match(/[^?]+\?/gu)?.map(part => part.trim()) ?? [];
+  if (questions.length === 1) {
+    const clauses = questions[0].slice(0, -1).split(/(?:,\s*(?:(?:а|и)\s+)?|\s+(?:а|и)\s+)(?=(?:сколько|как(?:ая|ие|ой)?|что|когда|где|можно ли)\s)/u);
+    const topics = clauses.map(clause => topicSignals(clause));
+    if (clauses.length < 2 || clauses.length > 3 || topics.some(group => !group.length) ||
+        clauses.slice(1).some(clause => /(?:^|\s)(?:это|его|ее|они|них|нему|того|этого|этом|решения|устранения)(?=$|[\s.!?])/u.test(clause)) ||
+        topics.some((group, i) => group.some(topic => topics.some((other, j) => j !== i && other.includes(topic))))) return [];
+    questions = clauses.map(clause => clause.trim() + "?");
+  }
   if (questions.length < 2 || questions.length > 3 || !text.trim().endsWith("?")) return [];
   // Several question marks are common in short chat messages and describe just one turn.
   // A statement before the first question can supply a new address or an instruction.

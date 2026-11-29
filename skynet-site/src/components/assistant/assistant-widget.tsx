@@ -16,6 +16,7 @@ import {
   ensureSession,
   requestOperatorHandoff,
   sendChatMessage,
+  type ChatDelivery,
   type StoredSessionCreds,
 } from "./api";
 import { AssistantCards } from "./cards";
@@ -70,7 +71,8 @@ export function AssistantWidget() {
   const [input, setInput] = useState("");
   const [loading, setLoading] = useState(false);
   const [loadingLabel, setLoadingLabel] = useState("Обрабатываем запрос…");
-  const [error, setError] = useState<{ message: string; retryMessage?: string; retryAction?: ChatClientAction } | null>(null);
+  const [error, setError] = useState<{ message: string; retryMessage?: string; retryAction?: ChatClientAction; delivery?: ChatDelivery } | null>(null);
+  const chatRevision = useRef<string | null>(null);
 
   const listEndRef = useRef<HTMLDivElement>(null);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -131,6 +133,7 @@ export function AssistantWidget() {
     setError(null);
     try {
       const res = await ensureSession(forceNew);
+      chatRevision.current = res.chatRevision;
       setAddressDraft(null);
       setSavedForm(null);
       setCreds(res.creds);
@@ -180,6 +183,7 @@ export function AssistantWidget() {
   async function handleResetSession() {
     if (loading) return;
     clearStoredCreds();
+    chatRevision.current = null;
     setCreds(null);
     setSessionState(null);
     setAddressDraft(null);
@@ -193,7 +197,7 @@ export function AssistantWidget() {
     await initSession(true);
   }
 
-  async function dispatchChat(text?: string, action?: ChatClientAction, appendUserBubble = true) {
+  async function dispatchChat(text?: string, action?: ChatClientAction, appendUserBubble = true, retry?: ChatDelivery) {
     const cleanText = (text ?? "").trim();
     if (loading || (!cleanText && !action)) return false;
 
@@ -224,14 +228,16 @@ export function AssistantWidget() {
         : "Проверяем адрес, тарифы и оборудование…"
     );
 
+    const delivery = retry ?? { clientTurnId: crypto.randomUUID(), previousChatRevision: chatRevision.current, addressDraft };
     try {
       const res = await sendChatMessage({
         creds: activeCreds,
         message: cleanText || undefined,
         clientAction: action,
-        addressDraft,
+        delivery,
       });
 
+      chatRevision.current = res.chatRevision ?? null;
       setSessionState(res.state);
       setAddressDraft(res.addressDraft ?? null);
       const selection = formSelection(res.state, res.addressDraft?.formattedAddress);
@@ -256,7 +262,7 @@ export function AssistantWidget() {
           created_at: new Date().toISOString(),
         },
       ]);
-      return true;
+      return res.recovery !== "changed";
     } catch (err) {
       setError({
         message:
@@ -265,6 +271,7 @@ export function AssistantWidget() {
             : "Ошибка связи с сервером. Нажмите «Повторить».",
         retryMessage: cleanText || undefined,
         retryAction: action,
+        delivery,
       });
       return false;
     } finally {
@@ -285,7 +292,7 @@ export function AssistantWidget() {
     const res = await sendChatMessage({
       creds,
       clientAction: { type: "prepare_application" },
-      addressDraft,
+      delivery: { clientTurnId: crypto.randomUUID(), previousChatRevision: chatRevision.current, addressDraft },
     }).catch((err) => {
       setError({
         message: err instanceof ApiClientError ? err.message : "Не удалось подготовить сводку.",
@@ -295,6 +302,7 @@ export function AssistantWidget() {
 
     setLoading(false);
     if (!res) return false;
+    chatRevision.current = res.chatRevision ?? null;
     setSessionState(res.state);
     setAddressDraft(res.addressDraft ?? null);
     const sum = res.cards.find((c) => c.type === "application_summary");
@@ -544,7 +552,7 @@ export function AssistantWidget() {
                       <button
                         type="button"
                         className="skynet-bot-mini-btn"
-                        onClick={() => creds ? void dispatchChat(error.retryMessage, error.retryAction, false) : void initSession()}
+                        onClick={() => creds ? void dispatchChat(error.retryMessage, error.retryAction, false, error.delivery) : void initSession()}
                       >
                         Повторить
                       </button>

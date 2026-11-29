@@ -1,0 +1,60 @@
+{
+  "date": "2026-11-29",
+  "scenarios": 100,
+  "turns": 176,
+  "groups": {
+    "подбор": {
+      "sessions": 18,
+      "turns": 29
+    },
+    "деньги": {
+      "sessions": 14,
+      "turns": 18
+    },
+    "покрытие": {
+      "sessions": 12,
+      "turns": 18
+    },
+    "роутер": {
+      "sessions": 12,
+      "turns": 15
+    },
+    "акции": {
+      "sessions": 10,
+      "turns": 11
+    },
+    "оформление": {
+      "sessions": 16,
+      "turns": 49
+    },
+    "техзаявка": {
+      "sessions": 10,
+      "turns": 28
+    },
+    "справка": {
+      "sessions": 8,
+      "turns": 8
+    }
+  },
+  "singleTurn": 54,
+  "longest": 5,
+  "kinds": {
+    "chat": 151,
+    "lead": 14,
+    "repeat": 2,
+    "coverage": 9
+  },
+  "freeze": {
+    "scenarios.txt": "8c18ee0fc87e24908acd120afc2b33f3f5e863b84c125db3d785be12b1147e0e",
+    "rubric.md": "315b5b1a34aaa0001cc6419f13e942bf5a66b4c350600cf9c865a9cb333412cb",
+    "cases.jsonl": "043896aefb0c0b27e8bd6acfa74fd0398d5386013f519f4652738b728fc37a31"
+  },
+  "sources": {
+    "TASK.md": "b8db1f2456196c0a6b3681999a914258a09d84f3f72cfeff4afb049e96de80d8",
+    "TARIFS_RAG.md": "04bfa793c975dc93c91b00ed4f658a6edee8b338b09dbe2baf4305eeed2437e1",
+    "PRODUCT_RAG.md": "977e7c0852a99ef6b2194a945cb0d642003a59c0044ae75d88146980b17d9e0c",
+    "worker/migrations/0002_seed.sql": "943c80cf640674e4b0076dd316673fefef5c1b10fb33e534cc900d5c8553590f",
+    "worker/migrations/0003_film_house.sql": "6a8741409d472a7bd653ddb4e052c482bb58aa3736a2bc952e2c5e2802a80f38",
+    "worker/migrations/0006_equipment_sources.sql": "d3cc54f300d09e1a3925c0ab76f0e58aebe339b89e50522ed06fe398ca4e4dd2"
+  }
+}

@@ -6,20 +6,23 @@ import { interpretUtterance } from "./utterance.ts";
 
 const device = /роутер|маршрутизатор|cudy|deco|archer|wr\d|m3000|оборудован/u;
 const ownDevice = /у меня (?:дома )?(?:уже )?(?:есть |стоит )?|у нас (?:уже )?(?:есть |стоит )?|со своим|(?:мо[йеия]|наш|сво[йияе])[а-я]*\s+(?:стар[а-я]* |домашн[а-я]* )?(?:роутер|маршрутизатор|модел)|на (?:моей )?наклейке|пользуюсь|уже купил|уже имеется/u;
-const buying = /(?:^|\s)(?:беру|возьму|возьмем|куплю|покупаю|заказываю|добав[ьи][а-я]*|добавьте|включите|доложите|оформите|положите|выбираю|хочу купить|хочу взять|в покупку)(?=$|[\s,.:])/u;
-const decline = /(?:не (?:буду |хочу |надо |нужно )?(?:покупать|брать|беру|возьму|добав[а-я]*|оформля[а-я]*)|(?:покупать|брать) не (?:буду|хочу)|не нужен|не нужна|без (?:покупки|нового роутера)|убер[иу][а-я]*|убрать|удал[иья][а-я]*|исключ[иу][а-я]*|откажусь от|отмен[ияи][а-я]* покупк|обойдусь своим|остав[а-я]* (?:свой|старый|текущий))/u;
+const buying = /(?:^|\s)(?:беру|возьму|возьмем|куплю|покупаю|заказываю|добав[ьи][а-я]*|добавьте|включите|доложите|оформите|оформляй(?:те)?|положите|выбираю|хочу купить|хочу взять|в покупку)(?=$|[\s,.:])/u;
+const decline = /(?:не (?:буду |хочу |надо |нужно )?(?:покупать|брать|беру|возьму|добав[а-я]*|оформля[а-я]*)|(?:покупать|брать) не (?:буду|хочу)|не нужен|не нужна|без (?:покупки|нового роутера)|убер[иу][а-я]*|убира[а-я]*|убрать|удал[иья][а-я]*|исключ[иу][а-я]*|откажусь от|отмен[ияи][а-я]* покупк|обойдусь своим|остав[а-я]* (?:свой|старый|текущий))/u;
 const tentative = /(?:^|\s)(?:если|может быть|может,?|возможно|наверное|кажется|присматриваюсь|думаю|сомневаюсь|пока не уверен[а]?|не уверен[а]?|не знаю|сравни[а-я]*|сколько|стоит ли|можно ли|а что|интересуюсь)(?=$|[\s,.?])/u;
 const purchaseHardware = /(?:нов[а-я]* (?:роутер|маршрутизатор)|(?:роутер|маршрутизатор) (?:из каталога|от вас)|в комплект|за\s+\d|с покупкой|в покупку)/u;
+const keepPurchase = /не (?:надо |нужно |хочу )?(?:отмен|убир|убер|удал|исключ)/u;
+const withdrawPurchase = /(?:убира[а-я]*|убер[а-я]*|исключ[а-я]*|отмен[а-я]*)\s+(?:эту\s+)?покупку(?=$|[,.!;]|\s+(?:пока|совсем|полностью)(?=$|[.\s]))/u;
 const asksForm = /(?:откр[а-я]*|покаж[иа-т]*|заполн[а-я]*|перей[а-я]*|давай[а-я]*|готов[а-я]*|оформ[а-я]*)\s+(?:уже |к |в )?(?:форм[ауе]|заявк[ауе]|оформлени[ею])|(?:к оформлению|оформляем заявку)/u;
 
 export function requestsOrderForm(text: string): boolean {
   const instruction = interpretUtterance(text).statements;
-  return (asksForm.test(instruction) || /(?:хочу|хотим|дайте|пришлите|можно сразу) (?:уже |сразу )?(?:форму|оформиться)/u.test(instruction)) &&
+  return (asksForm.test(instruction) || /(?:хочу|хотим|дайте|пришлите|можно сразу) (?:уже |сразу )?(?:форму|оформиться)|(?:можно|готов[аы]?) (?:уже |сразу )?оформ(?:лять|ить|иться)(?=$|[\s,.!])/u.test(instruction)) &&
     !/не (?:нужно |надо |хочу )?(?:откр|оформ|отправ)|не (?:хочу|надо) форму|как (?:открыть|оформить|заполнить)|можно ли/u.test(instruction);
 }
 
 export function keepsOwnRouter(statement: string): boolean {
   if (!statement || /(?:не (?:буду |хочу )?(?:остав|сохран)|передумал[аи]? остав|сомневаюсь|не уверен)/u.test(statement)) return false;
+  if (/(?:^|[,;.!]\s*)со своим(?:\s+(?:роутером|маршрутизатором))?(?=$|[,;.!])/u.test(statement)) return true;
   return /(?:оставля[юе]|оставлю|оставим|оставьте|сохраня[юе]|сохраню|сохраним|сохраните|подключу|использую|буду использовать|продолжу использовать|хочу оставить)[а-я]*\s+(?:пока |все же )?(?:свой|мой|наш|старый|текущий)(?:\s+(?:(?:старый|домашний|текущий) )?(?:роутер|маршрутизатор)|(?=$|[,!.]|\s+и\s))|(?:свой|мой)\s+(?:роутер|маршрутизатор)[а-я]*\s+(?:оставляю|оставлю|сохраняю)|обойдусь своим|останусь со своим/u.test(statement);
 }
 
@@ -53,16 +56,25 @@ export function routerOrder(text: string, state: SessionState): { order?: Router
   for (const clause of clauses) {
     const mentions = deviceMentions(clause).filter(m => !/^m\d+$/u.test(m.value) || /cudy|deco|роутер|(?:^|\s)m3000/u.test(clause));
     const model = readRouterModel(clause);
-    const knownBuy = buying.test(clause);
+    // The action can govern a second object: “оформите тариф и покупку …”.
+    const knownBuy = buying.test(clause) || tariffOrder && /^\s*(?:с\s+)?покупк(?:у|ой)\s/u.test(clause);
     const hasDevice = !!model || device.test(clause);
+    if (keepPurchase.test(clause)) continue;
     const negative = decline.test(clause);
     const hypothetical = tentative.test(clause);
     if (!hypothetical && !negative && namedTariffs(clause).length && (selectsTariff(clause) || /хочу тариф|нужен тариф/u.test(clause))) tariffOrder = true;
     if (!hasDevice) {
-      if ((all.length || state.chosenRouterPurchaseId) && /не (?:добавляйте|покупайте|берите) (?:его|роутер)|без (?:него|покупки роутера)|обойдусь своим|(?:продолж[ау]|остаюсь|останусь) со своим/u.test(clause)) { rejected = true; all.length = 0; }
+      const routerInOrder = all.length || state.chosenRouterPurchaseId || state.equipmentChangePending ||
+        state.selectedEquipmentIds.some(id => id !== "eltex-ntu-1l");
+      if (!hypothetical && routerInOrder && (withdrawPurchase.test(clause) ||
+          /не (?:добавляйте|покупайте|берите) (?:его|роутер)|без (?:него|покупки роутера)|обойдусь своим|(?:продолж[ау]|остаюсь|останусь) со своим/u.test(clause))) {
+        rejected = true;
+        all.length = 0;
+      }
       continue;
     }
-    const owned = ownDevice.test(clause) && !/если|у меня будет|у меня нет|для (?:моего|своего)/u.test(clause);
+    const modelOwned = model && /(?:^|\s)(?:мой|наш|свой)\s+(?:старый |домашний )?[a-z]/u.test(clause);
+    const owned = (ownDevice.test(clause) || modelOwned) && !/если|у меня будет|у меня нет|для (?:моего|своего)/u.test(clause);
     if (negative && !hypothetical) {
       if (owned && model && /остав[а-я]* (?:свой|мой|старый)|со своим/u.test(clause)) owner = model;
       rejected = true; all.length = 0; continue;

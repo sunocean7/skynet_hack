@@ -306,6 +306,7 @@ export interface CatalogDiscussion {
   awaitingTvTariffName?: boolean;
   awaitingServiceTariffName?: boolean;
   estimate?: CatalogEstimate;
+  promotionIds?: string[];
 }
 
 export interface CatalogEstimate {
@@ -320,8 +321,10 @@ export interface CatalogEstimate {
 }
 
 export interface SessionState {
+  promotionSubscriber?: "existing" | "new";
   awaitingRephrase?: boolean;
-  displayedOffers?: { addressId: string; tariffIds: string[]; period: PeriodDays };
+  displayedOffers?: { addressId: string; tariffIds: string[]; period: PeriodDays; periodsById?: Record<string, PeriodDays> };
+  speedComparison?: { addressId: string; tariffIds: string[] };
   generalConsultation?: boolean;
   awaitingRouterAge?: boolean;
   pendingAddressField?: "street" | "street_spelling" | "street_confirmation" | "house" | "building" | "locality" | "property_type" | null;
@@ -376,6 +379,8 @@ export interface ApplicationSnapshot {
     paymentRub: number | null;
     advertisedFromMonthlyRub: number | null;
     connectionFeeRub: number | null;
+    /** Receipts issued before the catalogue bundle was versioned do not have this field. */
+    services?: { tv: boolean | null; ivi: boolean | null; externalIp: boolean | null };
     promotion: TariffPromotion | null;
     unknownConditions: string[];
   };

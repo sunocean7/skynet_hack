@@ -380,6 +380,39 @@ test("A failed chat write leaves its original context and a retry advances it ex
   assert.ok(!(await resumed.text()).includes("chatWriteId"));
 });
 
+test("A lost chat response is acknowledged once; a late retry keeps the other tab's current selection", async () => {
+  const env = envForTest();
+  const first = await open(env);
+  const say = async (body: Record<string, unknown>, session = first) =>
+    post(env, "chat", { sessionId: session.sessionId, ...body }, session.sessionToken);
+  const address = { clientTurnId: crypto.randomUUID(), previousChatRevision: null,
+    message: "Санкт-Петербург, улица Липовых Аллей, дом 10. Живу один, смотрю кино. Мой роутер Cudy WR3000." };
+  const original = await (await say(address)).json() as { chatRevision: string };
+  const selection = { clientTurnId: crypto.randomUUID(), previousChatRevision: original.chatRevision,
+    clientAction: { type: "select_tariff", tariffId: "spb-t100", periodDays: 90 } };
+  const chosen = await (await say(selection)).json() as { chatRevision: string };
+  const stored = () => env.DB.prepare("SELECT state_json FROM sessions WHERE id=?").bind(first.sessionId).first<string>("state_json");
+  const committed = await stored();
+  assert.ok(committed && !committed.includes(address.message) && !committed.includes(selection.clientTurnId));
+  const repeated = await (await say(selection)).json() as { chatRevision: string; recovery: string; state: SessionState };
+  assert.equal(repeated.recovery, "applied");
+  assert.equal(repeated.chatRevision, chosen.chatRevision);
+  assert.equal(repeated.state.selectedPeriodDays, 90);
+  assert.equal(await stored(), committed);
+  assert.equal((await say({ ...selection, clientAction: { ...selection.clientAction, periodDays: 365 } })).status, 409);
+  const newer = { ...selection, clientTurnId: crypto.randomUUID(), previousChatRevision: chosen.chatRevision,
+    clientAction: { ...selection.clientAction, periodDays: 30 } };
+  const updated = await (await say(newer)).json() as { chatRevision: string };
+  const late = await (await say(selection)).json() as typeof repeated;
+  assert.equal(late.recovery, "changed");
+  assert.equal(late.chatRevision, updated.chatRevision);
+  assert.equal(late.state.selectedPeriodDays, 30);
+  const second = await open(env);
+  const isolated = await (await say(address, second)).json() as typeof repeated;
+  assert.equal(isolated.recovery, undefined);
+  assert.notEqual(isolated.chatRevision, original.chatRevision);
+});
+
 test("A receipt stays with its house and replaying an earlier order cannot attach it to the new house", async () => {
   for (const route of ["applications", "coverage-requests"] as const) {
     const application = route === "applications";

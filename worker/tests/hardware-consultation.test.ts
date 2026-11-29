@@ -15,6 +15,15 @@ function conversation() {
   };
 }
 
+test("A reported computer link caps that computer even when the named tariff and router support more", async () => {
+  const say = conversation();
+  await say("У меня Cudy WR3000. Санкт-Петербург, улица Липовых Аллей, дом 10");
+  const answer = await say("В настройках ноутбука по кабелю указано 100 Мбит/с. Если взять Т-800, какая скорость будет на ноутбуке?");
+  assert.match(answer.reply, /ноутбук[^.]*до 100 Мбит/u);
+  assert.match(answer.reply, /тарифе до 800 Мбит/u);
+  assert.doesNotMatch(answer.reply, /ноутбук[^.]*до 1000 Мбит/u);
+});
+
 test("a hypothetical model can have different WAN and LAN rates without replacing the customer's router", async () => {
   const say = conversation();
   const first = await say("Проверить мой роутер без адреса: у меня Archer C54, хватит ли его на 600 Мбит/с?");

@@ -106,13 +106,27 @@ export function featureDetail(plan: TariffRecord, feature: CatalogFeature): stri
     label + " — включение на тарифе «" + plan.name + "» не подтверждено.";
 }
 
-function plannedConnectionDate(text: string, today: string): string | undefined {
-  if (!/подключ|переез|переед|заед|оформ/u.test(text)) return;
-  const match = /(?:^|\s)(\d{1,2})\s+(январ|феврал|март|апрел|ма[йя]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*(?:\s+(20\d\d))?/u.exec(text);
+export function plannedConnectionDate(text: string, today: string): string | undefined {
+  if (/уже (?:подключил|переехал)|(?:подключилс[яь]|подключилась) в прошлом/u.test(text)) return;
+  if (!/подключ|переез|переед|переезд|заед|заезд|въез|въед|въезд|засел|оформ|успев|успею|квартиру на/u.test(text)) return;
+  const relative = /послезавтра|завтра|через неделю/u.exec(text)?.[0];
+  if (relative) {
+    const date = new Date(today + "T00:00:00Z");
+    date.setUTCDate(date.getUTCDate() + (relative === "через неделю" ? 7 : relative === "послезавтра" ? 2 : 1));
+    return date.toISOString().slice(0, 10);
+  }
+  const numeric = /(?<!\d)(\d{1,2})[./](\d{1,2})(?:[./](20\d\d))?(?!\d)/u.exec(text);
+  if (numeric) {
+    const iso = [numeric[3] ?? today.slice(0, 4), numeric[2].padStart(2, "0"), numeric[1].padStart(2, "0")].join("-");
+    const date = new Date(iso + "T00:00:00Z");
+    if (Number.isFinite(date.valueOf()) && date.toISOString().startsWith(iso)) return iso;
+  }
+  const match = /(?:^|\s)(?:(\d{1,2})|в|на|с)\s+(январ|феврал|март|апрел|ма[йяе]|июн|июл|август|сентябр|октябр|ноябр|декабр)[а-я]*(?:\s+(20\d\d))?/u.exec(text);
   if (!match) return;
   const month = ["январ", "феврал", "март", "апрел", "ма", "июн", "июл", "август", "сентябр", "октябр", "ноябр", "декабр"].findIndex(m => match[2].startsWith(m)) + 1;
-  const year = Number(match[3] ?? today.slice(0, 4));
-  const iso = [String(year), String(month).padStart(2, "0"), match[1].padStart(2, "0")].join("-");
+  const year = match[3] ? Number(match[3]) : Number(today.slice(0, 4)) + (month < Number(today.slice(5, 7)) ? 1 : 0);
+  // When only a month is given, even its first day can prove a promotion has ended.
+  const iso = [String(year), String(month).padStart(2, "0"), (match[1] ?? "1").padStart(2, "0")].join("-");
   const date = new Date(iso + "T00:00:00Z");
   return Number.isFinite(date.valueOf()) && date.toISOString().startsWith(iso) ? iso : undefined;
 }

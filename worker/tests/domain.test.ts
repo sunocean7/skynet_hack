@@ -1,9 +1,6 @@
 import assert from "node:assert/strict";
-import fs from "node:fs";
-import path from "node:path";
-import { DatabaseSync, type SQLInputValue } from "node:sqlite";
 import test from "node:test";
-import { fileURLToPath } from "node:url";
+import { createApiTestDb as createTestDb } from "./sqlite-d1.ts";
 
 import { executeToolCall } from "../src/agent/tools.ts";
 import { resolveAddress } from "../src/domain/address.ts";
@@ -20,31 +17,6 @@ import { getCurrentDateIso, isPromoExpired } from "../src/domain/date.ts";
 import { checkRouterCompatibility, getRouterSpecs } from "../src/domain/routers.ts";
 import { getAvailableOffers } from "../src/domain/tariffs.ts";
 import { searchKnowledge } from "../src/rag/search.ts";
-
-const __dirname = path.dirname(fileURLToPath(import.meta.url));
-const rootDir = path.resolve(__dirname, "..", "..");
-
-// Exercise the actual SQLite migrations, uniqueness rules and bound parameters used by D1.
-function createTestDb(): D1Database {
-  const storage = new DatabaseSync(":memory:");
-  const migrations = path.join(rootDir, "worker", "migrations");
-  for (const file of fs.readdirSync(migrations).filter((name) => name.endsWith(".sql")).sort()) {
-    storage.exec(fs.readFileSync(path.join(migrations, file), "utf8"));
-  }
-  return {
-    prepare(sql: string) {
-      const statement = storage.prepare(sql);
-      let values: SQLInputValue[] = [];
-      const query = {
-        bind(...args: SQLInputValue[]) { values = args; return query; },
-        async first() { return statement.get(...values) ?? null; },
-        async all() { return { results: statement.all(...values), success: true }; },
-        async run() { return { success: true, meta: statement.run(...values) }; },
-      };
-      return query;
-    },
-  } as unknown as D1Database;
-}
 
 test("DEMO-01: Демо-улица 10 СПб, студент с сериалами и недоступной акцией -> T-100", async () => {
   const db = createTestDb();

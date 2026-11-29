@@ -24,6 +24,7 @@ test("Вопрос про ТВ и уточнение «для них» откр�
   assert.match(first.reply, /70 каналов.*26 HD.*Иви/u);
   const second = await say("А какие тарифы для них есть?");
   assert.match(second.reply, /Медиа.*250 ₽ за 30 дней/u);
+  assert.match(second.reply, /С домашним интернетом ТВ и Иви также есть в тарифах.*Хочу СкайНэт/u);
   assert.match(second.reply, /только ТВ с Иви или один тариф вместе с домашним интернетом/u);
   assert.doesNotMatch(second.reply, /ХочуТВ HD/u);
   assert.notEqual(first.reply, second.reply);
@@ -35,6 +36,15 @@ test("Вопрос про ТВ и уточнение «для них» откр�
   assert.doesNotMatch(prices.reply, /ХочуТВ HD/u);
   assert.deepEqual(prices.sources.map(s => s.id), ["TARIFS_RAG.md::service_id:tv-media"]);
   assert.equal(prices.state.selectedTariffId, null);
+});
+
+test("После окончания акции вопрос про тарифы с Иви показывает только действующие варианты", async () => {
+  const say = dialog("2027-03-01");
+  await say("Есть ли у вас ТВ и Иви?");
+  const reply = await say("А какие тарифы для них есть?");
+  assert.match(reply.reply, /Медиа.*250 ₽/u);
+  assert.match(reply.reply, /Среди подходящих интернет-тарифов включение Иви сейчас не подтверждено/u);
+  assert.doesNotMatch(reply.reply, /Хочу СкайНэт/u);
 });
 
 test("Интернет и подписка на Иви фильтруются по каталогу, подтверждение покрытия отдельно", async () => {

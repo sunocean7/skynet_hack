@@ -16,7 +16,8 @@ export function displayedOffers(state: SessionState, cards: ChatCard[]): Session
   if (!address || state.resolvedAddress?.coverageStatus !== "demo_confirmed") return undefined;
   const plans = cards.filter((c): c is Extract<ChatCard, { type: "tariff" }> =>
     c.type === "tariff" && c.isAvailableForAddress && c.status === "published");
-  return plans.length ? { addressId: address.id, tariffIds: plans.map(c => c.tariffId), period: plans[0].periodDays } : undefined;
+  return plans.length ? { addressId: address.id, tariffIds: plans.map(c => c.tariffId), period: plans[0].periodDays,
+    periodsById: Object.fromEntries(plans.map(card => [card.tariffId, card.periodDays])) } : undefined;
 }
 
 export function chosenOffer(text: string, state: SessionState): string | null {

@@ -327,6 +327,37 @@ try {
   assert.deepEqual(retriedOrder.state.selectedEquipmentIds, [committedSelection.equipmentId]);
   console.log("Browser: retry after a lost confirmation keeps the intended item in the order");
 
+  const prompt = "Выбираю Т-100 на 90 дней.";
+  const userBubbles = page.locator(".skynet-bot-msg--user");
+  const assistantBubbles = page.locator(".skynet-bot-msg--assistant");
+  const previousUsers = await userBubbles.count();
+  const previousReplies = await assistantBubbles.count();
+  let originalRevision;
+  let firstTurnId;
+  await page.route("**/api/chat", async route => {
+    firstTurnId = route.request().postDataJSON().clientTurnId;
+    const response = await route.fetch();
+    const saved = await response.json();
+    assert.ok(response.ok() && saved.chatRevision && firstTurnId);
+    assert.equal(saved.state.selectedTariffId, "spb-t100");
+    assert.equal(saved.state.selectedPeriodDays, 90);
+    originalRevision = saved.chatRevision;
+    await route.abort("internetdisconnected");
+  }, { times: 1 });
+  const composer = page.getByRole("textbox", { name: "Сообщение для помощника SkyNet" });
+  await composer.fill(prompt);
+  await composer.press("Enter");
+  await retry.waitFor();
+  const retryRequest = page.waitForRequest(req => req.url().endsWith("/api/chat") && req.method() === "POST");
+  const recovered = await chat(() => retry.click());
+  assert.equal((await retryRequest).postDataJSON().clientTurnId, firstTurnId);
+  assert.equal(recovered.recovery, "applied");
+  assert.equal(recovered.chatRevision, originalRevision);
+  await assistantBubbles.getByText(/Предыдущее сообщение уже обработано/).waitFor();
+  assert.equal(await userBubbles.count(), previousUsers + 1);
+  assert.equal(await assistantBubbles.count(), previousReplies + 1);
+  console.log("Browser: a committed text turn with a lost response keeps one selection and one reply");
+
   const restricted = await browser.newPage();
   restricted.on("pageerror", error => errors.push(error.message));
   await restricted.addInitScript(() => {

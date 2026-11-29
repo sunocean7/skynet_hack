@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { checkoutKey } from "../../shared/checkout-key.ts";
 import { handleApiRequest } from "../src/routes/api.ts";
-import type { ChatCard, ChatClientAction, SessionState } from "../src/types.ts";
+import type { ApplicationSnapshot, ChatCard, ChatClientAction, SessionState } from "../src/types.ts";
 import { createApiTestDb } from "./sqlite-d1.ts";
 
 async function openChat() {
@@ -37,6 +37,73 @@ async function openChat() {
     post,
   };
 }
+
+async function submitCurrentSelection(chat: Awaited<ReturnType<typeof openChat>>) {
+  const quote = await chat.quote();
+  assert.ok(quote.ready, quote.missingFields.join(", "));
+  const res = await chat.post("applications", {
+    consent: true, customerName: "Гость", customerPhone: "+70000000005",
+    quoteVersion: quote.quoteVersion, idempotencyKey: "submit-current-selection",
+  });
+  assert.equal(res.status, 201);
+  const json = await chat.db.prepare("SELECT snapshot_json FROM applications").first<string>("snapshot_json");
+  return JSON.parse(json!) as ApplicationSnapshot;
+}
+
+test("Тариф, срок и покупка из одного сообщения сохраняются вместе в заявке", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, Демо-улица, дом 10. Интернет для мамы, никакого роутера у неё сейчас нет.");
+  await chat.say("Оформляйте Т-100 на месяц и покупку Cudy WR3000 заодно.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.tariff.id, "spb-t100");
+  assert.equal(saved.tariff.periodDays, 30);
+  assert.deepEqual(saved.equipment.map(e => [e.id, e.priceRub]), [["cudy-wr3000", 3500]]);
+  assert.equal(saved.totalDueNowRub, 4350);
+});
+
+test("Отказ от покупки, свой роутер и годовая оплата одновременно заменяют прежнюю смету", async () => {
+  const chat = await openChat();
+  const first = await chat.say("Санкт-Петербург, Демо-улица, дом 10. Хочу Т-100, новый Cudy положите к нему.");
+  assert.equal(first.state.equipmentChangePending, true);
+  assert.deepEqual(first.state.selectedEquipmentIds, []);
+  await chat.say("Ой, жена нашла наш Cudy WR3000. Убираем покупку. На 365 дней, со своим, можно оформлять.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.tariff.periodDays, 365);
+  assert.equal(saved.tariff.paymentRub, 8400);
+  assert.deepEqual(saved.equipment, []);
+  assert.equal(saved.router.keepCurrentRouter, true);
+  assert.match(saved.router.clientModel ?? "", /wr3000/i);
+  assert.equal(saved.totalDueNowRub, 8400);
+});
+
+test("Уже согласованный платный роутер отзывается вместе со старой формой, справочный вопрос покупку не возобновляет", async () => {
+  const chat = await openChat();
+  await chat.say("СПб, Демо-улица, дом 10. Подключите Т-100 на месяц с покупкой Cudy M3000.");
+  const old = await chat.quote();
+  assert.equal(old.snapshot?.totalDueNowRub, 5350);
+  await chat.say("Отмените покупку. Наш домашний Archer C64 нашли. Оставлю свой роутер, меняем срок на год.");
+  await chat.say("А сколько стоит новый Cudy WR3000?");
+  const stale = await chat.post("applications", { consent: true, customerName: "Гость", customerPhone: "+70000000005",
+    idempotencyKey: "stale-plan", quoteVersion: old.quoteVersion });
+  assert.equal(stale.status, 409);
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"), 0);
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.totalDueNowRub, 8400);
+  assert.equal(saved.router.keepCurrentRouter, true);
+  assert.deepEqual(saved.equipment, []);
+});
+
+test("Старую форму нельзя подать, когда покупатель ещё не выбрал один из двух сроков", async () => {
+  const chat = await openChat();
+  await chat.say("СПб, Демо-улица, дом 10. Беру тариф Т-100 на месяц.");
+  const old = await chat.quote();
+  await chat.say("Оформите заявку на 90 или 365 дней.");
+  assert.equal((await chat.quote()).ready, false);
+  const res = await chat.post("applications", { consent: true, customerName: "Гость", customerPhone: "+70000000005",
+    idempotencyKey: "unclear-period", quoteVersion: old.quoteVersion });
+  assert.equal(res.status, 409);
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"), 0);
+});
 
 test("Исправленный номер сохраняется в снимке техпроверки, формы от двух прежних домов отклоняются", async () => {
   const c = await openChat();

@@ -297,6 +297,8 @@ export interface ChatMessageRecord {
 }
 
 export interface ChatApiResponse {
+  chatRevision?: string;
+  recovery?: "applied" | "changed";
   addressDraft?: { input: Record<string, unknown>; formattedAddress: string } | null;
   degraded?: boolean;
   sessionId: string;
