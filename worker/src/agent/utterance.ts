@@ -1,0 +1,33 @@
+export interface Utterance {
+  statements: string;
+  enquiry: string;
+}
+
+// Keep the scope through lists and subordinate clauses. A new sentence or an
+// explicit change of speaker can introduce facts about the customer again.
+const startsEnquiry = /^(?:(?:а|и|но|тогда)\s+)*(?:как(?:ая|ие|ой|ое|ую|их)?|куда|где|когда|почему|зачем|сколько|чем|что|кто|если|допустим|предположим|например|гипотетически|представим|можно ли|сравни(?:ть|те)?|расскажи(?:те)?|подскажи(?:те)?|покажи(?:те)?|объясни(?:те)?|хочу (?:узнать|сравнить)|интересует вопрос)(?=$|[\s,?!:])/u;
+const questionParticle = /(?<!то )(?<=\s)ли(?=$|[\s,?!])/u;
+const polarQuestion = /^(?:а )?(?:можно|хватит|потянет|подойдет|будет ли|стоит ли|получится)(?=\s)/u;
+const otherSubject = /(?:^|\s)(?:(?:у|для)\s+(?:(?:моего|моей|моих|нашего|нашей|наших)\s+)?(?:него|нее|них|друга|друзей|подруг[а-я]*|коллег[а-я]*|сосед[а-я]*|знаком[а-я]*|родител[а-я]*|клиент[а-я]*)|сосед[а-я]*|знакомый|знакомая|друг|друзья|подруга|коллега|коллеги|конкурент[а-я]*|они|он|она)(?=$|[\s,.:!?])/u;
+const backToCustomer = /^(?:(?:а|но|зато)\s+)(?:я|мы|у (?:меня|нас)|мне|нам|мой|наш)(?=$|\s)/u;
+
+/** Extract only the customer's assertions, retaining the enquiry for a read-only answer. */
+export function interpretUtterance(text: string): Utterance {
+  const statements: string[] = [], enquiries: string[] = [];
+  for (const sentence of text.split(/(?<=[?!;])\s*|(?<=\.)\s+(?!\d)/u)) {
+    // A comma can delimit an address or a workload list. Keep its contents in
+    // the same scope until a question, a condition, or a changed subject appears.
+    const parts = sentence.split(/,\s*(?!\d)|\s+(?=(?:а|но|зато|если)\s)/u).map(s => s.trim()).filter(Boolean);
+    const last = parts.at(-1);
+    const interrogative = last?.endsWith("?");
+    const opensEnquiry = (clause: string) => startsEnquiry.test(clause) || questionParticle.test(clause) || (interrogative && polarQuestion.test(clause));
+    let enquiry = !!interrogative && !parts.some(opensEnquiry);
+    for (const clause of parts) {
+      if (opensEnquiry(clause)) enquiry = true;
+      else if (backToCustomer.test(clause)) enquiry = false;
+      else if (otherSubject.test(clause)) enquiry = true;
+      (enquiry ? enquiries : statements).push(clause);
+    }
+  }
+  return { statements: statements.join(", "), enquiry: enquiries.join(", ") };
+}

@@ -297,6 +297,7 @@ export interface SessionState {
   awaitingRephrase?: boolean;
   displayedOffers?: { addressId: string; tariffIds: string[]; period: PeriodDays };
   generalConsultation?: boolean;
+  awaitingRouterAge?: boolean;
   pendingAddressField?: "street" | "street_spelling" | "street_confirmation" | "house" | "building" | "locality" | "property_type" | null;
   catalogDiscussion?: CatalogDiscussion;
   equipmentChangePending?: boolean;

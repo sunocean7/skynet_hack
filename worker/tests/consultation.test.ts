@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { countModelDecision } from "../src/analytics/metrics.ts";
 import { readProfile } from "../src/agent/language.ts";
+import { withCatalogRequirements } from "../src/agent/catalog-dialog.ts";
+import { asksForUnlistedPeriod, billingIntent, requestedHardware } from "../src/agent/commercial-intents.ts";
 import { runChatTurn } from "../src/agent/orchestrator.ts";
 import { createInitialSessionState } from "../src/domain/applications.ts";
 import { checkRouterCompatibility } from "../src/domain/routers.ts";
@@ -62,6 +64,58 @@ test("Household size and changed wishes are parsed independently from device age
   assert.equal(profile("моему сыну примерно пять лет").routerPurchaseYear, undefined);
 });
 
+test("A comparison, another household and a conditional are read-only, including their subordinate clauses", () => {
+  const initial = createInitialSessionState();
+  for (const text of [
+    "сравните тарифы для кино и больших загрузок",
+    "если нас будет шесть, все будут играть, хватит скорости?",
+    "у коллеги трое взрослых, часто скачивают большие архивы, нужен внешний ip",
+    "для игр и скачивания фильмов тариф подходит?",
+    "у друга бюджет до 750 рублей в месяц и обязательно нужен тв",
+  ]) {
+    assert.deepEqual(readProfile(text, initial), {}, text);
+    assert.equal(withCatalogRequirements(initial, text), initial, text);
+  }
+  const mixed = "у соседа трое взрослых, а у нас двое. бюджет до 900 рублей. а если нужен тв?";
+  assert.equal(readProfile(mixed, initial).usersCount, 2);
+  assert.equal(withCatalogRequirements(initial, mixed).needs.monthlyBudgetRub, 900);
+  assert.deepEqual(withCatalogRequirements(initial, mixed).needs.requiredFeatures ?? [], []);
+});
+
+test("A product enquiry keeps a chosen plan; a mixed turn saves the customer's own workload and answers the scenario", async () => {
+  const say = conversation();
+  await say("Липовых Аллей, дом 10. Живу один, только читаю новости.");
+  const chosen = await say("Беру Т-100");
+  assert.equal(chosen.state.selectedTariffId, "spb-t100");
+  for (const text of [
+    "А если у меня начнутся большие загрузки и восемь созвонов?",
+    "У друга четверо взрослых, постоянно скачивают большие игры и кино.",
+  ]) {
+    const reply = await say(text);
+    assert.deepEqual(reply.state.needs, chosen.state.needs);
+    assert.equal(reply.state.selectedTariffId, chosen.state.selectedTariffId);
+    assert.match(reply.reply, /скач|файл/u);
+  }
+  const mixed = await say("Теперь нас двое, а если скачивать большие файлы каждый день?");
+  assert.equal(mixed.state.needs.usersCount, 2);
+  assert.equal(mixed.state.needs.largeDownloads, false);
+  assert.match(mixed.reply, /файл|скачив/u);
+  const catalog = await say("Я играю онлайн. Сколько стоит Cudy M3000?");
+  assert.equal(catalog.state.needs.gaming, true);
+  assert.match(catalog.reply, /M3000.*4500/u);
+  assert.equal(catalog.state.clientRouter, null);
+});
+
+test("A negated workload clears an obsolete call count without treating a downloaded game as a second activity", () => {
+  const state = createInitialSessionState();
+  state.needs.simultaneousCallsCount = 8;
+  const updated = readProfile("созвонов больше нет, большие игры не скачиваю", state);
+  assert.equal(updated.largeDownloads, false);
+  assert.equal(updated.simultaneousCalls, false);
+  assert.equal(updated.simultaneousCallsCount, 0);
+  assert.equal(readProfile("не скачиваю большие игры", state).gaming, undefined);
+});
+
 test("A slow LAN port alone cannot establish the internet speed over Wi-Fi", async () => {
   const result = await checkRouterCompatibility(createApiTestDb(), {
     tariffSpeedMbps: 400, technology: "Ethernet", reportedLanMbps: 100,
@@ -70,6 +124,37 @@ test("A slow LAN port alone cannot establish the internet speed over Wi-Fi", asy
   assert.equal(result.cableStatus, "limited");
   assert.equal(result.wifiStatus, "unknown");
   assert.match(result.explanation, /LAN нельзя определить предел Wi-Fi/);
+});
+
+test("Payment terms have the same meaning in numbers, months and ordinary Russian", () => {
+  for (const [words, days] of [["раз в квартал", 90], ["на три месяца", 90], ["за 6 месяцев", 180], ["за двенадцать месяцев", 365]] as const)
+    assert.deepEqual(billingIntent("Сколько будет стоить тариф " + words + "?").periods, [days]);
+  assert.equal(asksForUnlistedPeriod("Сколько платить за два месяца?"), true);
+  assert.equal(asksForUnlistedPeriod("Сколько платить за 6 месяцев?"), false);
+});
+
+test("Declined hardware or rent without a choice never becomes an outright purchase", () => {
+  for (const message of [
+    "беру т-400, но не добавляйте новый wr3000",
+    "беру т-400, у меня новый wr3000",
+    "беру т-400, сколько стоит новый wr3000",
+    "беру т-400 и ont",
+  ]) assert.deepEqual(requestedHardware(message), {});
+  assert.equal(requestedHardware("беру т-400 и новый wr3000, беру терминал в аренду").terminal, "rent");
+  assert.equal(requestedHardware("беру т-400 и новый wr3000, покупаю ont").router, "wr3000");
+});
+
+test("A request to disregard a location revokes eligibility even when checkout was already prepared", async () => {
+  for (const withdrawal of ["Прежний адрес прошу больше не использовать", "Тот дом нужно исключить", "Прошу забыть ранее указанный адрес"]) {
+    const say = conversation();
+    await say("Санкт-Петербург, улица Липовых Аллей, дом 10. Живу один, смотрю кино, мой роутер Cudy WR3000");
+    await say("Беру Т-100");
+    await say("Оставлю свой");
+    const stale = await say(withdrawal);
+    assert.notEqual(stale.state.resolvedAddress?.coverageStatus, "demo_confirmed");
+    assert.equal(stale.state.selectedTariffId, null);
+    assert.notEqual((await say("Оформите заявку")).actionRequired, "open_application_form");
+  }
 });
 
 test("Aggregate provider evidence records an outcome without visitor or conversation fields", async () => {

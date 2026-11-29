@@ -1,4 +1,5 @@
-import { currentDeviceStatement } from "./router-model.ts";
+import { currentDeviceStatement, readDeviceRevision, readRouterModel } from "./router-model.ts";
+import { interpretUtterance } from "./utterance.ts";
 import { nextAddressField, serviceAddressUpdate } from "./address-parser.ts";
 import {
   applyTariffToSessionState,
@@ -40,6 +41,7 @@ import {
   isStreetPlaceholder,
   readAddress,
   readProfile,
+  readWorkload,
   profileQuestion,
   ROUTER_QUESTION,
 } from "./language.ts";
@@ -49,8 +51,10 @@ import { relatedTopics } from "./faq-router.ts";
 import { reserveModelCall } from "../routes/quota.ts";
 import {
   billingIntent,
+  asksForUnlistedPeriod,
   comparePrepayment,
   replacementModel,
+  requestedHardware,
   uncertainDevice,
 } from "./commercial-intents.ts";
 import { adviceForHomeNetwork, answerEquipmentQuestion } from "./home-network.ts";
@@ -311,7 +315,8 @@ async function handleClientAction(
     const limitNote =
       state.routerCheck?.cableStatus === "limited" &&
       state.routerCheck.cableLimitMbps
-        ? ` Напоминаю, что скорость по кабелю и Wi-Fi будет ограничена вашим роутером до ~${state.routerCheck.cableLimitMbps} Мбит/с.`
+        ? ` Один компьютер по кабелю получит до ${state.routerCheck.cableLimitMbps} Мбит/с по номиналу портов.` +
+          (state.routerCheck.wifiStatus === "limited_by_wan" ? " Вход WAN также ограничивает общую скорость интернета по Wi-Fi." : "")
         : "";
     reply = `Зафиксировал: оставляем ваш текущий роутер.${limitNote} Теперь можно открыть форму заявки и подтвердить условия.`;
     analyticsEvents.push({
@@ -488,7 +493,8 @@ export async function runChatTurn(params: {
     return output;
   };
   if (clientAction) return finish(await act(clientAction));
-  result.state = withCatalogRequirements(result.state, text);
+  const speech = interpretUtterance(text);
+  result.state = withCatalogRequirements(result.state, speech);
   // A withdrawal also takes effect when the same message asks for an operator or defers checkout.
   const replacementAddress = serviceAddressUpdate(text) !== undefined ? readAddress(text, result.state) : null;
   const locationChanged = replacementAddress !== null && result.state.addressInput !== null;
@@ -514,13 +520,53 @@ export async function runChatTurn(params: {
     return finish(
       "Нажмите «Оператор» в чате. Там можно передать сотруднику вопрос и краткий итог подбора.",
     );
+  const state = result.state;
+  const asking = !!speech.enquiry;
+  const commit = !/не (?:беру|выбираю|оформля|подключ)/u.test(speech.statements) &&
+    /(?:беру|выбираю|подключите|останавлив[а-я]* на|хочу подключить|оформи[тм]?е?)\s+(?:тариф\s+)?/u.test(speech.statements);
+  const replacement = replacementModel(text, Boolean(state.equipmentChangePending));
+  const cancelEquipmentChange = state.equipmentChangePending &&
+    /остав[а-я]* (?:вс[её] )?как было|отмен[а-я]* замен[уы]|не (?:надо )?менять роутер/u.test(speech.statements);
+  const uncertain = uncertainDevice(speech.statements);
+  const profile = readProfile(speech, state, Number(today.slice(0, 4)));
+  if ((state.pendingAddressField === "house" || state.pendingAddressField === "building") &&
+      /^[а-я\d/-]+[.!]?$/u.test(text)) delete profile.usersCount;
+  const ownerStatement = currentDeviceStatement(speech.statements);
+  if (replacement !== undefined || uncertain) delete profile.routerModel;
+  if (state.selectedTariffId && /скидк|подешевле|дешевле|конкурент/u.test(text)) delete profile.wantsPromo;
+  const revision = replacement === undefined && !uncertain ? readDeviceRevision(ownerStatement) : undefined;
+  const profileChanged = Object.keys(profile).length > 0;
+  if (profileChanged) await run("update_needs", profile);
+  if (revision && result.state.clientRouter?.model && revision !== result.state.clientRouter.hardware_revision) {
+    result.state = { ...result.state, clientRouter: { ...result.state.clientRouter, hardware_revision: revision },
+      routerCheck: null, keepCurrentRouter: false, confirmed: false };
+  }
+  if (profile.routerPurchaseYear || profile.routerModel || profile.noRouter || profile.routerSkipped)
+    result.state = { ...result.state, awaitingRouterAge: false };
   const explanation = explanationForQuestion(text, result.state);
   if (wantsAdviceWithoutAddress(text)) result.state = { ...result.state, generalConsultation: true };
   if (explanation) return finish(explanation);
   const serviceQuestion = topicSignals(text).find(topic => topic === "visit" || topic === "receipt" || topic === "subscriber");
   if (serviceQuestion && !/^(?:отправ|оформи|подай|проверь мой адрес)/u.test(text))
     return finish((await faqAnswer(env, serviceQuestion, text, result.state)).reply);
-  const catalogAnswer = await answerCatalogQuestion(env, result.state, text);
+  if (asksForUnlistedPeriod(text))
+    return finish("Отдельная цена для такого срока в каталоге не указана. Могу сверить платёж за 30, 90, 180 или 365 дней, если такой период есть у вашего тарифа.");
+  // Consultations can use the customer's facts without treating a product in the enquiry as owned.
+  const covered = state.resolvedAddress?.coverageStatus === "demo_confirmed";
+  const addr = replacementAddress ?? readAddress(text, state);
+  const ownRouterUpdate = profile.routerModel || profile.routerPurchaseYear || profile.routerReportedWanMbps || revision;
+  if (replacement === undefined && !uncertain && !commit &&
+      (asking || !covered && profile.routerModel) && !addr &&
+      (!covered || !ownRouterUpdate || readRouterModel(speech.enquiry))) {
+    const equipment = await answerEquipmentQuestion(env, result.state, text);
+    if (equipment) {
+      result.sources = equipment.sources;
+      if (equipment.discussion) result.state = { ...result.state, catalogDiscussion: equipment.discussion };
+      return finish(equipment.reply);
+    }
+  }
+  const catalogText = asking && speech.statements && !addr ? speech.enquiry : text;
+  const catalogAnswer = await answerCatalogQuestion(env, result.state, catalogText);
   if (catalogAnswer) {
     result.state = { ...result.state, catalogDiscussion: catalogAnswer.discussion, displayedOffers: undefined };
     result.sources = catalogAnswer.sources;
@@ -543,28 +589,16 @@ export async function runChatTurn(params: {
     /не знаю.{0,14}(?:модель|роутер)|(?:роутер|модель).{0,12}не знаю|коробочк|мигает|фото.{0,12}роутер|проверить роутер/.test(
       text,
     ) && !/позже|пропус/.test(text);
-  const asking =
-    /(?:^|[.!?]\s*)(?:а (?:если |что )?|что |как |сколько |почему |зачем |како[йе] |можно ли |подойдет ли |есть ли |чем )/.test(
-      text,
-    );
-  const commit =
-    !/не (?:беру|выбираю|оформля|подключ)|если (?:взять|выбра|купить)/.test(
-      text,
-    ) &&
-    /(?:беру|выбираю|подключите|останавлив[а-я]* на|хочу подключить|оформи[тм]?е?)\s+(?:тариф\s+)?/.test(
-      text,
-    );
   const tariffName = text.match(
     /(?:^|[^а-яa-z0-9])([тtmм])\s*[- ]\s*(\d{2,4})(?:\s*(про|pro))?(?![a-z0-9])/,
   );
   const billing = billingIntent(text);
   const period =
     billing.target ??
-    (/оплат|(?:на|за) (?:год|месяц|полгода|квартал)/.test(text)
+    (/оплат|сколько|стоимост|цен[ауы]|плат[еияё]|(?:на|за) (?:год|месяц|полгода|квартал)/.test(text)
       ? billing.periods[0]
       : undefined) ??
     text.match(/(?:^|\D)(30|90|180|365)\s*(?:дн|ден|сут)/)?.[1];
-  const state = result.state;
   if (isStreetPlaceholder(text)) {
     if (state.addressInput?.street) {
       return finish(state.resolvedAddress?.missingFields.includes("house")
@@ -595,50 +629,12 @@ export async function runChatTurn(params: {
       return finish(intro + " Напишите населённый пункт, улицу и номер дома — проверю ваш адрес.");
     }
   }
-  const addr = replacementAddress ?? readAddress(text, state);
   const retention =
     /дорог[оа]|дороговат|переплач|уйду|ухожу|конкурент|друг(?:ой|ого) провайдер/.test(
       text,
     );
-  const replacement = replacementModel(
-    text,
-    Boolean(result.state.equipmentChangePending),
-  );
-  const cancelEquipmentChange =
-    result.state.equipmentChangePending &&
-    /остав[а-я]* (?:вс[её] )?как было|отмен[а-я]* замен[уы]|не (?:надо )?менять роутер/.test(
-      text,
-    );
-  const uncertain = uncertainDevice(text);
-  const protectedEnquiry =
-    (!!result.state.selectedTariffId &&
-      !addr &&
-      (retention ||
-        /скидк|(?:цену|ценник) сниз|подешевле|дешевле/.test(text))) ||
-    billing.compare ||
-    cancelEquipmentChange ||
-    replacement === false;
-  const profile = readProfile(text, result.state, Number(today.slice(0, 4)));
-  if (addr && (state.pendingAddressField === "house" || state.pendingAddressField === "building") &&
-      /^[а-я\d/-]+[.!]?$/u.test(text)) delete profile.usersCount;
-  // Model names in a shopping request describe the desired purchase, not the device the customer owns.
-  if (replacement !== undefined || uncertain) delete profile.routerModel;
-  const ownerStatement = currentDeviceStatement(text);
-  const ownerEvidence = /у меня|у нас|мой роутер|моя модель|наш роутер|на (?:мо[её]й )?наклейке|(?:списал|проверил|прочитал|посмотрел)[а-я]* (?:на |с )?наклейк|ошиб(?:ся|лась)|перепутал|уточняю модель/.test(ownerStatement);
-  // Questions about hypothetical devices/tariffs never replace a visitor's own setup.
-  const informative =
-    asking &&
-    !ownerEvidence && !/жив[уе]|переех|по адресу/.test(text) &&
-    !addr &&
-    !commit;
-  const revision = !informative && !protectedEnquiry && replacement === undefined && !uncertain
-    ? ownerStatement.match(/(?<![а-яa-z0-9])(?:rev(?:ision)?|ver(?:sion)?|ревизия|версия|v)\.?\s*([0-9]{1,4}(?:\.[a-z0-9]{1,6})*[a-z0-9-]*)(?![a-z0-9])/i)?.[1]
-    : undefined;
-  const profileChanged =
-    Object.keys(profile).length > 0 && !informative && !protectedEnquiry;
   if (addr && !locationChanged && !/у сосед|по сосед/.test(text))
     await run("resolve_address", { ...addr });
-  if (profileChanged) await run("update_needs", profile);
   const resolution = result.state.resolvedAddress;
   if (
     resolution &&
@@ -761,7 +757,9 @@ export async function runChatTurn(params: {
     if (unknownOwnRouter) {
       result.state = {
         ...result.state,
-        clientRouter: null,
+        clientRouter: typeof profile.routerPurchaseYear === "number"
+          ? { model: null, hardware_revision: null, purchase_year: profile.routerPurchaseYear, skipped: false }
+          : null,
         routerCheck: null,
         keepCurrentRouter: false,
         confirmed: false,
@@ -770,8 +768,11 @@ export async function runChatTurn(params: {
     if (profile.routerPurchaseYear) {
       return finish("По году покупки нельзя определить скорость портов. На наклейке снизу найдите строку Model или пришлите её фото — сверю характеристики. Можно продолжить подбор со своим роутером.");
     }
-    return finish("Если модель неизвестна, примерно когда вы купили роутер? Можно также сфотографировать наклейку снизу или ввести модель вручную.");
+    result.state = { ...result.state, awaitingRouterAge: true };
+    return finish("Если модель неизвестна, примерно когда вы купили роутер? Можно сфотографировать наклейку, ввести модель вручную или пропустить проверку.");
   }
+  if (state.awaitingRouterAge && profile.routerPurchaseYear && !addr)
+    return finish("Понял, ориентировочный год покупки — " + profile.routerPurchaseYear + ". По возрасту нельзя уверенно назвать скорость. Посмотрите, есть ли на корпусе пометка Gigabit или 10/100, либо укажите модель с наклейки.");
   if (/(?:как|где|когда|зачем|можно ли).{0,32}(?:оформ|подат|подать|отправ|остав).{0,16}заявк/u.test(text))
     return finish("Выберите тариф для своего дома и нажмите «Оформить». В форме уже будут адрес, тариф и выбранное оборудование. После подтверждения вы увидите номер заявки.");
   if (
@@ -937,14 +938,18 @@ export async function runChatTurn(params: {
         tariffId: tariff.tariff.id,
         periodDays: pickedPeriod,
       });
-      if (
-        !result.state.selectedEquipmentIds.includes("cudy-wr3000") &&
-        /новый (?:cudy )?wr3000|добав[а-я]* (?:cudy )?wr3000/.test(text)
-      )
-        await act({ type: "toggle_equipment", equipmentId: "cudy-wr3000", selected: true });
-      if (/новый .{0,22}\+ ont|покуп[а-я]* (?:терминал|ont)/.test(text))
-        await act({ type: "set_ont_mode", ontMode: "buy" });
-      return finish(chosen);
+      const replies = [chosen];
+      const hardware = requestedHardware(text);
+      if (result.state.selectedTariffId === tariff.tariff.id) {
+        if (hardware.router) {
+          const device = await getRouterSpecs(env.DB, hardware.router);
+          if (device?.offer && device.device_role === "router")
+            replies.push(await act({ type: "toggle_equipment", equipmentId: device.id, selected: true }));
+        }
+        if (hardware.terminal)
+          replies.push(await act({ type: "set_ont_mode", ontMode: hardware.terminal }));
+      }
+      return finish(replies.join(" "));
     }
     result.cards.push(evaluatedTariffToCard(tariff, true));
     return finish(offerReply(result.cards, result.state));
@@ -1000,10 +1005,9 @@ export async function runChatTurn(params: {
   const wantsKeep =
     /остав[а-я]* (?:свой|старый|текущий)|обойдусь своим/.test(text) && !asking;
   const needs = getProfileMissingFields(result.state).missingFields;
-  if (!commit && !addr && !replacement && !billing.target && !billing.compare &&
-      (!routerUpdate || !hasCoverage)) {
-    const equipment = await answerEquipmentQuestion(env, result.state, text);
-    if (equipment) return finish(equipment);
+  if (asking && !commit && !asksPlans && !tariffName) {
+    const scenario = readWorkload(speech.enquiry, state);
+    if (Object.keys(scenario).length) return finish(generalAdvice({ ...state, needs: { ...state.needs, ...scenario } }));
   }
   if (!addr && !hasCoverage && result.state.generalConsultation && (profileChanged || asksPlans))
     return finish(generalAdvice(result.state));
@@ -1031,9 +1035,6 @@ export async function runChatTurn(params: {
       : primary?.type === "tariff"
         ? primary.downloadMbps
         : null;
-    if (revision && revision !== result.state.clientRouter?.hardware_revision) {
-      result.state = { ...result.state, keepCurrentRouter: false, confirmed: false };
-    }
     await run("check_router_compatibility", {
       hardwareRevision: revision,
       tariffSpeedMbps: speed,

@@ -1,4 +1,5 @@
 import { currentDeviceStatement, readRouterModel } from "./router-model.ts";
+import { interpretUtterance, type Utterance } from "./utterance.ts";
 import type { SessionState } from "../types.ts";
 
 export function normalizePhrase(text: string): string {
@@ -84,10 +85,11 @@ function readCount(text: string, awaiting: boolean): number | undefined {
 }
 
 export function readProfile(
-  text: string,
+  utterance: string | Utterance,
   state: SessionState,
   currentYear = new Date().getUTCFullYear(),
 ): Record<string, unknown> {
+  const { statements: text } = typeof utterance === "string" ? interpretUtterance(utterance) : utterance;
   const out: Record<string, unknown> = {};
   const count = readCount(
     text,
@@ -96,6 +98,43 @@ export function readProfile(
   if (count) out.usersCount = count;
   const budget = readTariffBudget(text);
   if (budget !== undefined) out.monthlyBudgetRub = budget;
+  Object.assign(out, readWorkload(text, state));
+  if (
+    /хочу акци|интересу[а-я]* акци|хочу скидк|без акци|не хочу акци/.test(text)
+  )
+    out.wantsPromo = !/без акци|не хочу акци/.test(text);
+  const model = readRouterModel(currentDeviceStatement(text));
+  if (model) out.routerModel = model;
+  const deviceContext = /роутер|маршрутизатор|коробочк|аппарат|купил|куплен|покупали|покупал/u.test(text) || state.stage === "router" || state.awaitingRouterAge;
+  if (deviceContext) {
+    const year = /(?:купил[аи]?|куплен|покупал[аи]?|покупк[аи]|роутер)[а-я, ]{0,18}(20\d\d)/u.exec(text)?.[1] ??
+      (state.awaitingRouterAge ? /^(?:кажется,? |примерно |в )*(20\d\d)(?:[- ]м| году)?[.!]?$/u.exec(text)?.[1] : undefined);
+    const age = /(?:ему|роутеру|маршрутизатору|около|примерно)\s+(\d{1,2}|три|четыре|пять|шесть|семь|десять)\s+(?:год|лет)|(?:купил[аи]?|куплен|покупал[аи]?)[а-я, ]{0,18}?(\d{1,2}|три|четыре|пять|шесть|семь|десять)\s+(?:год[а-я]*|лет) назад/u.exec(text);
+    const shortAge = state.awaitingRouterAge
+      ? /^(?:ему |около |примерно |лет )*(\d{1,2}|три|четыре|пять|шесть|семь|десять)(?: лет| года?| назад|, наверное)*[.!]?$/u.exec(text)?.[1] : undefined;
+    const ageWord = age?.[1] ?? age?.[2] ?? shortAge;
+    const ageYears = ageWord === "десять" ? 10 : ageWord ? PEOPLE_WORDS[ageWord] ?? Number(ageWord) : null;
+    const estimate = year ? Number(year) : ageYears !== null ? currentYear - ageYears : null;
+    if (estimate !== null && estimate >= 1995 && estimate <= currentYear) out.routerPurchaseYear = estimate;
+  }
+  const port = text.match(
+    /(?:wan|(?:входн[а-я]+|интернет)[ -]порт[а-я]*)[\s:а-я-]{0,18}(\d{2,4})\s*(?:мбит|мегабит)/,
+  )?.[1];
+  if (port) out.routerReportedWanMbps = Number(port);
+  if (
+    /без роутера|нет (?:своего |пока )?роутер|роутер[а-я]* (?:пока )?нет|нету роутер/.test(text)
+  )
+    out.noRouter = true;
+  else if (
+    /пропус[тщ]|пропустим|провер[а-я]* позже|пока без проверки/.test(text) &&
+    /роутер|провер|^пропус/.test(text)
+  )
+    out.routerSkipped = true;
+  return out;
+}
+
+export function readWorkload(text: string, state: SessionState): Partial<SessionState["needs"]> {
+  const out: Partial<SessionState["needs"]> = {};
   const callCount = text.match(
     /(\d{1,2}|два|три|четыре)\s+(?:одновременн[а-я]*\s+)?(?:созвона|созвонов|видеозвонка|видеозвонков)/,
   );
@@ -107,59 +146,42 @@ export function readProfile(
       /созвон|зум|zoom|видеозвон|видеосвяз|конференц|работ[а-я]* (?:иногда |часто )?(?:из дом|(?:на )?удален)|удаленк|трансляц/,
     highResVideo: /4[кk]|кино|фильм|сериал|стрим|видео(?!звон|связ|конфер)|телевиз|ютуб|youtube/,
     largeDownloads:
-      /скачива|загру[зж]|файл[а-я]* (?:по|весом)|гигабайт|торрент/,
-    gaming: /игр[аыуео]|игра|гейм|приставк|консол/,
+      /скач(?:ива|ать|аю|аем)|кача|загру[зж]|выгру[зж]|файл[а-я]* (?:по|весом)|гигабайт|торрент/,
+    gaming: /игр(?:[аыуео]|(?![а-я]))|гейм|приставк|консол/,
   };
   // A correction in a later clause supersedes the old preference. A negative
   // in a different clause must never suppress an activity the household does use.
-  for (const clause of text.split(/[,.!?;]|\s+(?:но|зато|хотя|теперь)\s+/u)) {
-    for (const [key, expression] of Object.entries(topics)) {
+  for (const clause of text.split(/[,.!?;]|\s+(?:но|зато|хотя|теперь)\s+|\s+и\s+(?=(?:не |смотр|скачива[юе]|кача[юе]|игра[юе]|загружа[юе]|созван))/u)) {
+    for (const key of Object.keys(topics) as (keyof typeof topics)[]) {
+      const expression = topics[key];
       const match = expression.exec(clause);
       if (!match) continue;
       const before = clause.slice(0, match.index);
       const after = clause.slice(match.index + match[0].length);
-      const deniedBefore = /(?:^|\s)(?:без|никаких|нет|не(?:\s+(?:смотр[июяа][а-я]*|обожаю|люб[а-я]*|нуж[а-я]*|бывает|буд[а-я]*|планиру[а-я]*|использу[а-я]*))?)\s*$/u.test(before);
-      const deniedAfter = /^[а-яa-z]*\s+(?:(?:пока|у нас|вообще)\s+)?(?:нет|никогда не|не\s+(?:нуж|планир|смотр|скачи|игра|быва|использ|буд))/u.test(after);
-      out[key] = !deniedBefore && !deniedAfter;
+      // A game or a film mentioned as the file being downloaded describes one activity.
+      if ((key === "gaming" || key === "highResVideo") && topics.largeDownloads.test(before)) continue;
+      const deniedBefore = /(?:^|\s)(?:без|никаких|ни|нет|перестал[аи]?|не(?:\s+(?:смотр[июяа][а-я]*|обожаю|люб[а-я]*|интересу[а-я]*|нуж[а-я]*|бывает|буд[а-я]*|планиру[а-я]*|использу[а-я]*))?)\s*(?:(?:больших|крупных|тяжелых|онлайн)\s+)?$/u.test(before) ||
+        /^\s*(?:без|никаких|ни)\s/u.test(clause);
+      const deniedAfter = /^[а-яa-z]*\s+(?:(?:пока|больше|у нас|вообще|почти|мне|много|тоже)\s+)*(?:нет|никогда не|не\s+(?:нуж|планир|смотр|скачи|кача|игра|быва|использ|буд))/u.test(after);
+      if (key === "largeDownloads") {
+        // A chat attachment, the occasional spreadsheet and a 90 GB game are different workloads.
+        const modest = /(?:ничего|ничто) (?:тяжел|больш|крупн)|(?:без|никаких|нет) (?:больш|тяжел|крупн)|(?:файлы|архивы|игры|обновления).{0,20}(?:не загружа|не скачи|не кача)|(?:редко|изредка|пару (?:фото|раз)|небольш|маленьк|почти не|документ|табличк|текстов[а-я]* файл)/u.test(clause);
+        const bulk = /больш|много|крупн|тяжел|часто|постоян|игр|кино|фильм|сериал|торрент|гигабайт|\d\s*гб|каждый день|рабочи[ех] архив/u.test(clause);
+        out[key] = !deniedBefore && !deniedAfter && !modest && bulk;
+      } else {
+        out[key] = !deniedBefore && !deniedAfter;
+      }
     }
   }
-  if (
-    (/только|исключительно/.test(text) &&
-      Object.keys(topics).some((key) => key in out)) ||
-    /почт|новост|соцсет|мессендж|форум|браузер|читать сайт|чита[юет]+ (?:в интернете|статьи)|заказыват[а-я]* (?:товары|продукты)/.test(text)
-  ) {
-    for (const key of Object.keys(topics)) if (!(key in out)) out[key] = false;
+  const exclusive = /(?<!не )только|исключительно/u.test(text);
+  const lightUse = /почт(?![а-я]*\s+[^\s,;]*@)|новост|соцсет|мессендж|форум|браузер|читать сайт|чита[юет]+ (?:в интернете|статьи)|заказыват[а-я]* (?:товары|продукты)/u.test(text);
+  if (lightUse || exclusive && Object.keys(out).length) {
+    for (const key of Object.keys(topics) as (keyof typeof topics)[]) {
+      if (!(key in out) && (exclusive || state.needs[key] == null)) out[key] = false;
+    }
   }
-  if (
-    /хочу акци|интересу[а-я]* акци|хочу скидк|без акци|не хочу акци/.test(text)
-  )
-    out.wantsPromo = !/без акци|не хочу акци/.test(text);
-  const model = readRouterModel(currentDeviceStatement(text));
-  if (model) out.routerModel = model;
-  const deviceContext = /роутер|маршрутизатор|коробочк|аппарат|купил|куплен|покупали|покупал/u.test(text) || state.stage === "router";
-  if (deviceContext) {
-    const year = /(?:купил[аи]?|куплен|покупал[аи]?|покупк[аи]|роутер)[а-я, ]{0,18}(20\d\d)/u.exec(text)?.[1];
-    const age = /(?:ему|роутеру|маршрутизатору|около|примерно)\s+(\d{1,2}|три|четыре|пять|шесть|семь|десять)\s+(?:год|лет)|(?:купил[аи]?|куплен|покупал[аи]?)[а-я, ]{0,18}?(\d{1,2}|три|четыре|пять|шесть|семь|десять)\s+(?:год[а-я]*|лет) назад/u.exec(text);
-    const ageWord = age?.[1] ?? age?.[2];
-    const ageYears = ageWord === "десять" ? 10 : ageWord ? PEOPLE_WORDS[ageWord] ?? Number(ageWord) : null;
-    const estimate = year ? Number(year) : ageYears !== null ? currentYear - ageYears : null;
-    if (estimate !== null && estimate >= 1995 && estimate <= currentYear) out.routerPurchaseYear = estimate;
-  }
-  const port = text.match(
-    /(?:порт[а-я]*|wan|кабел[а-я]*)[\s:а-я-]{0,18}(\d{2,4})\s*(?:мбит|мегабит)/,
-  )?.[1];
-  if (port) out.routerReportedWanMbps = Number(port);
-  if (
-    /без роутера|нет (?:своего |пока )?роутер|роутер[а-я]* (?:пока )?нет|нету роутер/.test(
-      text,
-    )
-  )
-    out.noRouter = true;
-  else if (
-    /пропус[тщ]|пропустим|провер[а-я]* позже|пока без проверки/.test(text) &&
-    /роутер|провер|^пропус/.test(text)
-  )
-    out.routerSkipped = true;
+  if (out.simultaneousCalls === false && (out.simultaneousCallsCount || state.needs.simultaneousCallsCount))
+    out.simultaneousCallsCount = 0;
   return out;
 }
 

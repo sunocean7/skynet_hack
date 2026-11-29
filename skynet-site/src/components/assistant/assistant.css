@@ -623,6 +623,12 @@
   gap: 3px;
 }
 
+.skynet-bot-root .skynet-bot-sources a {
+  color: #315c0c;
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .skynet-bot-root .skynet-bot-loading {
   display: inline-flex;
   align-items: center;

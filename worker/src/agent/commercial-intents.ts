@@ -6,20 +6,28 @@ type Mention<T> = { value: T; start: number; end: number };
 function periodMentions(text: string): Mention<PeriodDays>[] {
   // "Т-400", currency amounts and the age of a router are not billing periods.
   const tokens =
-    /(?<![а-яa-z0-9])(?:(30|90|180|365)\s*(?:дн[а-я.]*|ден[а-я]*|сут[а-я]*)|(?:по|на|за)\s+(30|90|180|365)(?![\dа-я]|[\s-]*(?:₽|руб|мбит))|полгод[а-я]*|квартал[а-я]*|месяц(?![а-я])|год(?![а-я]))/gu;
-  return [...text.matchAll(tokens)].map((m) => ({
-    value: (m[1] || m[2]
-      ? Number(m[1] || m[2])
-      : m[0].startsWith("полгод")
-        ? 180
-        : m[0].startsWith("квартал")
-          ? 90
-          : m[0] === "год"
-            ? 365
-            : 30) as PeriodDays,
-    start: m.index + (m[2] ? m[0].lastIndexOf(m[2]) : 0),
-    end: m.index + m[0].length,
-  }));
+    /(?<![а-яa-z0-9])(?:(30|90|180|365)\s*(?:дн[а-я.]*|ден[а-я]*|сут[а-я]*)|(?:по|на|за)\s+(30|90|180|365)(?![\dа-я]|[\s-]*(?:₽|руб|мбит))|(1|3|6|12|один|три|шесть|двенадцать)\s+месяц[а-я]*|(?:раз в |еже)?квартал[а-я]*|пол(?:года|угод[а-я]*)|(?:еже)?год(?:овой|овая|овых|овую)?(?![а-я])|(?:еже)?месячн[а-я]*|месяц(?![а-я]))/gu;
+  const months: Record<string, PeriodDays> = { "1": 30, один: 30, "3": 90, три: 90, "6": 180, шесть: 180, "12": 365, двенадцать: 365 };
+  return [...text.matchAll(tokens)].map(m => {
+    let value: PeriodDays = 30;
+    if (m[1] || m[2]) value = Number(m[1] || m[2]) as PeriodDays;
+    else if (m[3]) value = months[m[3]];
+    else if (m[0].includes("квартал")) value = 90;
+    else if (m[0].startsWith("пол")) value = 180;
+    else if (m[0].includes("год")) value = 365;
+    return { value, start: m.index + (m[2] ? m[0].lastIndexOf(m[2]) : 0), end: m.index + m[0].length };
+  });
+}
+
+export function asksForUnlistedPeriod(text: string): boolean {
+  if (!/сколько|тариф|оплат|предоплат|плат[иеяж]|цен[ау]|стоимост|оформ|подключ/u.test(text)) return false;
+  for (const match of text.matchAll(/(?:на|за|сразу за|раз в|оплатить)\s+(\d{1,3}|два|четыре|пять|семь|восемь|девять|десять|одиннадцать)\s*(месяц|дн|сут|недел|год[а-я]*)/gu)) {
+    const amount = Number(match[1]);
+    if (match[2] === "месяц" && ![1, 3, 6, 12].includes(amount)) return true;
+    if ((match[2] === "дн" || match[2] === "сут") && ![30, 90, 180, 365].includes(amount)) return true;
+    if (match[2].startsWith("год") && amount !== 1 || match[2] === "недел") return true;
+  }
+  return false;
 }
 
 export function billingIntent(text: string) {
@@ -131,6 +139,25 @@ export function deviceMentions(text: string): Mention<string>[] {
     start: m.index,
     end: m.index + m[0].length,
   }));
+}
+
+/** Only an affirmative purchase clause can add paid hardware to a tariff selection. */
+export function requestedHardware(text: string): { router?: string; terminal?: "buy" | "rent" } {
+  const result: { router?: string; terminal?: "buy" | "rent" } = {};
+  const clauses = text.split(/[,.!?;]|\s+(?:но|зато)\s+|\s+и\s+(?=(?:не |добав|куп|возьм|беру|аренд|у меня|свой))/u);
+  for (const clause of clauses) {
+    if (/(?:^|\s)(?:не|без|если|ли|сколько|как|можно|возможно|наверное|вместо)(?=\s|$)|передума|необязател/u.test(clause)) continue;
+    const buy = /(?:^|\s)(?:беру|возьму|покуп[а-я]+|куплю|купить|добав[а-я]+)(?:\s|$)/u.test(clause);
+    const rent = /(?:беру|возьму|давайте|оформ[а-я]+|хочу).{0,30}в аренду|арендую/u.test(clause);
+    if (/\bont\b|(?<![а-я])онт(?![а-я])|терминал/u.test(clause)) {
+      if (rent) result.terminal = "rent";
+      else if (/покуп[а-я]*|куплю|купить|в собственность|в покупку/u.test(clause)) result.terminal = "buy";
+    }
+    if (!buy || /у меня|уже есть|мо[йеия]|сво[йеия]|собственный/u.test(clause)) continue;
+    const mentions = deviceMentions(clause);
+    if (mentions.length === 1) result.router = mentions[0].value;
+  }
+  return result;
 }
 
 export function uncertainDevice(text: string): boolean {

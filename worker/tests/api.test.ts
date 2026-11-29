@@ -442,7 +442,7 @@ test("State invalidation clears old tariff, old router specs, and replacement ro
     new Request("http://localhost/api/chat", {
       method: "POST",
       headers: { "Content-Type": "application/json", "X-Session-Token": creds.sessionToken },
-      body: JSON.stringify({ sessionId: creds.sessionId, message: "Демо-улица 20 к1, 4 чел, старый тп-линк, беру T-1000 и новый WR3000 + ONT" }),
+      body: JSON.stringify({ sessionId: creds.sessionId, message: "Демо-улица 20 к1, 4 чел, старый тп-линк, беру T-1000 и новый WR3000 и покупаю ONT" }),
     }),
     env
   );

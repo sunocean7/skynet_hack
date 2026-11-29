@@ -6,6 +6,7 @@ import type {
 } from "../types.ts";
 import { billingIntent, deviceMentions } from "./commercial-intents.ts";
 import { readAddress, readTariffBudget } from "./language.ts";
+import { interpretUtterance, type Utterance } from "./utterance.ts";
 import { tvCatalogAnswer } from "./tv-catalog.ts";
 import { productFactAnswer } from "./product-facts.ts";
 import { equipmentFact } from "../rag/catalog-facts.ts";
@@ -51,8 +52,9 @@ function featurePreferences(text: string): Map<CatalogFeature, boolean> {
 }
 
 /** A catalogue inquiry is read-only. Store a requirement only when the customer expresses a firm preference. */
-export function withCatalogRequirements(state: SessionState, text: string): SessionState {
-  const namedBudget = /\?|(?:^|\s)(?:если|ли|сколько|какие|какой)(?:\s|$)/u.test(text) ? undefined : readTariffBudget(text);
+export function withCatalogRequirements(state: SessionState, utterance: string | Utterance): SessionState {
+  const { statements: text } = typeof utterance === "string" ? interpretUtterance(utterance) : utterance;
+  const namedBudget = readTariffBudget(text);
   if (namedBudget === undefined && !featureKeys.some(key => features[key].test(text))) return state;
   const old = state.needs.requiredFeatures ?? [];
   const required = new Set(old);
@@ -168,7 +170,7 @@ export async function answerCatalogQuestion(env: Env, state: SessionState, text:
   }
 
   const requested = featureKeys.filter(key => features[key].test(text));
-  const preferences = requested.length ? featurePreferences(text) : new Map<CatalogFeature, boolean>();
+  const preferences = requested.length ? featurePreferences(interpretUtterance(text).statements) : new Map<CatalogFeature, boolean>();
   if (preferences.size && [...preferences.values()].every(include => !include)) {
     const withdrawn = [...preferences.keys()].map(key => featureNames[key]).join(" и ");
     return { reply: withdrawn + " больше не является обязательным условием подбора. Могу подобрать тариф по скорости и цене.",

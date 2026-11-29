@@ -1,6 +1,7 @@
 "use client";
 
 import { AlertTriangle, CheckCircle2, FileText, Router, ShieldAlert, Wifi } from "lucide-react";
+import { officialPages } from "./official-pages";
 import type {
   ChatCard,
   ChatClientAction,
@@ -18,7 +19,7 @@ function formatMoney(value: number | null | undefined): string {
 
 export function AssistantCards({
   cards,
-  sources,
+  sources = [],
   state,
   busy,
   onAction,
@@ -31,9 +32,10 @@ export function AssistantCards({
   onAction: (action: ChatClientAction) => void;
   onOpenOrderForm: () => void;
 }) {
-  if (cards.length === 0 && (!sources || sources.length === 0)) {
+  if (cards.length === 0 && sources.length === 0) {
     return null;
   }
+  const pages = officialPages(cards, sources);
 
   return (
     <div className="skynet-bot-cards">
@@ -383,17 +385,25 @@ export function AssistantCards({
         return null;
       })}
 
-      {sources && sources.length > 0 && (
+      {(pages.length > 0 || sources.length > 0) && (
         <details className="skynet-bot-sources">
           <summary>
             <FileText size={13} aria-hidden="true" />
-            <span>Источники ({sources.length})</span>
+            <span>Источники</span>
           </summary>
           <ul>
+            {pages.map(page => (
+              <li key={page.path}>
+                <a href={`https://skynet.ru${page.path}`} target="_blank" rel="noreferrer">
+                  {page.label} на сайте SkyNet
+                </a>
+              </li>
+            ))}
             {sources.map((src) => (
               <li key={src.id}>
-                <code>{src.path}</code> (стр. {src.line_start}–{src.line_end}, срез{" "}
-                {src.snapshot_date}): {src.headings.join(" → ")}
+                {src.headings.join(" → ")} · <code>{src.path}</code> ·{" "}
+                {src.line_start === src.line_end ? `строка ${src.line_start}` : `строки ${src.line_start}–${src.line_end}`}
+                {" "}· срез {src.snapshot_date}
               </li>
             ))}
           </ul>

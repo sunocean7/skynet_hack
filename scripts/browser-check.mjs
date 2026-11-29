@@ -59,6 +59,31 @@ async function submit(kind) {
 }
 
 try {
+  const catalog = await browser.newPage({ viewport: { width: 1280, height: 820 } });
+  const failedSegments = [];
+  catalog.on("response", res => {
+    if (res.url().includes("/__next.") && !res.ok()) failedSegments.push(res.url());
+  });
+  await catalog.goto(origin.href);
+  await catalog.getByRole("button", { name: "Понятно" }).click();
+  await catalog.getByRole("button", { name: /Открыть чат/ }).click();
+  const draft = catalog.getByRole("textbox", { name: "Сообщение для помощника SkyNet" });
+  await draft.fill("Сколько стоит пакет Медиа за 90 дней?");
+  await draft.press("Enter");
+  const references = catalog.locator(".skynet-bot-sources").last();
+  await references.locator("summary").click();
+  assert.equal(await references.getByRole("link", { name: /ТВ-пакет «Медиа»/ }).getAttribute("href"),
+    "https://skynet.ru/tv/pakety/tarif-media/");
+  await draft.fill("Ещё один вопрос");
+  await catalog.getByRole("navigation", { name: "Услуги", exact: true }).getByRole("link", { name: "Интернет", exact: true }).click();
+  await catalog.waitForURL(new URL("/internet/", origin).href);
+  await catalog.getByRole("navigation", { name: "Разделы домашнего интернета" }).getByRole("link", { name: "Интернет тарифы" }).click();
+  await catalog.waitForURL(new URL("/internet/tarify/", origin).href);
+  assert.equal(await draft.inputValue(), "Ещё один вопрос");
+  assert.deepEqual(failedSegments, []);
+  await catalog.close();
+  console.log("Browser: official TV source opens in the chat and catalog navigation preserves the draft without prefetch errors");
+
   await page.goto(origin.href);
   await openChat();
   const film = await say("Санкт-Петербург, улица Липовых Аллей, 10. Живу один, смотрю кино. Мой роутер Cudy WR3000.");
