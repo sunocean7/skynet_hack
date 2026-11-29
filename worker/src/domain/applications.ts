@@ -157,6 +157,7 @@ export function applyAddressToSessionState(
     chosenRouterPurchaseId: changedPurchaseAddress ? undefined : state.chosenRouterPurchaseId,
     pendingFormForOnt: moved ? false : state.pendingFormForOnt,
     equipmentChangePending: changedPurchaseAddress ? false : state.equipmentChangePending,
+    pendingTerminalOrder: changedPurchaseAddress ? undefined : state.pendingTerminalOrder,
     selectedPeriodDays: zoneChanged || houseChanged ? null : state.selectedPeriodDays,
     ontMode: zoneChanged || houseChanged ? null : state.ontMode,
     confirmed: false,
@@ -184,7 +185,7 @@ export function applyTariffToSessionState(
     routerCheck: tariffChanged ? null : state.routerCheck,
     keepCurrentRouter: tariffChanged ? false : state.keepCurrentRouter,
     selectedEquipmentIds: state.chosenRouterPurchaseId && !state.equipmentChangePending
-      ? [...state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l"), state.chosenRouterPurchaseId]
+      ? [state.chosenRouterPurchaseId, ...state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l")]
       : tariffChanged ? state.selectedEquipmentIds.filter(id => id === "eltex-ntu-1l") : state.selectedEquipmentIds,
     confirmed: false,
   };
@@ -238,6 +239,7 @@ export async function prepareApplication(
   const missingFields: string[] = [];
   const warnings: string[] = [];
   if (state.requiresTariffConfirmation) missingFields.push("tariff_confirmation");
+  if (state.pendingTerminalOrder) missingFields.push(state.resolvedAddress?.technology === "PON" ? "ont_mode" : "equipment_choice");
   if (state.equipmentChangePending || state.chosenRouterPurchaseId && !state.selectedEquipmentIds.includes(state.chosenRouterPurchaseId))
     missingFields.push("equipment_choice");
 

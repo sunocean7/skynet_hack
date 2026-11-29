@@ -17,6 +17,29 @@ function dialog(date = "2026-11-29") {
   };
 }
 
+test("Общий прайс для названной территории доступен до проверки конкретного дома", async () => {
+  const say = dialog();
+  const flat = await say("Квартира в Выборге. Сколько стоит самый недорогой домашний интернет по прайсу?");
+  assert.match(flat.reply, /600 ₽ за 30 дней/);
+  assert.equal(flat.state.selectedTariffId, null);
+  const cottage = await say("На дачу в Ленобласти, вне Выборгского района. Интересуют 250 Мбит: какая цена за месяц и за год?");
+  assert.match(cottage.reply, /2800 ₽ за 30 дней/);
+  assert.match(cottage.reply, /16800 ₽ за 365 дней/);
+  assert.match(cottage.reply, /подключение дома|Подключение дома/);
+  assert.equal(cottage.state.selectedTariffId, null);
+  const capped = await dialog()("Самый недорогой домашний интернет для квартиры в Выборге, бюджет до 300 рублей. Какая цена по прайсу?");
+  assert.match(capped.reply, /в пределах 300 ₽ в месяц нет/u);
+  assert.match(capped.reply, /600 ₽ за 30 дней/u);
+});
+
+test("Проверка дома и вопрос о визите техников не создают запись на монтаж", async () => {
+  const say = dialog();
+  const result = await say("Санкт-Петербург, улица Липовых Аллей, дом 10. Гарантируете монтаж завтра?");
+  assert.equal(result.state.resolvedAddress?.coverageStatus, "demo_confirmed");
+  assert.match(result.reply, /время подключения.*согласовать|Расписание мастеров мне недоступно/u);
+  assert.equal(result.state.lastApplicationId, null);
+});
+
 test("Вопрос про ТВ и уточнение «для них» открывают тарифы ТВ до ввода адреса", async () => {
   const say = dialog();
   const first = await say("Есть ли ТВ и Иви?");

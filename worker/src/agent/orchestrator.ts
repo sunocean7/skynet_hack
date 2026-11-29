@@ -59,17 +59,16 @@ import {
   normalizeTariff,
   selectsTariff,
   replacementModel,
-  requestedHardware,
   uncertainDevice,
 } from "./commercial-intents.ts";
 import { adviceForHomeNetwork, answerEquipmentQuestion, followsDeviceStatement } from "./home-network.ts";
 import { asksClientConnections } from "./client-connections.ts";
-import { applyRouterOrder, keepsOwnRouter, requestsOrderForm, routerOrder } from "./equipment-order.ts";
+import { applyRouterOrder, applyTerminalOrder, keepsOwnRouter, requestsOrderForm, routerOrder, terminalOrder } from "./equipment-order.ts";
 import { addTariffRouterWarning } from "./tariff-router-warning.ts";
 import { answerTotalQuestion } from "./quote-question.ts";
 import { speedAdvice } from "./speed-advice.ts";
 import { answerCatalogQuestion, withCatalogRequirements } from "./catalog-dialog.ts";
-import { answerPromotionInquiry, hasPromotionInquiry, promotionSubscriber } from "./promotion-consultation.ts";
+import { answerPromotionInquiry, changesPromotionSubject, hasPromotionInquiry, promotionSubscriber } from "./promotion-consultation.ts";
 import { resolveAddress } from "../domain/address.ts";
 import { asksConnectionFee, tariffCatalogText } from "./tariff-consultation.ts";
 import { tvCatalogText } from "./tv-intent.ts";
@@ -417,6 +416,7 @@ async function handleClientAction(
     nextState = {
       ...state,
       ontMode: action.ontMode,
+      pendingTerminalOrder: undefined,
       confirmed: false,
       selectedEquipmentIds:
         action.ontMode === "client_has_ont"
@@ -523,6 +523,7 @@ export async function runChatTurn(params: ChatParams): Promise<ChatTurnResult> {
 async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<ChatTurnResult> {
   const { env, clientAction } = params;
   let routerOrderNote = "";
+  let terminalOrderNote = "";
   const today = getCurrentDateIso(env);
   const result: ChatTurnResult = {
     state: { ...params.state, awaitingRephrase: false },
@@ -537,7 +538,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       ...result,
       state: { ...result.state, offeredCoverageForm: result.actionRequired === "open_coverage_form", pendingAddressField: result.actionRequired === "clarify_address"
         ? nextAddressField(result.state.resolvedAddress) ?? "street" : null },
-      reply: [reply, routerOrderNote].filter(Boolean).join(" "),
+      reply: [reply, routerOrderNote, terminalOrderNote].filter(Boolean).join(" "),
     };
     const turn = equipmentConsultation ? draft : await addTariffRouterWarning(env, draft);
     // Ordinals and follow-up questions refer to the cards the visitor actually
@@ -552,6 +553,11 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
         estimate: previousEstimate ? {...previousEstimate, tariffIds: turn.state.selectedTariffId ? [turn.state.selectedTariffId] : shown.tariffIds,
           tariffPeriod: turn.state.selectedPeriodDays ?? shown.period, awaitingTariff: false} : undefined,
         territoryIds: turn.state.resolvedAddress?.zoneId ? [turn.state.resolvedAddress.zoneId] : undefined } };
+    } else if (previousEstimate && turn.state.catalogDiscussion?.kind === "routers" && !turn.state.catalogDiscussion.estimate) {
+      const chosen = turn.state.selectedTariffId;
+      const estimate = chosen && chosen !== params.state.selectedTariffId ? {...previousEstimate,
+        tariffIds: [chosen], tariffPeriod: turn.state.selectedPeriodDays ?? 30} : previousEstimate;
+      turn.state = {...turn.state, catalogDiscussion: {...turn.state.catalogDiscussion, estimate}};
     } else if (addressChanged && turn.state.catalogDiscussion === params.state.catalogDiscussion) {
       turn.state = {...turn.state, catalogDiscussion: undefined};
     } else if (previousEstimate && !turn.state.catalogDiscussion && turn.state.selectedTariffId && turn.state.selectedTariffId !== params.state.selectedTariffId) {
@@ -631,6 +637,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const correctedTariff = replacementTariff(speech.statements);
   const names = correctedTariff ? [correctedTariff] : namedTariffs(text);
   const hardwareRole = routerOrder(text, state);
+  const terminal = terminalOrder(text);
   const wantsKeep = keepsOwnRouter(speech.statements) && hardwareRole.order?.kind !== "purchase" &&
     hardwareRole.order?.kind !== "unclear";
   const keepRouter = async () => {
@@ -649,7 +656,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     return finish("Вы назвали несколько тарифов. Какой один указать в заявке? Можно написать название или нажать его карточку.");
   }
   // An installed model can answer the compatibility question while a shop choice is pending.
-  const replacement = order || hardwareRole.owner || wantsKeep ? undefined : replacementModel(text, Boolean(state.equipmentChangePending));
+  const replacement = order || hardwareRole.owner || wantsKeep ? undefined : replacementModel(text, false);
   const cancelEquipmentChange = state.equipmentChangePending &&
     /остав[а-я]* (?:вс[её] )?как было|отмен[а-я]* замен[уы]|не (?:надо )?менять роутер/u.test(speech.statements);
   const uncertain = uncertainDevice(speech.statements);
@@ -679,7 +686,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
   const promoSubject = params.state.catalogDiscussion;
   const promoAddress = !!(promoSubject?.promotionIds?.length && addr?.street && addr.house && !names.length &&
     (!asking || /акци|промо|адрес|подключ/u.test(text)));
-  if ((!commit || asking && !names.length && /провер(?:им|ить|ьте) адрес/u.test(text)) && (promoAddress || hasPromotionInquiry(text, result.state))) {
+  if ((!commit || asking && !names.length && /провер(?:им|ить|ьте) адрес/u.test(text)) && (promoAddress && !changesPromotionSubject(text) || hasPromotionInquiry(text, result.state))) {
     let promoState = result.state;
     if (addr?.street && addr.house) {
       if (!locationChanged && !result.state.selectedTariffId && !/у сосед|если бы/u.test(text)) await run("resolve_address", {...addr});
@@ -697,6 +704,13 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     }
   }
   const serviceQuestion = topicSignals(text).find(topic => topic === "visit" || topic === "receipt" || topic === "subscriber");
+  if (serviceQuestion === "visit" && asking && !commit && addr?.street && addr.house && !/у сосед|если бы/u.test(text)) {
+    if (!locationChanged) await run("resolve_address", {...addr});
+    const home = result.state.resolvedAddress;
+    const availability = home?.coverageStatus === "demo_confirmed" ? "Дом в зоне подключения. " :
+      home?.coverageStatus === "unavailable" ? "Этот дом вне зоны покрытия. " : "";
+    return finish(availability + (await faqAnswer(env, "visit", text, result.state)).reply);
+  }
   if (serviceQuestion && !/^(?:отправ|оформи|подай|проверь мой адрес)/u.test(text))
     return finish((await faqAnswer(env, serviceQuestion, text, result.state)).reply);
   if (asksForUnlistedPeriod(text)) {
@@ -704,7 +718,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
       result.state = { ...result.state, requiresTariffConfirmation: true, confirmed: false };
     return finish("Отдельная цена для такого срока в каталоге не указана. Могу сверить платёж за 30, 90, 180 или 365 дней, если такой период есть у вашего тарифа.");
   }
-  const commercialRouter = order && order.kind !== "enquiry";
+  const commercialRouter = Boolean(order && order.kind !== "enquiry" || terminal);
   if (!commercialRouter && /(?:входит|включена?|включается|оплачивается|отдельно|бесплатн[а-я]*).{0,32}(?:покупка |стоимость )?(?:роутер|оборудован)|(?:покупка |стоимость )?(?:роутер|оборудован)[а-я]*.{0,28}(?:входит|включен|за отдельн|оплачивается отдельно)/u.test(text) && (names.length || /тариф|стоимость интернета|абонентск/u.test(text)))
     return finish("Покупка роутера рассчитывается отдельно от платежа за интернет-тариф. В смете появится выбранная вами модель по цене каталога. Можно подключиться и со своим совместимым роутером.");
   const total = commercialRouter ? null : await answerTotalQuestion(env, result.state, text, today);
@@ -717,7 +731,7 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     result.cards = mergeCards(result.cards, advice.cards);
     return finish(advice.reply);
   };
-  if (!addr && !commit && (names.length < 2 || state.resolvedAddress?.coverageStatus === "demo_confirmed")) {
+  if (!commercialRouter && !addr && !commit && (names.length < 2 || state.resolvedAddress?.coverageStatus === "demo_confirmed")) {
     const advice = await consultSpeed();
     if (advice) return advice;
   }
@@ -833,6 +847,12 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
     );
   if (addr && !locationChanged && !/у сосед|по сосед/.test(text))
     await run("resolve_address", { ...addr });
+  const pendingTerminal = terminal ?? (addr && result.state.pendingTerminalOrder?.mode ? result.state.pendingTerminalOrder : undefined);
+  if (pendingTerminal) {
+    const applied = await applyTerminalOrder(env, result.state, pendingTerminal);
+    result.state = applied.state;
+    terminalOrderNote = applied.reply;
+  }
   if (order && order.kind !== "enquiry" && !cancelEquipmentChange) {
     const applied = await applyRouterOrder(env, result.state, order);
     result.state = applied.state;
@@ -1166,13 +1186,10 @@ async function answerSingleTurn(params: ChatParams, allowModel = true): Promise<
         periodDays: pickedPeriod,
       });
       const replies = [chosen];
-      const hardware = requestedHardware(text);
       if (result.state.selectedTariffId === tariff.tariff.id) {
         if (wantsKeep) routerOrderNote = await keepRouter();
         if (result.state.chosenRouterPurchaseId && !result.state.equipmentChangePending &&
             result.state.selectedEquipmentIds.includes(result.state.chosenRouterPurchaseId)) routerOrderNote = "";
-        if (hardware.terminal)
-          replies.push(await act({ type: "set_ont_mode", ontMode: hardware.terminal }));
         if (requestsOrderForm(text) && !result.state.equipmentChangePending) {
           replies.push(await act({ type: "prepare_application" }));
           if (result.actionRequired === "open_application_form" && result.state.chosenRouterPurchaseId)

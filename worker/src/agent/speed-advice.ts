@@ -1,5 +1,5 @@
 import type { ChatCard, Env, NeedsProfile, SessionState } from "../types.ts";
-import { getAvailableOffers } from "../domain/tariffs.ts";
+import { getAvailableOffers, getTariffById } from "../domain/tariffs.ts";
 import { billingIntent, namedTariffs, normalizeTariff } from "./commercial-intents.ts";
 import { readWorkload } from "./language.ts";
 import { evaluatedTariffToCard } from "./tools.ts";
@@ -8,6 +8,37 @@ const activities = /почт|сообщени|новост|сайт|мессен
 const suitability = /хватит|достаточ|есть (?:ли )?смысл|нуж[а-я]* ли|стоит ли|зачем|переплат|переплач|замечу|почувств|ускор|что (?:изменится|даст)|имеет ли значение|какая скорость|сколько (?:мне |нам )?(?:нужно|надо) (?:мбит|мегабит)|подойд[её]т|потянет|за (?:какое|сколько) (?:время|минут)|сколько (?:времени |будет )?(?:скач|займ[её]т)|узк[а-я]* мест|снизит.{0,10}пинг/u;
 const hardwareQuestion = /роутер|маршрутизатор|модем|антенн|(?:^|\s)(?:wan|lan|ont|gpon|archer|cudy|deco)(?=\s|$)|wi[ -]?fi|вай[ -]?фа/u;
 const uploading = /выгру[зж]|исходящ|скорост[ьи] (?:на )?отдач|апло[ау]д|upload|(?:отправ|переда|залив|залить|загруз)[^.!?]{0,45}(?:в облако|на (?:сервер|диск|хостинг)|заказчику|коллеге)|отправ.{0,24}(?:архив|файл|гигабайт)/u;
+
+function asksRecommendationReason(text: string): boolean {
+  return /(?:почему|чем|зачем|из-за чего|по какой причине).{0,60}(?:подход|подойд|хватит|достаточ|рекоменд|совету|предложил|выбрали|именно (?:он|этот тариф|так[а-я]* скорост))|объясни[а-я]* (?:свой |этот )?выбор/u.test(text);
+}
+
+export function asksPracticalSpeed(text: string): boolean {
+  return asksRecommendationReason(text) || (suitability.test(text) || /быстрее|медленнее/u.test(text)) &&
+    (activities.test(text) || /скорост|пинг|мбит|гигабит/u.test(text));
+}
+
+async function explainDiscussedPlan(env: Env, state: SessionState, text: string): Promise<SpeedAdvice | null> {
+  if (!asksRecommendationReason(text) || hardwareQuestion.test(text)) return null;
+  const last = state.catalogDiscussion;
+  const selected = state.selectedTariffId ? [state.selectedTariffId] : [];
+  const shown = last?.kind === "tariffs" && last.shownIds.length ? last.shownIds :
+    state.displayedOffers?.tariffIds ?? last?.estimate?.tariffIds ?? selected;
+  const names = namedTariffs(text);
+  const ids = /выбранн[а-я]* тариф|мой тариф/u.test(text) && selected.length ? selected : names.length ? [...new Set([...shown, ...selected])] : shown;
+  const records = await Promise.all(ids.map(id => getTariffById(env.DB, id)));
+  const choices = records.filter(p => p && (!names.length || names.includes(normalizeTariff(p.name))));
+  if (!choices.length) return null;
+  if (choices.length > 1) return {reply: "Какой из этих тарифов разобрать — " + choices.map(p => "«" + p!.name + "»").join(" или ") + "?", cards: []};
+  const plan = choices[0]!;
+  const needs = {...state.needs, ...readWorkload(text, state)};
+  let reason = explain(needs, text);
+  if (needs.largeDownloads) reason += " Например, 10 ГБ на скорости " + plan.download_mbps +
+    " Мбит/с можно скачать примерно за " + minutes(10, plan.download_mbps) + " в идеальных условиях.";
+  else if (![needs.simultaneousCalls, needs.highResVideo, needs.gaming, needs.largeDownloads].some(Boolean))
+    reason = "Чтобы оценить, стоит ли вам брать такую скорость, подскажите, что дома происходит одновременно — созвоны, фильмы или большие загрузки?";
+  return {reply: "У «" + plan.name + "» скорость до " + plan.download_mbps + " Мбит/с. " + reason, cards: []};
+}
 
 function transferSize(text: string): { amount: number; unit: string; gigabytes: number } | null {
   const match = text.match(/(?<![\d.,])(\d{1,6}(?:[.,]\d+)?)\s*(тб|tb|терабайт[а-я]*|гб|gb|гигабайт[а-я]*|мб|mb|мегабайт[а-я]*)(?![а-яa-z/])/u);
@@ -80,6 +111,8 @@ function explain(needs: NeedsProfile, text: string): string {
 }
 
 export async function speedAdvice(env: Env, state: SessionState, text: string, date: string): Promise<SpeedAdvice | null> {
+  const rationale = await explainDiscussedPlan(env, state, text);
+  if (rationale) return rationale;
   const comparison = await comparePlans(env, state, text, date);
   if (comparison) return comparison;
   if (hardwareQuestion.test(text) || /период|скидк|промокод|сколько стоит|сколько платить|входит ли/u.test(text)) return null;

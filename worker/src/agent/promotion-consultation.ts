@@ -6,6 +6,9 @@ import type { CatalogDiscussion, ChatSourceRef, Env, SessionState } from "../typ
 import { publicTariffs } from "./catalog-dialog.ts";
 import { billingIntent, namedTariffs, normalizeTariff } from "./commercial-intents.ts";
 import { ambiguousDistrict, placeReply, plannedConnectionDate, promotionTerms, requestedTerritories, tariffLine, territories, type PublicTariff } from "./tariff-consultation.ts";
+import { readRouterModel } from "./router-model.ts";
+import { asksPracticalSpeed } from "./speed-advice.ts";
+import { interpretUtterance } from "./utterance.ts";
 
 const advertising = /акци|промо|реклам|льготн|скидк|витрин|баннер|на сайте/u;
 const price = /\d[\d ]*\s*(?:₽|руб|р\.(?=\s|$))|ставк|плат[еия]|сколько|обойдется|цен[аеуы]|счет|взнос|сумм/u;
@@ -20,12 +23,28 @@ export function promotionSubscriber(text: string): SessionState["promotionSubscr
       !/(?:у|от) (?:другого|прежнего|бывшего) провайдер/u.test(text)) return "existing";
 }
 
-function previousPromos(state: SessionState): string[] {
+function previousPromos(state: SessionState, text: string): string[] {
   const last = state.catalogDiscussion;
   if (last?.promotionIds?.length) return last.promotionIds;
   const ids = last?.kind === "tariffs" ? last.shownIds : [];
   if (ids.length && ids.every(id => id.includes("promo"))) return ids;
+  if (last?.kind === "routers" && /акци|промо|скидк|цен[ауы] интернета|интернет-тариф/u.test(text)) {
+    const quoted = last.estimate?.tariffIds ?? [];
+    if (quoted.length && quoted.every(id => id.includes("promo"))) return quoted;
+  }
   return state.selectedTariffId?.includes("promo") ? [state.selectedTariffId] : [];
+}
+
+/** The object being asked about takes precedence over a product mentioned as background. */
+export function changesPromotionSubject(text: string): boolean {
+  const question = interpretUtterance(text).enquiry || text;
+  const tariffPayment = /после (?:окончания )?(?:скидки|акции|промо)|(?:за (?:сам )?(?:интернет|тариф)|на счет|абонентск[а-я]* плат|(?:цен[ауые]|стоимость) интернета|ставк[ау] тариф|длительность скидки|для активации)/u.test(question);
+  const eligibility = /действующ[а-я]* (?:абонент|клиент)|(?:статус|для) нов[а-я]* абонент/u.test(question) || promotionSubscriber(question) !== undefined;
+  const bundle = /(?:иви|ivi|телевидение|тв).{0,14}(?:входит|включен)|(?:входит|включен)[^?]{0,25}(?:иви|ivi|телевидение|тв)/u.test(question);
+  const tariffTerms = tariffPayment || eligibility || bundle;
+  const device = !!readRouterModel(text) || /роутер|маршрутизатор|модем|(?<![а-я])(?:порт|разъем)|wi[ -]?fi|вай[ -]?фа|\b(?:lan|wan)\b/u.test(text);
+  if (device && (!tariffTerms || /совместим|потянет|у него.{0,20}порт|сколько.{0,20}(?:устройств|порт|компьютер)/u.test(question))) return true;
+  return !tariffTerms && asksPracticalSpeed(question);
 }
 
 function cleanNames(text: string) {
@@ -47,6 +66,7 @@ function advertisedSpeed(text: string): number | undefined {
 
 /** Route a specific price-card question before keywords like "ТВ", "счёт" or "оптика" can take it out of context. */
 export function hasPromotionInquiry(text: string, state: SessionState): boolean {
+  if (changesPromotionSubject(text)) return false;
   const names = cleanNames(text);
   if (names.length > 1 || extraService.test(text)) return false;
   if (state.catalogDiscussion?.promotionIds?.length && placeReply(text, state.catalogDiscussion)) return true;
@@ -60,7 +80,7 @@ export function hasPromotionInquiry(text: string, state: SessionState): boolean 
   if (advertisedAmounts(text).length && /потом|после акции|это за (?:месяц|подключение)|активац|навсегда/u.test(text) && !/бюджет|до \d+ руб/u.test(text)) return true;
   if (advertising.test(text) && (advertisedAmounts(text).length > 0 || speed || /кантри|нов[а-я]* абонент|действующ[а-я]* абонент/u.test(text)) &&
       !/бюджет|дешевле|до \d+ руб|не дороже/u.test(text)) return true;
-  if (previousPromos(state).length) return (terms.test(text) || price.test(text) || feature.test(text) || advertising.test(text) || /перв[а-я]*|втор[а-я]*|трет[а-я]*|последн[а-я]*/u.test(text)) &&
+  if (previousPromos(state, text).length) return (terms.test(text) || price.test(text) || feature.test(text) || advertising.test(text) || /перв[а-я]*|втор[а-я]*|трет[а-я]*|последн[а-я]*/u.test(text)) &&
     !/роутер|маршрутизатор|телефон поддерж|мастер|друг[а-я]* тариф|обычн[а-я]* тариф|другие (?:пакеты|предложения)|сколько (?:мбит|скорости) нужно/u.test(text);
   return false;
 }
@@ -95,7 +115,7 @@ export async function answerPromotionInquiry(env: Env, state: SessionState, text
   const names = cleanNames(text);
   const zones = requestedTerritories(text, state);
   const last = state.catalogDiscussion;
-  const active = previousPromos(state), amounts = advertisedAmounts(text), speed = advertisedSpeed(text);
+  const active = previousPromos(state, text), amounts = advertisedAmounts(text), speed = advertisedSpeed(text);
   const catalog = plans.filter(p => p.status === "published" && p.promotion);
   const matchingRate = catalog.filter(p => amounts.includes(p.promotion!.monthly_price_rub) || amounts.includes(p.promotion!.activation_topup_rub));
   let accompanying: PublicTariff[] = [];

@@ -50,6 +50,118 @@ async function submitCurrentSelection(chat: Awaited<ReturnType<typeof openChat>>
   return JSON.parse(json!) as ApplicationSnapshot;
 }
 
+test("Решение купить роутер сохраняется между консультацией и выбором модели с тарифом", async () => {
+  const chat = await openChat();
+  await chat.say("Хочу интернет родителям, адрес Санкт-Петербург, улица Липовых Аллей, дом 10.");
+  const intent = await chat.say("Они вдвоём, только телек и мессенджеры. Роутер покупаем у вас.");
+  assert.equal(intent.state.equipmentChangePending, true);
+  const price = await chat.say("Если я куплю Cudy M3000, сколько он будет стоить?");
+  assert.equal(price.state.chosenRouterPurchaseId, undefined);
+  assert.equal(price.state.equipmentChangePending, true);
+  await chat.say("Подтверждаю обычный Т-100 на 90 дней и Cudy WR3000. Давайте оформляться.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.router.clientModel, null);
+  assert.equal(saved.tariff.id, "spb-t100");
+  assert.equal(saved.tariff.periodDays, 90);
+  assert.deepEqual(saved.equipment.map(item => [item.id, item.priceRub]), [["cudy-wr3000", 3500]]);
+  assert.equal(saved.totalDueNowRub, 5900);
+});
+
+test("Два устройства с разными ценами относятся к одной заявке на PON", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, Демо-улица, дом 20, корпус 1.");
+  await chat.say("Пятеро, игры и работа, хотим гигабит. Пустая квартира, оборудования нет.");
+  await chat.say("Т-1000 на 90 дней. Берём ваш Cudy за 3500 и терминал Eltex за 1800. Готовы оформляться.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.router.clientModel, null);
+  assert.equal(saved.tariff.id, "spb-t1000");
+  assert.equal(saved.tariff.periodDays, 90);
+  assert.deepEqual(saved.equipment.map(item => [item.id, item.acquisitionType, item.priceRub]).sort(), [
+    ["cudy-wr3000", "purchase", 3500], ["eltex-ntu-1l", "purchase", 1800],
+  ]);
+  assert.equal(saved.totalDueNowRub, 8600);
+});
+
+test("Совпадение цены у двух роутеров бренда требует явной модели даже с подтверждённым терминалом", async () => {
+  const chat = await openChat();
+  await chat.db.prepare("UPDATE routers SET raw_json=json_set(raw_json,'$.offer.price_rub',3500), offer_price_rub=3500 WHERE id='cudy-m3000'").run();
+  await chat.say("СПб, Демо-улица 20, корпус 1. Беру Т-1000 на 90 дней.");
+  await chat.say({type:"set_ont_mode", ontMode:"buy"});
+  const old = await chat.quote();
+  const choice = await chat.say("Берем Cudy за 3500 и терминал в аренду за 100 рублей.");
+  assert.equal(choice.state.equipmentChangePending, true);
+  assert.equal(choice.state.ontMode, "rent");
+  assert.deepEqual(choice.state.selectedEquipmentIds, ["eltex-ntu-1l"]);
+  const incomplete = await chat.quote();
+  assert.equal(incomplete.ready, false);
+  const fail = await chat.post("applications", {consent: true, customerName:"Гость", customerPhone:"+70000000001",
+    idempotencyKey: "two-routers", quoteVersion: old.quoteVersion});
+  assert.equal(fail.status, 409);
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"), 0);
+  await chat.say("Выбираем Cudy M3000.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.totalDueNowRub, 6900);
+  assert.deepEqual(saved.equipment.map(item => item.id).sort(), ["cudy-m3000", "eltex-ntu-1l"]);
+});
+
+test("Срок и роутер не скрывают неизвестный терминал или неверную цену терминала", async () => {
+  const chat = await openChat();
+  await chat.say("СПб, Демо-улица, дом 20, корпус 1. Беру Т-1000 на 90 дней.");
+  await chat.say("Куплю Cudy WR3000 и терминал Eltex за 1800.");
+  const old = await chat.quote();
+  assert.equal(old.snapshot?.totalDueNowRub, 8600);
+  for (const unresolved of ["Куплю терминал Eltex за 900 рублей.", "Куплю терминал Huawei за 1800."]) {
+    await chat.say(unresolved);
+    assert.equal((await chat.quote()).ready, false);
+    const res = await chat.post("applications", {consent: true, customerName:"Гость", customerPhone:"+70000000001",
+      idempotencyKey: "unknown-terminal", quoteVersion: old.quoteVersion});
+    assert.equal(res.status, 409);
+  }
+  await chat.say({type:"set_ont_mode", ontMode:"rent"});
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.totalDueNowRub, 6900);
+});
+
+test("Подготовка формы с двумя предметами сделки не создаёт заявку без отправки", async () => {
+  const chat = await openChat();
+  await chat.say("Санкт-Петербург, Демо-улица, дом 20, корпус 1.");
+  await chat.say("Нужен недорогой тариф на квартал. Не имею ни роутера, ни оптической коробочки.");
+  const turn = await chat.say("Подготовьте форму на Т-250 на 90 дней, купить терминал и купить WR3000. Контакт внесу позже.");
+  assert.equal(turn.actionRequired, "open_application_form");
+  const quote = await chat.quote();
+  assert.equal(quote.snapshot?.totalDueNowRub, 7700);
+  assert.deepEqual(quote.snapshot?.equipment.map(item => item.id).sort(), ["cudy-wr3000", "eltex-ntu-1l"]);
+  assert.equal(await chat.db.prepare("SELECT count(*) AS n FROM applications").first("n"), 0);
+});
+
+test("Упоминание домашней модели и справка об аренде не оплачивают оборудование", async () => {
+  const chat = await openChat();
+  await chat.say("СПб, Демо-улица, 20 корпус 1. Беру Т-1000 на 90 дней.");
+  await chat.say("Роутер купим у вас.");
+  await chat.say("Дома сейчас стоит Cudy M3000.");
+  const information = await chat.say("А сколько будет стоить аренда терминала?");
+  assert.equal(information.state.ontMode, null);
+  assert.deepEqual(information.state.selectedEquipmentIds, []);
+  const blocked = await chat.quote();
+  assert.equal(blocked.ready, false);
+  assert.ok(blocked.missingFields.includes("equipment_choice"));
+  await chat.say("Оставлю свой роутер.");
+  await chat.say({type:"set_ont_mode", ontMode:"client_has_ont"});
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.totalDueNowRub, 3300);
+  assert.deepEqual(saved.equipment, []);
+});
+
+test("Терминал, заказанный до проверки адреса, доходит до сметы с выбранным способом получения", async () => {
+  const chat = await openChat();
+  await chat.say("Купим терминал Eltex NTU-1L за 1800 рублей.");
+  await chat.say("Санкт-Петербург, Демо-улица, дом 20, корпус 1.");
+  await chat.say("Оформите Т-1000 на 90 дней.");
+  const saved = await submitCurrentSelection(chat);
+  assert.equal(saved.totalDueNowRub, 5100);
+  assert.deepEqual(saved.equipment.map(item => item.id), ["eltex-ntu-1l"]);
+});
+
 test("Тариф, срок и покупка из одного сообщения сохраняются вместе в заявке", async () => {
   const chat = await openChat();
   await chat.say("Санкт-Петербург, Демо-улица, дом 10. Интернет для мамы, никакого роутера у неё сейчас нет.");

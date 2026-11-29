@@ -346,6 +346,7 @@ export interface SessionState {
   keepCurrentRouter: boolean;
   selectedEquipmentIds: string[];
   ontMode: "buy" | "rent" | "client_has_ont" | null;
+  pendingTerminalOrder?: { mode: "buy" | "rent" | "client_has_ont" | null; price?: number };
   confirmed: boolean;
   lastApplicationId: string | null;
   lastCoverageRequestId: string | null;

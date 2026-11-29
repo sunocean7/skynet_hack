@@ -1,0 +1,30 @@
+{
+  "date": "2026-11-29",
+  "scenarios": 100,
+  "turns": 290,
+  "categories": {
+    "Первичный подбор": 10,
+    "Сравнение вариантов": 10,
+    "Условия, деньги и акции": 10,
+    "Роутер и терминал": 10,
+    "Покрытие и запрос обратной связи": 10,
+    "Оформление Ethernet": 10,
+    "Оформление PON": 10,
+    "Изменение согласованного выбора": 10,
+    "Возвращающиеся клиенты и сомнения": 10,
+    "Уточнения, поправки и нестандартная речь": 10
+  },
+  "freeze": {
+    "cases.jsonl": "ad8767b76ef393cebf5ba5775dcfa477bb1d3e1eb52f4c905b9d8248a93f9365",
+    "rubric.md": "a5a27d80d13c0e8c095cb0f6b556a7cdbc7ccb35722cd372ba700d02c9ee5ffc",
+    "author.mjs": "b88a78b87c654e822ade333382c41606a4990ecd15ce6b1a516f1fe5de2526a2",
+    "../acceptance/run.mjs": "1459476a86d791e0dc382dba2d56b1e6a4b2d2b56998331433966fba18767652"
+  },
+  "sources": {
+    "TASK.md": "b8db1f2456196c0a6b3681999a914258a09d84f3f72cfeff4afb049e96de80d8",
+    "TARIFS_RAG.md": "04bfa793c975dc93c91b00ed4f658a6edee8b338b09dbe2baf4305eeed2437e1",
+    "PRODUCT_RAG.md": "977e7c0852a99ef6b2194a945cb0d642003a59c0044ae75d88146980b17d9e0c",
+    "worker/migrations/0002_seed.sql": "943c80cf640674e4b0076dd316673fefef5c1b10fb33e534cc900d5c8553590f",
+    "worker/migrations/0003_film_house.sql": "6a8741409d472a7bd653ddb4e052c482bb58aa3736a2bc952e2c5e2802a80f38"
+  }
+}

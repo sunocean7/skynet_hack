@@ -1,7 +1,7 @@
-import { getPaymentForPeriod, featureNames, tariffIncludesFeature } from "../domain/tariffs.ts";
+import { fitsMonthlyBudget, getConnectionFeeRub, getPaymentForPeriod, featureNames, tariffIncludesFeature } from "../domain/tariffs.ts";
 import { catalogFacts } from "../rag/catalog-facts.ts";
 import type { CatalogDiscussion, CatalogFeature, ChatSourceRef, Env, PeriodDays, SessionState, TariffRecord, ZoneRecord } from "../types.ts";
-import { namedTariffs } from "./commercial-intents.ts";
+import { billingIntent, namedTariffs, normalizeTariff } from "./commercial-intents.ts";
 
 export interface PublicTariff extends TariffRecord { source: ChatSourceRef | null; zone: ZoneRecord }
 
@@ -17,6 +17,46 @@ const oblast = /ленобласт|ленинградск[а-я]* област/u
 const excludeVyborg = /(?:кроме|вне|исключая|за (?:пределами|исключением)|не (?:относится|относится ли) к|(?<!или )не(?: (?:в|из|под))?)\s+выборг(?![а-я]*(?: район)?\s+ли)|выборг[а-я]*(?: район[а-я]*)?\s+(?:исключ[а-я]+|не рассматрива[а-я]+)/u;
 const house = /частн[а-я]* (?:дом|сектор)|коттедж|дач[еау]|за городом/u;
 const flat = /квартир/u;
+
+export function asksRegionalPrice(text: string): boolean {
+  const region = city.test(text) || oblast.test(text) || /выборг/u.test(text);
+  const price = /прайс|бюджет|цен[ауые]|сколько|стоит|стоимость|деш[её]в|недорог/u.test(text);
+  return region && price && /интернет|тариф|мбит|мегабит|гигабит|кантри/u.test(text) &&
+    /деш[её]в|недорог|\d+\s*(?:мбит|мегабит|гбит|гигабит)/u.test(text) &&
+    !/роутер|оборудован|акци|промо|скидк|сравн|монтаж|только тв|подписк|иви|внешн[а-я]+ ip/u.test(text);
+}
+
+export function regionalPrice(text: string, zoneId: string, catalog: PublicTariff[], budget: number | null | undefined) {
+  const periods = billingIntent(text).periods;
+  if (!periods.length) periods.push(30);
+  const speeds = [...text.matchAll(/(\d+(?:[.,]\d+)?)\s*(гигабит|гбит|мегабит|мбит)/gu)]
+    .map(match => Number(match[1].replace(",", ".")) * (match[2].startsWith("г") ? 1000 : 1));
+  if (new Set(speeds).size > 1) return null;
+  const names = namedTariffs(text);
+  const plans = catalog.filter(plan => plan.zone_id === zoneId && plan.status === "published" && plan.type === "standard" &&
+    (!speeds.length || plan.download_mbps === speeds[0]) && (!names.length || names.includes(normalizeTariff(plan.name))));
+  const sources: ChatSourceRef[] = [];
+  const shownIds = new Set<string>();
+  const lines = [territories[zoneId] + ". Опубликованные цены обычных тарифов:"];
+  for (const period of periods) {
+    const priced = plans.flatMap(plan => {
+      const charge = getPaymentForPeriod(plan, period);
+      return charge == null ? [] : [{plan, charge}];
+    }).sort((a, b) => a.charge - b.charge || a.plan.download_mbps - b.plan.download_mbps);
+    if (!priced.length) return null;
+    const {plan, charge} = priced[0];
+    if (budget != null && !fitsMonthlyBudget(plan, period, budget))
+      lines.push("При оплате за " + period + " дней обычного тарифа с такими условиями в пределах " + budget + " ₽ в месяц нет. Минимум по каталогу:");
+    const fee = getConnectionFeeRub(plan.zone, period);
+    lines.push("«" + plan.name + "», до " + plan.download_mbps + " Мбит/с — " + charge + " ₽ за " + period + " дней." +
+      (fee != null ? " Подключение дома при таком сроке — ещё " + fee + " ₽ разово." : ""));
+    if (plan.source && !shownIds.has(plan.id)) sources.push(plan.source);
+    shownIds.add(plan.id);
+  }
+  lines.push("Доступность тарифа уточняется по улице и номеру дома.");
+  const discussion: CatalogDiscussion = {kind: "tariffs", features: [], shownIds: [...shownIds], territoryIds: [zoneId]};
+  return { reply: lines.join("\n"), sources, discussion };
+}
 
 export function requestedTerritories(text: string, state: SessionState): string[] {
   const except = excludeVyborg.test(text);
@@ -66,7 +106,7 @@ export function asksConnectionFee(text: string): boolean {
 export function tariffCatalogText(full: string, enquiry: string): string {
   if (!enquiry || full === enquiry) return full;
   if (/вместе|за (?:оба|все)|с интернетом/u.test(full) && /сколько|плат|стоимост|обойд|выйдет/u.test(full)) return full;
-  const relevant = /тариф|скорост|мбит|подключени|монтаж|входит|включ|состав|сколько|сравни|переплач|доплат|дешев|обоих/u.test(enquiry);
+  const relevant = /тариф|скорост|мбит|подключени|монтаж|входит|включ|состав|сколько|цен[ауые]|прайс|стоимост|сравни|переплач|доплат|дешев|обоих/u.test(enquiry);
   if (!relevant) return enquiry;
   return namedTariffs(full).length || city.test(full) || oblast.test(full) || /выборг/u.test(full) || house.test(full) ||
     /(?:нужен|нужны|обязател)[^.?!]*(?:иви|тв|ip|айпи)/u.test(full) ? full : enquiry;

@@ -14,7 +14,7 @@ import { productFactAnswer } from "./product-facts.ts";
 import { catalogFacts, equipmentFact } from "../rag/catalog-facts.ts";
 import { serviceCatalogAnswer } from "./service-catalog.ts";
 import { asksServiceEstimate, serviceEstimateAnswer } from "./quote-question.ts";
-import { ambiguousDistrict, asksConnectionFee, compareTariffs, connectionFeeAnswer, featureDetail, placeReply, promotionTerms, requestedTerritories,
+import { ambiguousDistrict, asksConnectionFee, asksRegionalPrice, compareTariffs, connectionFeeAnswer, featureDetail, placeReply, promotionTerms, regionalPrice, requestedTerritories,
   tariffLine, territories, type PublicTariff } from "./tariff-consultation.ts";
 
 type CatalogAnswer = { reply: string; sources: ChatSourceRef[]; discussion: CatalogDiscussion; asksForAddress?: boolean };
@@ -184,6 +184,11 @@ async function answerCatalogItem(env: Env, state: SessionState, text: string): P
   if (specification) return specification;
   const zones = requestedTerritories(text, state);
   const named = namedTariffs(text);
+  if (zones.length === 1 && state.resolvedAddress?.coverageStatus !== "demo_confirmed" && asksRegionalPrice(text) && !ambiguousDistrict(text)) {
+    const ceiling = readTariffBudget(text);
+    const quote = regionalPrice(text, zones[0], await publicTariffs(env), ceiling === undefined ? state.needs.monthlyBudgetRub : ceiling);
+    if (quote) return quote;
+  }
   const service = await serviceCatalogAnswer(env, text, previous, async () => {
     const ids = named.length ? null : state.selectedTariffId ? [state.selectedTariffId] : previous?.kind === "tariffs" ? previous.shownIds : [];
     return (await publicTariffs(env)).filter(plan => zones.includes(plan.zone_id) && (ids ? ids.includes(plan.id) : named.includes(normalizeTariff(plan.name))));
